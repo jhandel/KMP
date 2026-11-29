@@ -35,12 +35,6 @@ $plugins = [
     'Waivers' => [
         'migrationOrder' => 4,
     ],
-    //'Events' => [
-    //    'migrationOrder' => 5,
-    //],
-    //'Template' => [
-    //    'migrationOrder' => 6,
-    //],
 ];
 
 if (($_SERVER['HTTP_X_KMP_E2E'] ?? '') === '1') {

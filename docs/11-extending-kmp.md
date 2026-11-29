@@ -5,13 +5,11 @@ layout: default
 
 # 11. Extending KMP
 
-KMP is extended through focused core services or first-party CakePHP plugins. Choose the smallest ownership boundary that keeps authorization, tenant isolation, workflows, UI composition, and migrations explicit.
+KMP is one hosted application with a database per kingdom. It is extended by adding to core or to a first-party domain module (Activities, Officers, Awards, Waivers); every kingdom runs every module. Modules are a folder, namespace, and route boundary, not an optional-plugin mechanism, so core and modules reference each other directly. The integration that removes the remaining plugin machinery is tracked in `app/docs/module-integration.md`; where this page still describes a registry or plugin interface, that note says which phase replaces it.
 
 ## Choose the boundary
 
-Add to core when the capability is required by several domains or owns shared infrastructure such as identity, tenant binding, workflows, documents, cache, mail, or platform operations. Use a plugin when the feature has its own models, routes, policies, services, migrations, UI, or release cadence and can remain namespace-isolated.
-
-Do not use the disabled `app/plugins/Template` skeleton as a starter. It is incomplete and does not demonstrate all current contracts. Use the active plugin closest to the feature:
+Add to core when the capability is required by several domains or owns shared infrastructure such as identity, tenant binding, workflows, documents, cache, mail, or platform operations. Add to an existing module when the feature belongs to that domain. Start a new module folder only for a new domain with its own models, routes, policies, services, and UI; do not add extension points, discovery events, or enable checks to keep core unaware of it. Use the module closest to the feature as the reference:
 
 - Activities for approval context, API routes, and a manager-backed lifecycle.
 - Officers for workflow-orchestrated creation plus shared release/recalculation services.

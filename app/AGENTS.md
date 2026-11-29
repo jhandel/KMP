@@ -21,7 +21,7 @@ Own the CakePHP application runtime: PHP source, configuration, templates, front
 - Keep CakePHP behavior in the proper layer: controllers orchestrate, services hold workflows, tables/entities hold persistence behavior, policies hold authorization, and templates render.
 - Store date/time values in UTC and convert or pre-format for display through project timezone helpers.
 - Use Vite (`vite.config.js`) for frontend bundles and the generated manifest in `webroot/.vite/manifest.json`.
-- Keep plugin behavior isolated in the plugin unless a shared abstraction belongs in core `app/src`.
+- Activities, Officers, Awards, and Waivers are modules of one application. Keep each domain's code in its own folder, and let core and modules reference each other directly; see `docs/module-integration.md`.
 - Runtime database roles are DML-only. Schema/provisioning/restore work requires a dedicated CLI `KMP_ADMIN_JOB` with separate administrative URLs; ordinary queue workers leave platform operational jobs for the administrative runner.
 - Release deployment first runs `platform secrets import-env` and backup-key
   reconciliation, then uses `tenant migrate --all --include-suspended

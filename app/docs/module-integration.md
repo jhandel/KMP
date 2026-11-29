@@ -1,0 +1,61 @@
+# Module integration
+
+KMP runs as one hosted application with a database per kingdom. Activities, Officers, Awards, and Waivers are
+therefore **modules of one application**, not optional plugins that a deployment may omit. This note records the
+target shape, the decisions behind it, and what remains. Update it as each phase lands and delete finished detail.
+
+## Target shape
+
+- The four domains keep their folders, namespaces, table prefixes, routes (`/awards/...`), and guides under
+  `app/plugins/`. CakePHP's plugin container is used only as a folder and routing boundary.
+- Core may depend on a module directly, and modules may depend on each other. Use constructor injection, ORM
+  associations, and ordinary method calls. Do not add a registry, event, or `class_exists` guard to avoid naming a
+  module.
+- Each module keeps its own routes and container wiring in its plugin class, and does nothing else at bootstrap that
+  costs a request. One initializer owns default tenant settings. One migration stream receives new migrations.
+- A host page declares its own tabs and passes the entity it already loaded.
+- Queue, Bootstrap, the feedback submitter, and vendor plugins remain ordinary CakePHP plugins.
+
+## Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Physical move into `App\` | Not now. Revisit once the machinery is gone. |
+| Per-kingdom module on/off | Kept, but owned by the platform portal and cached in each tenant's configuration, not stored in tenant app settings. Enforced in one place. |
+| Migrations | Frozen plus cutoff. Existing files and every tenant's history tables stay untouched. New migrations go in `config/Migrations` only. A fresh database runs core up to the cutoff, then the frozen module streams, then the rest of core. |
+| Stored identifiers | Frozen. Policy class names, `entity_type` values such as `Officers.Officers`, workflow keys such as `Awards.BestowalCreated`, and public URLs are persisted in tenant data, backups, and email, and are not renamed. |
+
+`migrate --target` rolls a database **back** when it is already past the target. The staged fresh-database order must
+therefore run only when the database is below the cutoff, in every runner (`UpdateDatabaseCommand`,
+`TenantProvisioningService`, tenant migration, and the test bootstrap), and that guard needs a test.
+
+## Kept on purpose
+
+- Workflow trigger, action, condition, and entity registries: a catalogue keyed by strings stored in tenant workflow
+  definitions. They are registered lazily rather than on every request.
+- Handler maps keyed by a stored `entity_type` (approval context renderers, action-item completion and delegation).
+- Session-cached navigation built from one provider per domain.
+
+## Phases
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| Settings | One create-only tenant settings initializer that runs inside the bound tenant | Done |
+| 0 | Guides describe modules; host-record load baselines in `HostPageQueryBaselineTest`; `Template` skeleton and other dead code removed | Done |
+| 1 | Workflow catalogue and trigger dispatcher load on first use instead of every request; remove the unused workflow plugin interface, always-true `class_exists`/`Plugin::isLoaded` guards, and plugin class boilerplate | Pending |
+| 2 | Module on/off from platform tenant configuration, checked in one place | Pending |
+| 3 | Host pages declare tabs explicitly; remove route-matched view cells and their repeat queries | Pending |
+| 4 | ORM associations across modules; injected services instead of string table lookups; remove single-registrant registries | Pending |
+| 5 | One shared migration runner with an explicit module order and the cutoff guard, replacing `migrationOrder` and the three differing orderings; unified PHPUnit, PHPStan, phpdoc, and Jest paths | Pending |
+
+## Host pages and their module tabs
+
+| Host page | Module content |
+| --- | --- |
+| Members view and profile | Authorizations (Activities), offices (Officers), submitted and received recommendations (Awards) |
+| Member card JSON | Authorization details (Activities) |
+| Branches view | Officers |
+| Permissions view | Activities that grant the permission |
+| Gatherings view | Bestowals (Awards), waivers (Waivers) |
+| Gathering activity view | Waivers, awards |
+| Mobile menu | Request authorization (Activities), submit waiver (Waivers), core items |

@@ -8,7 +8,7 @@ Own reusable business workflows, side effects, integrations, registries, workflo
 
 - Domain services implement reusable workflows that should not live in controllers or templates.
 - `IconCatalog` resolves registered icon IDs and exact compatibility aliases from generated static data; templates and frontend consumers follow `app/docs/icons.md`. Keep selection keywords separate from identifier aliases.
-- Registry services own extension points for navigation, view cells, workflow actions, workflow triggers, and plugin-provided data.
+- Registry services own navigation, view cells, workflow actions, workflow triggers, and module-provided data. Do not add new registries; `app/docs/module-integration.md` lists which remain and which are being replaced by direct calls.
 - Infrastructure services own backup, restore, cache, secrets, storage, security, and platform operations.
 
 ## Local Contracts
@@ -41,6 +41,10 @@ Own reusable business workflows, side effects, integrations, registries, workflo
   the current tenant locator on every call rather than retaining tenant tables from registration or a prior tenant.
 - Logical backup manifests preserve PostgreSQL UUID columns and partial-index predicates; restore must not widen conditional uniqueness. Unsupported target engines must fail while planning, before dropping tables.
 - Tenant-aware data must use tenant-safe cache keys and context handling.
+- `TenantDefaultSettingsInitializer` is the single owner of default tenant settings for core and every module. It is
+  create-only and runs inside the bound tenant (provisioning, web request, queue drain, schedule run), never from
+  application or plugin bootstrap. Add a default there and bump `CURRENT_CONFIG_VERSION`; never read a required
+  setting without a default unless the initializer creates it.
 - Reference catalogues and member capability facts use `ReadModelCache` for GET/HEAD only. Register all dependency writes with transactional PostgreSQL triggers, preserve temporal deadlines and cache empty results. Mutations/transactions bypass it; keep delegated grants event/branch-scoped and retain grant locks. See `app/docs/authentication-security.md` for revision, restore and verification contracts.
 - Release GD images with normal object lifetime or `unset()`. Do not call the obsolete `imagedestroy()` function: PHP 8.5 deprecations can corrupt image-upload JSON responses when development errors are displayed.
 - Deferred workflow jobs and state commit on the same tenant connection. Execute async

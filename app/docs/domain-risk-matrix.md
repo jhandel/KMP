@@ -39,8 +39,7 @@ to a platform/tenant boundary needs a test that names both sides of that boundar
 
 ## Plugin domains
 
-Only loaded product plugins belong in release coverage. `Template` is a development skeleton
-and is not an active surface.
+Only loaded product plugins belong in release coverage.
 
 | Domain | Gate | Critical behavior to prove |
 | --- | --- | --- |

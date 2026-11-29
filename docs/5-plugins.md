@@ -22,8 +22,6 @@ utility plugins. [Queue](5.3-queue-plugin.md) is the external background-job
 plugin. Other framework plugins in `plugins.php` provide authentication,
 authorization, migrations, auditing, soft deletion, image handling, and exports.
 
-`Template` is disabled and incomplete. It is not a production-ready starter and should not be copied as the basis of a new plugin.
-
 ## Shared contracts
 
 - `KMPPluginInterface` supplies migration order.

@@ -2167,12 +2167,6 @@ parameters:
 			path: plugins/Queue/src/View/Helper/QueueProgressHelper.php
 
 		-
-			message: '#^PHPDoc tag @property for property Template\\Controller\\HelloWorldController\:\:\$HelloWorldItems contains unknown class Template\\Model\\Table\\HelloWorldItemsTable\.$#'
-			identifier: class.notFound
-			count: 1
-			path: plugins/Template/src/Controller/HelloWorldController.php
-
-		-
 			message: '#^Access to an undefined property Waivers\\Controller\\GatheringActivityWaiversController\:\:\$Authorization\.$#'
 			identifier: property.notFound
 			count: 3

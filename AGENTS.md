@@ -64,7 +64,8 @@ Deliver small, correct, verified changes that match the existing CakePHP 5, Stim
 - Tables extend `BaseTable`; entities extend `BaseEntity`; policies extend `BasePolicy`.
 - Use `$this->Authorization->authorize(...)`, `authorizeModel(...)`, and `applyScope(...)` instead of ad-hoc permission checks.
 - Use `DataverseGridTrait` plus `BaseGridColumns` for grid screens.
-- Use `ViewCellRegistry` and navigation registries for plugin UI integration.
+- Activities, Officers, Awards, and Waivers are modules of one application, not optional plugins. Core and modules may reference each other directly; follow `app/docs/module-integration.md`.
+- Extend `ViewCellRegistry` and the navigation providers the existing way for tabs and menus until their integration phase replaces them. Do not add new registries or extension points.
 - Use `TimezoneHelper` for display/input date conversion and pre-format dates before passing them to mailers.
 - Put business workflows in `app/src/Services` or plugin `src/Services`, not templates.
 - Frontend controllers live in `*-controller.js`, use static targets/values/outlets, and register in `window.Controllers`.
@@ -121,7 +122,7 @@ files. Browser journeys still require the complete Docker stack.
 - Do not run `phpcbf` over the whole codebase.
 - Do not add native type hints to inherited CakePHP/plugin methods just because a docblock exists.
 - Do not bypass authorization, restore-lock handling, impersonation logging, CSRF/security token checks, or branch scopes.
-- Do not hard-code plugin UI into core controllers/templates; use registries and view cells.
+- Do not add registries, discovery events, `class_exists`/`Plugin::isLoaded` guards, per-plugin enable checks, or settings logic in plugin bootstrap to keep core unaware of a module.
 - Do not re-enable Turbo Drive without a focused compatibility review.
 - Do not ship inaccessible UI or treat accessibility as optional.
 - Do not expose `.env` values or other secrets.
@@ -137,18 +138,18 @@ files. Browser journeys still require the complete Docker stack.
 - Cross-cutting changes should get `bash bin/verify.sh` when practical.
 - Playwright is appropriate for browser flows, Turbo Frames, modals, and multi-page interactions.
 
-## Plugin guidance
+## Module and plugin guidance
 
-Active first-party plugins are `Activities`, `Officers`, `Awards`, and `Waivers`. `Template` is present as a skeleton but is not enabled.
+`Activities`, `Officers`, `Awards`, and `Waivers` are first-party domain modules that every kingdom runs. They live under `app/plugins` as a folder, namespace, and route boundary only; `app/docs/module-integration.md` records the target shape, decisions, and remaining phases. `Queue`, `Bootstrap`, and `GitHubIssueSubmitter` are utility plugins.
 
-When changing plugin behavior:
+When changing module behavior:
 
-1. Keep plugin namespaces and directories isolated.
-2. Add migrations under the plugin `config/Migrations` directory.
-3. Put plugin controllers, policies, services, grid columns, cells, assets, and tests inside the plugin.
-4. Register cells/navigation through the existing registries.
-5. Add or update plugin-specific tests under the plugin or `app/tests/TestCase/Plugins`.
-6. Add each production PHP `src` directory to `app/phpdoc.dist.xml` so the API reference includes the plugin without parsing tests, templates, or migrations.
+1. Keep each domain's controllers, policies, services, grid columns, cells, assets, and tests in its own folder and namespace.
+2. Call across domains directly (injection, ORM associations, method calls) instead of adding an indirection.
+3. Never rename stored identifiers: policy class names, `entity_type` values, workflow keys, and public URLs are persisted in tenant data.
+4. Add migrations where `app/docs/module-integration.md` says the current phase puts them; never edit or move an applied migration.
+5. Add or update module tests under the module or `app/tests/TestCase/Plugins`.
+6. Keep each production PHP `src` directory in `app/phpdoc.dist.xml` so the API reference includes it without parsing tests, templates, or migrations.
 
 ## Frontend guidance
 

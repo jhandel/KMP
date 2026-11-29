@@ -34,7 +34,7 @@ app/
   tests/                 PHPUnit, Jest, and Playwright tests
 ```
 
-Active first-party plugins are `Activities`, `Officers`, `Awards`, and `Waivers`. `Template` exists as a skeleton but is not enabled in `app/config/plugins.php`.
+`Activities`, `Officers`, `Awards`, and `Waivers` are first-party domain modules that every kingdom runs. They live under `app/plugins` as a folder, namespace, and route boundary; core and modules may reference each other directly. See `app/docs/module-integration.md` for the target shape and remaining phases.
 
 ## Verification commands
 
@@ -143,7 +143,7 @@ Do not run `phpcbf` across the whole codebase. The PHPCS config intentionally ex
 
 ## View cells, navigation, and tabs
 
-- Register core and plugin cells through `ViewCellRegistry`; do not hard-code plugin cells in controllers or templates.
+- Register cells through `ViewCellRegistry` until the explicit-tabs phase in `app/docs/module-integration.md` replaces it; do not add new registries or extension points.
 - Use `ViewCellRegistry::PLUGIN_TYPE_TAB`, `PLUGIN_TYPE_DETAIL`, `PLUGIN_TYPE_MODAL`, `PLUGIN_TYPE_JSON`, and `PLUGIN_TYPE_MOBILE_MENU` as appropriate.
 - Include `validRoutes`, `order`, and optional `authCallback` in cell definitions.
 - KMP tab ordering is CSS-flex based. For template-defined tabs, set matching `data-tab-order` and `style="order: X;"` on both the tab button and content panel.
@@ -205,8 +205,9 @@ Do not run `phpcbf` across the whole codebase. The PHPCS config intentionally ex
 
 - Use the plugin namespace in PHP (`Awards\...`, `Activities\...`, etc.).
 - Register enabled plugins and migration order in `app/config/plugins.php`.
-- Register plugin view cells, navigation, routes, migrations, policies, and assets using the existing registry/bootstrap patterns.
-- Keep plugin code isolated unless shared behavior belongs in core `app/src`.
+- Keep each domain's code in its own folder and namespace, but call across domains directly; do not add registries, discovery events, `class_exists` guards, or per-plugin enable checks.
+- Plugin bootstrap runs before a tenant is bound: never read or write application settings there. Default settings belong to `App\Services\TenantDefaultSettingsInitializer`.
+- Never rename stored identifiers (policy class names, `entity_type` values, workflow keys, public URLs).
 - Add each production PHP `src` directory to `app/phpdoc.dist.xml`; the explicit list prevents tests, templates, and migrations from leaking into the API reference.
 
 ## Multi-tenant boundaries

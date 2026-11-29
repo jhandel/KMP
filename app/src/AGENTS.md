@@ -20,7 +20,7 @@ Own core CakePHP application source under `app/src`: controllers, models, polici
 - Do not put authorization rules in tables, services, templates, or JavaScript; route them through policies and controller authorization calls.
 - Use project base classes: `AppController`, `ApiController`, `BaseTable`, `BaseEntity`, and `BasePolicy`.
 - Put reusable workflows in services and keep controllers thin.
-- Keep plugin-specific behavior out of core unless it is an extension point or shared abstraction.
+- Core may depend on the Activities, Officers, Awards, and Waivers modules directly. Keep domain rules in the owning module, and do not add an extension point just to avoid naming one.
 
 ## Work Guidance
 

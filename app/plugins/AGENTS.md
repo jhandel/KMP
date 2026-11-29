@@ -1,15 +1,14 @@
-# Plugin development guide
+# Module and plugin guide
 
 ## Purpose
 
-Own first-party plugin contracts for namespace isolation, plugin loading, migration order, routes, services, navigation, view cells, assets, and plugin tests.
+Own the folder, namespace, route, migration, asset, and test contracts for the first-party domain modules and the utility plugins that live under `app/plugins`.
 
 ## Ownership
 
-- This guide covers shared plugin structure and workflows.
-- Active first-party domain plugin guides own local business rules for `Activities`, `Officers`, `Awards`, and `Waivers`.
-- `Bootstrap`, `GitHubIssueSubmitter`, and `Queue` are enabled utility/infrastructure plugins; use this guide plus nearby code unless a child guide is added.
-- `Template` is a disabled skeleton plugin and should remain a reference unless explicitly enabled.
+- `Activities`, `Officers`, `Awards`, and `Waivers` are domain modules of one application that every kingdom runs. Their child guides own local business rules. They are not optional and are not an extension mechanism.
+- `app/docs/module-integration.md` owns the target shape, the decisions, and the remaining integration phases. Read it before changing how a module is wired.
+- `Bootstrap`, `GitHubIssueSubmitter`, and `Queue` are utility/infrastructure plugins; use this guide plus nearby code unless a child guide is added.
 
 ## Local Contracts
 
@@ -17,17 +16,19 @@ Own first-party plugin contracts for namespace isolation, plugin loading, migrat
 - Plugin controllers extend app controller bases, models extend app model bases, and policies extend `App\Policy\BasePolicy`.
 - Plugin migrations live in `config/Migrations` and run according to `app/config/plugins.php`.
 - Plugin bootstrap classes register navigation through `NavigationRegistry` and reusable UI through `ViewCellRegistry`.
+- Plugin bootstrap runs before a tenant database is bound and must not read or write application settings. Default
+  settings for every module belong to `App\Services\TenantDefaultSettingsInitializer`.
 - API-capable plugins implement the app plugin API route contract and register routes from the plugin.
 - Plugin-specific assets stay under the plugin and are wired into Vite only when needed by the app.
 - Plugin tests live under `plugins/{Plugin}/tests/TestCase` and run through the `plugins` PHPUnit suite.
 
 ## Work Guidance
 
-1. Keep plugin behavior inside the plugin unless extracting a shared core extension point.
-2. Before changing migration order or plugin activation, review `app/config/plugins.php` and affected child guides.
-3. Do not hard-code plugin UI into core templates or controllers; use registries, view cells, and navigation providers.
-4. Add tests under the owning plugin or `app/tests/TestCase/Plugins` for cross-plugin harness behavior.
-5. Create a child `AGENTS.md` when a plugin gains durable workflows or local rules not covered here.
+1. Keep a domain's rules in its own module, and call across modules or from core directly. Do not add a registry, discovery event, `class_exists` guard, or enable check to hide a dependency.
+2. Never rename stored identifiers: policy class names, `entity_type` values such as `Officers.Officers`, workflow keys, table names, and public URLs are persisted in tenant data and backups.
+3. Before changing migration order or plugin activation, review `app/config/plugins.php`, `app/docs/module-integration.md`, and affected child guides. Never edit or move an applied migration.
+4. Add tests under the owning module or `app/tests/TestCase/Plugins` for cross-module harness behavior.
+5. Create a child `AGENTS.md` when a module gains durable workflows or local rules not covered here.
 
 ## Verification
 

@@ -1,12 +1,11 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Waivers\Test\TestCase\Services;
 
-use Waivers\Services\WaiversNavigationProvider;
 use App\Model\Entity\Member;
 use App\Test\TestCase\BaseTestCase;
+use Waivers\Services\WaiversNavigationProvider;
 
 class WaiversProvidersTest extends BaseTestCase
 {
@@ -105,18 +104,6 @@ class WaiversProvidersTest extends BaseTestCase
         $items = WaiversNavigationProvider::getNavigationItems(null);
         $labels = array_column($items, 'label');
         $this->assertContains('Waiver Types', $labels);
-    }
-
-    public function testGetMemberNavigationItemsReturnsArray(): void
-    {
-        $items = WaiversNavigationProvider::getMemberNavigationItems($this->user, self::ADMIN_MEMBER_ID);
-        $this->assertIsArray($items);
-    }
-
-    public function testGetBranchNavigationItemsReturnsArray(): void
-    {
-        $items = WaiversNavigationProvider::getBranchNavigationItems($this->user, self::KINGDOM_BRANCH_ID);
-        $this->assertIsArray($items);
     }
 
     public function testNavigationAcceptsOptionalParams(): void

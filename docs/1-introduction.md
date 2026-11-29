@@ -25,8 +25,7 @@ The core application provides:
 - accessible server-rendered views enhanced with Stimulus and Turbo Frames.
 
 First-party plugins add Activities, Officers, Awards, and Waivers. The Queue
-plugin supplies asynchronous job infrastructure. `Template` is a development
-skeleton and is not enabled as a product feature.
+plugin supplies asynchronous job infrastructure.
 
 ## Current platform model
 
