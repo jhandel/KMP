@@ -3,74 +3,66 @@ declare(strict_types=1);
 
 namespace App\Services\WorkflowRegistry;
 
-use App\KMP\KMPWorkflowPluginInterface;
-use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
-use App\Services\ApprovalContext\WarrantRosterApprovalContextRenderer;
+use Activities\Services\ActivitiesWorkflowProvider;
+use App\Model\Table\BranchesTable;
+use App\Model\Table\MemberRolesTable;
+use App\Model\Table\MembersTable;
+use App\Model\Table\WarrantRostersTable;
+use App\Model\Table\WarrantsTable;
+use App\Services\WorkflowEngine\Actions\CoreActions;
+use App\Services\WorkflowEngine\Conditions\CoreConditions;
 use App\Services\WorkflowEngine\Providers\MembersWorkflowProvider;
 use App\Services\WorkflowEngine\Providers\ScheduleWorkflowProvider;
 use App\Services\WorkflowEngine\Providers\WarrantWorkflowProvider;
-use Activities\Services\ActivitiesWorkflowProvider;
 use Awards\Services\AwardsWorkflowProvider;
-use Cake\Core\PluginCollection;
-use Cake\Core\PluginInterface;
 use Officers\Services\OfficersWorkflowProvider;
 use Waivers\Services\WaiversWorkflowProvider;
 
 /**
- * Discovers and loads workflow registrations from plugins.
+ * Loads the workflow catalogue: the triggers, actions, conditions, entities, and approver
+ * resolvers of core and every module.
  *
- * Called during application bootstrap to populate the workflow registries
- * with triggers, actions, conditions, and entities from all plugins.
+ * The catalogue is only needed by the workflow engine and designer, so the application
+ * defers it at bootstrap and each workflow registry loads it on first use.
  */
 class WorkflowPluginLoader
 {
+    private static bool $pending = false;
+
     /**
-     * Load workflow registrations from all plugins that implement KMPWorkflowPluginInterface.
+     * Mark the catalogue as wanted without building it.
      *
-     * @param \Cake\Core\PluginCollection $plugins The application's plugin collection
      * @return void
      */
-    public static function loadFromPlugins(PluginCollection $plugins): void
+    public static function deferLoad(): void
     {
-        foreach ($plugins as $plugin) {
-            if ($plugin instanceof KMPWorkflowPluginInterface) {
-                $source = self::getPluginName($plugin);
-                self::loadPlugin($source, $plugin);
-            }
-        }
-
-        // Also load core workflow components
-        self::loadCoreComponents();
+        self::$pending = true;
     }
 
     /**
-     * Load registrations from a single plugin.
+     * Build the catalogue if a deferred load is outstanding. Called by every workflow registry.
      *
-     * @param string $source Source identifier
-     * @param \App\KMP\KMPWorkflowPluginInterface $plugin Plugin instance
      * @return void
      */
-    private static function loadPlugin(string $source, KMPWorkflowPluginInterface $plugin): void
+    public static function ensureLoaded(): void
     {
-        $triggers = $plugin->getWorkflowTriggers();
-        if (!empty($triggers)) {
-            WorkflowTriggerRegistry::register($source, $triggers);
+        if (!self::$pending) {
+            return;
         }
 
-        $actions = $plugin->getWorkflowActions();
-        if (!empty($actions)) {
-            WorkflowActionRegistry::register($source, $actions);
-        }
+        self::load();
+    }
 
-        $conditions = $plugin->getWorkflowConditions();
-        if (!empty($conditions)) {
-            WorkflowConditionRegistry::register($source, $conditions);
-        }
-
-        $entities = $plugin->getWorkflowEntities();
-        if (!empty($entities)) {
-            WorkflowEntityRegistry::register($source, $entities);
-        }
+    /**
+     * Build the catalogue now.
+     *
+     * @return void
+     */
+    public static function load(): void
+    {
+        // Cleared first: the registrations below re-enter the registries.
+        self::$pending = false;
+        self::loadCoreComponents();
     }
 
     /**
@@ -85,13 +77,7 @@ class WorkflowPluginLoader
         self::loadCoreConditions();
         self::loadCoreEntities();
 
-        // Register core approval context renderers
-        ApprovalContextRendererRegistry::register(
-            'WarrantRosters',
-            new WarrantRosterApprovalContextRenderer()
-        );
-
-        // Register plugin workflow providers
+        // Module and core workflow providers
         OfficersWorkflowProvider::register();
         WarrantWorkflowProvider::register();
         ActivitiesWorkflowProvider::register();
@@ -129,7 +115,7 @@ class WorkflowPluginLoader
      */
     private static function loadCoreActions(): void
     {
-        $coreActions = \App\Services\WorkflowEngine\Actions\CoreActions::class;
+        $coreActions = CoreActions::class;
 
         WorkflowActionRegistry::register('Core', [
             [
@@ -302,7 +288,7 @@ class WorkflowPluginLoader
      */
     private static function loadCoreConditions(): void
     {
-        $coreConditions = \App\Services\WorkflowEngine\Conditions\CoreConditions::class;
+        $coreConditions = CoreConditions::class;
 
         WorkflowConditionRegistry::register('Core', [
             [
@@ -373,7 +359,7 @@ class WorkflowPluginLoader
                 'entityType' => 'Core.Members',
                 'label' => 'Member',
                 'description' => 'KMP member/user',
-                'tableClass' => \App\Model\Table\MembersTable::class,
+                'tableClass' => MembersTable::class,
                 'fields' => [
                     'id' => ['type' => 'integer', 'label' => 'ID'],
                     'sca_name' => ['type' => 'string', 'label' => 'SCA Name'],
@@ -386,7 +372,7 @@ class WorkflowPluginLoader
                 'entityType' => 'Core.Branches',
                 'label' => 'Branch',
                 'description' => 'Organizational branch',
-                'tableClass' => \App\Model\Table\BranchesTable::class,
+                'tableClass' => BranchesTable::class,
                 'fields' => [
                     'id' => ['type' => 'integer', 'label' => 'ID'],
                     'name' => ['type' => 'string', 'label' => 'Name'],
@@ -398,7 +384,7 @@ class WorkflowPluginLoader
                 'entityType' => 'Core.WarrantRosters',
                 'label' => 'Warrant Roster',
                 'description' => 'Batch of warrants for approval',
-                'tableClass' => \App\Model\Table\WarrantRostersTable::class,
+                'tableClass' => WarrantRostersTable::class,
                 'fields' => [
                     'id' => ['type' => 'integer', 'label' => 'ID'],
                     'name' => ['type' => 'string', 'label' => 'Name'],
@@ -411,7 +397,7 @@ class WorkflowPluginLoader
                 'entityType' => 'Core.Warrants',
                 'label' => 'Warrant',
                 'description' => 'Individual warrant for a member',
-                'tableClass' => \App\Model\Table\WarrantsTable::class,
+                'tableClass' => WarrantsTable::class,
                 'fields' => [
                     'id' => ['type' => 'integer', 'label' => 'ID'],
                     'member_id' => ['type' => 'integer', 'label' => 'Member ID'],
@@ -423,7 +409,7 @@ class WorkflowPluginLoader
                 'entityType' => 'Core.MemberRoles',
                 'label' => 'Member Role',
                 'description' => 'Role assignment for a member with temporal lifecycle',
-                'tableClass' => \App\Model\Table\MemberRolesTable::class,
+                'tableClass' => MemberRolesTable::class,
                 'fields' => [
                     'id' => ['type' => 'integer', 'label' => 'ID'],
                     'member_id' => ['type' => 'integer', 'label' => 'Member ID'],
@@ -434,20 +420,5 @@ class WorkflowPluginLoader
                 ],
             ],
         ]);
-    }
-
-    /**
-     * Get the short name of a plugin from its class.
-     *
-     * @param \Cake\Core\PluginInterface $plugin Plugin instance
-     * @return string Plugin short name
-     */
-    private static function getPluginName(PluginInterface $plugin): string
-    {
-        $className = get_class($plugin);
-        $parts = explode('\\', $className);
-
-        // Return the plugin namespace (e.g., 'Officers' from 'Officers\Plugin')
-        return $parts[0] ?? $className;
     }
 }

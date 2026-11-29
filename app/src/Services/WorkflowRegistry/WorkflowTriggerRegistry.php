@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace App\Services\WorkflowRegistry;
@@ -34,6 +33,8 @@ class WorkflowTriggerRegistry
      */
     public static function register(string $source, array $triggers): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         foreach ($triggers as $trigger) {
             self::validateRequiredFields($trigger, self::REQUIRED_FIELDS, $source);
         }
@@ -49,12 +50,15 @@ class WorkflowTriggerRegistry
      */
     public static function getTrigger(string $eventName): ?array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         foreach (self::$triggers as $source => $triggers) {
             foreach ($triggers as $trigger) {
                 if ($trigger['event'] === $eventName) {
                     $trigger['source'] = $source;
+
                     return $trigger;
                 }
             }
@@ -70,6 +74,8 @@ class WorkflowTriggerRegistry
      */
     public static function getAllTriggers(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$triggers;
@@ -83,6 +89,8 @@ class WorkflowTriggerRegistry
      */
     public static function getTriggersBySource(string $source): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$triggers[$source] ?? [];
@@ -95,6 +103,8 @@ class WorkflowTriggerRegistry
      */
     public static function getRegisteredSources(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return array_keys(self::$triggers);
@@ -108,6 +118,8 @@ class WorkflowTriggerRegistry
      */
     public static function unregister(string $source): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         unset(self::$triggers[$source]);
     }
 
@@ -118,6 +130,8 @@ class WorkflowTriggerRegistry
      */
     public static function clear(): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::$triggers = [];
         self::$initialized = false;
     }
@@ -130,6 +144,8 @@ class WorkflowTriggerRegistry
      */
     public static function isRegistered(string $source): bool
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return isset(self::$triggers[$source]);
@@ -142,6 +158,8 @@ class WorkflowTriggerRegistry
      */
     public static function getDebugInfo(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $debug = [
@@ -168,6 +186,8 @@ class WorkflowTriggerRegistry
      */
     public static function getForDesigner(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $result = [];
@@ -215,7 +235,7 @@ class WorkflowTriggerRegistry
         foreach ($requiredFields as $field) {
             if (!array_key_exists($field, $entry)) {
                 throw new InvalidArgumentException(
-                    sprintf("Missing required field '%s' in trigger registration from source '%s'.", $field, $source)
+                    sprintf("Missing required field '%s' in trigger registration from source '%s'.", $field, $source),
                 );
             }
         }

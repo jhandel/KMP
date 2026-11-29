@@ -8,6 +8,7 @@ Own reusable business workflows, side effects, integrations, registries, workflo
 
 - Domain services implement reusable workflows that should not live in controllers or templates.
 - `IconCatalog` resolves registered icon IDs and exact compatibility aliases from generated static data; templates and frontend consumers follow `app/docs/icons.md`. Keep selection keywords separate from identifier aliases.
+- The workflow catalogue (triggers, actions, conditions, entities, approver resolvers) is loaded by `WorkflowPluginLoader` on first registry use, and `TriggerDispatcher` is resolved on the first `Workflow.trigger` event. Do not build either during application or plugin bootstrap.
 - Registry services own navigation, view cells, workflow actions, workflow triggers, and module-provided data. Do not add new registries; `app/docs/module-integration.md` lists which remain and which are being replaced by direct calls.
 - Infrastructure services own backup, restore, cache, secrets, storage, security, and platform operations.
 

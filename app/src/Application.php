@@ -68,6 +68,7 @@ use App\Services\ActionItems\ActionItemService;
 use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
 use App\Services\ActiveWindowManager\DefaultActiveWindowManager;
 use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
+use App\Services\ApprovalContext\WarrantRosterApprovalContextRenderer;
 use App\Services\AuthorizationService as KmpAuthorizationService;
 use App\Services\Cache\TenantAwareCache;
 use App\Services\Cache\TenantAwareCacheInterface;
@@ -283,9 +284,13 @@ class Application extends BaseApplication implements
             [CoreViewCellProvider::class, 'getViewCells'],
         );
 
-        // Load workflow providers from plugins and core
-        WorkflowPluginLoader::loadFromPlugins($this->getPlugins());
-        $this->getContainer()->get(TriggerDispatcher::class)->attachToEventManager();
+        // The workflow catalogue and engine are only needed when a workflow is touched, so
+        // neither is built here: registries load on first use and the dispatcher on first event.
+        WorkflowPluginLoader::deferLoad();
+        ApprovalContextRendererRegistry::register('WarrantRosters', new WarrantRosterApprovalContextRenderer());
+        TriggerDispatcher::attachLazily(
+            fn(): TriggerDispatcher => $this->getContainer()->get(TriggerDispatcher::class),
+        );
 
         // Default settings belong to a tenant database. With tenancy enabled no tenant is bound
         // yet, so each tenant entry point (request, queue drain, schedule run) ensures them instead.

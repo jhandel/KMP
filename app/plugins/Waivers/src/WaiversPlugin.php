@@ -6,11 +6,9 @@ namespace Waivers;
 use App\KMP\KMPPluginInterface;
 use App\Services\NavigationRegistry;
 use App\Services\ViewCellRegistry;
-use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
-use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
 use Waivers\Services\WaiverDashboardService;
 use Waivers\Services\WaiverFileService;
@@ -138,27 +136,6 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
     }
 
     /**
-     * Configure Plugin Middleware
-     *
-     * Add middleware specific to this plugin. Middleware can handle:
-     * - Request preprocessing
-     * - Response postprocessing
-     * - Authentication checks
-     * - Rate limiting
-     * - Custom header management
-     *
-     * @param \Cake\Http\MiddlewareQueue $middlewareQueue The middleware queue to modify
-     * @return \Cake\Http\MiddlewareQueue The modified middleware queue
-     */
-    public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
-    {
-        // Add custom middleware here if needed
-        // Example: $middlewareQueue->add(new CustomMiddleware());
-
-        return $middlewareQueue;
-    }
-
-    /**
      * Configure Plugin Services
      *
      * Register services in the dependency injection container. This is where
@@ -180,26 +157,5 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
         // Register workflow actions and conditions for Waivers plugin
         $container->add(WaiversWorkflowActions::class);
         $container->add(WaiversWorkflowConditions::class);
-    }
-
-    /**
-     * Configure Plugin Console Commands
-     *
-     * Register CLI commands that are specific to this plugin. Commands can be
-     * used for:
-     * - Data migration and import
-     * - Batch processing
-     * - Maintenance tasks
-     * - Report generation
-     *
-     * @param \Cake\Console\CommandCollection $commands The command collection to modify
-     * @return \Cake\Console\CommandCollection The modified command collection
-     */
-    public function console(CommandCollection $commands): CommandCollection
-    {
-        // Add console commands here if needed
-        // Example: $commands->add('template:import', ImportCommand::class);
-
-        return $commands;
     }
 }

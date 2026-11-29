@@ -822,21 +822,15 @@ class GatheringsController extends AppController
         $canViewManagement = $user->can('viewManagement', $gathering);
         $canEditGathering = $user->can('edit', $gathering);
 
-        //TODO: find a way to do this with out breaking the plugin/core boundry.
-        // Check if waivers exist (for activity locking)
-        // This is used to determine if activities can be added/removed
-        $hasWaivers = false;
+        // Uploaded waivers lock which activities can be added or removed.
         $waiverRemovalAuthorization = null;
-        if (class_exists('Waivers\Model\Table\GatheringWaiversTable')) {
-            $gatheringWaiversTable = $this->fetchTable('Waivers.GatheringWaivers');
-            $hasWaivers = $gatheringWaiversTable
-                ->find()->where(['gathering_id' => $gathering->id])->count() > 0;
-
-            if ($hasWaivers) {
-                $waiverRemovalAuthorization = $gatheringWaiversTable->newEmptyEntity();
-                $waiverRemovalAuthorization->gathering_id = $gathering->id;
-                $waiverRemovalAuthorization->gathering = $gathering;
-            }
+        $gatheringWaiversTable = $this->fetchTable('Waivers.GatheringWaivers');
+        $hasWaivers = $gatheringWaiversTable
+            ->find()->where(['gathering_id' => $gathering->id])->count() > 0;
+        if ($hasWaivers) {
+            $waiverRemovalAuthorization = $gatheringWaiversTable->newEmptyEntity();
+            $waiverRemovalAuthorization->gathering_id = $gathering->id;
+            $waiverRemovalAuthorization->gathering = $gathering;
         }
 
         // Get available activities (not already in this gathering)
@@ -1492,10 +1486,7 @@ class GatheringsController extends AppController
         $gathering = $this->Gatherings->get($gatheringId);
         $this->authorizeActivityChange($gathering, (int)$activityId);
 
-        if (
-            $activityService->hasUploadedWaivers((int)$gatheringId) &&
-            class_exists('Waivers\Model\Table\GatheringWaiversTable')
-        ) {
+        if ($activityService->hasUploadedWaivers((int)$gatheringId)) {
             $waiverAuthorization = $this->fetchTable('Waivers.GatheringWaivers')->newEmptyEntity();
             $waiverAuthorization->gathering_id = $gathering->id;
             $waiverAuthorization->gathering = $gathering;

@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace App\Services\WorkflowRegistry;
@@ -54,6 +53,8 @@ class WorkflowActionRegistry
      */
     public static function register(string $source, array $actions): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         foreach ($actions as $action) {
             self::validateRequiredFields($action, self::REQUIRED_FIELDS, $source);
         }
@@ -69,12 +70,15 @@ class WorkflowActionRegistry
      */
     public static function getAction(string $actionName): ?array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         foreach (self::$actions as $source => $actions) {
             foreach ($actions as $action) {
                 if ($action['action'] === $actionName) {
                     $action['source'] = $source;
+
                     return $action;
                 }
             }
@@ -90,6 +94,8 @@ class WorkflowActionRegistry
      */
     public static function getAllActions(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$actions;
@@ -103,6 +109,8 @@ class WorkflowActionRegistry
      */
     public static function getActionsBySource(string $source): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$actions[$source] ?? [];
@@ -115,6 +123,8 @@ class WorkflowActionRegistry
      */
     public static function getRegisteredSources(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return array_keys(self::$actions);
@@ -128,6 +138,8 @@ class WorkflowActionRegistry
      */
     public static function unregister(string $source): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         unset(self::$actions[$source]);
     }
 
@@ -138,6 +150,8 @@ class WorkflowActionRegistry
      */
     public static function clear(): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::$actions = [];
         self::$initialized = false;
     }
@@ -150,6 +164,8 @@ class WorkflowActionRegistry
      */
     public static function isRegistered(string $source): bool
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return isset(self::$actions[$source]);
@@ -162,6 +178,8 @@ class WorkflowActionRegistry
      */
     public static function getDebugInfo(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $debug = [
@@ -188,6 +206,8 @@ class WorkflowActionRegistry
      */
     public static function getForDesigner(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $result = [];
@@ -237,7 +257,7 @@ class WorkflowActionRegistry
         foreach ($requiredFields as $field) {
             if (!array_key_exists($field, $entry)) {
                 throw new InvalidArgumentException(
-                    sprintf("Missing required field '%s' in action registration from source '%s'.", $field, $source)
+                    sprintf("Missing required field '%s' in action registration from source '%s'.", $field, $source),
                 );
             }
         }

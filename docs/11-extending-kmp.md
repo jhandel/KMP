@@ -76,7 +76,7 @@ API controllers extend `ApiController`, authorize and scope like web controllers
 
 ## 6. Add workflow capabilities
 
-Implement `KMPWorkflowPluginInterface` for a new plugin that contributes triggers, actions, conditions, or entity schemas. The core `WorkflowPluginLoader` discovers that contract. Existing first-party plugins also use provider classes explicitly registered by the loader, so inspect it before altering their registration.
+A domain contributes triggers, actions, conditions, entity schemas, and approver resolvers through a provider class with a static `register()` method, listed explicitly in `WorkflowPluginLoader`. The loader builds this catalogue on first use, not during bootstrap: every workflow registry calls `WorkflowPluginLoader::ensureLoaded()`, so a provider must not assume it has run before a registry is read.
 
 Workflow actions should be thin adapters over domain services. Conditions must be deterministic and side-effect free. Registry metadata is consumed by the designer and validator, so keep keys, schemas, service methods, and JSON definitions synchronized.
 

@@ -17,11 +17,9 @@ use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
 use App\Services\NavigationRegistry;
 use App\Services\ViewCellRegistry;
 use App\Services\WorkflowEngine\TriggerDispatcher;
-use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
-use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
 
 /**
@@ -203,49 +201,6 @@ class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiP
             'plugin' => 'Activities',
             'prefix' => 'Api/V1',
         ]);
-    }
-
-    /**
-     * Configure Plugin Middleware
-     *
-     * Extension point for plugin-specific middleware. Currently no custom middleware
-     * is required. Potential applications include authorization checks, audit logging,
-     * rate limiting, and additional validation layers.
-     *
-     * @param \Cake\Http\MiddlewareQueue $middlewareQueue The middleware queue to update
-     * @return \Cake\Http\MiddlewareQueue Updated middleware queue
-     */
-    public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
-    {
-        // Add plugin-specific middleware here when needed
-        // Currently no custom middleware required
-
-        return $middlewareQueue;
-    }
-
-    /**
-     * Register Plugin Console Commands
-     *
-     * Extension point for CLI commands. Reserved for future administrative and
-     * maintenance commands supporting cleanup, status updates, reporting, and
-     * data migrations.
-     *
-     * Planned Commands:
-     * - bin/cake activities cleanup_expired
-     * - bin/cake activities status_report
-     * - bin/cake activities migrate_data
-     *
-     * @param \Cake\Console\CommandCollection $commands The command collection to update
-     * @return \Cake\Console\CommandCollection Updated command collection
-     */
-    public function console(CommandCollection $commands): CommandCollection
-    {
-        // Add plugin-specific CLI commands here when needed
-        // Currently no custom commands implemented
-
-        $commands = parent::console($commands);
-
-        return $commands;
     }
 
     /**

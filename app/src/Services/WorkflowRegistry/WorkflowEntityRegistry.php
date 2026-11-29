@@ -73,6 +73,8 @@ class WorkflowEntityRegistry
      */
     public static function register(string $source, array $entities): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         foreach ($entities as $entity) {
             self::validateRequiredFields($entity, self::REQUIRED_FIELDS, $source);
         }
@@ -88,6 +90,8 @@ class WorkflowEntityRegistry
      */
     public static function getEntity(string $entityType): ?array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         foreach (self::$entities as $source => $entities) {
@@ -111,6 +115,8 @@ class WorkflowEntityRegistry
      */
     public static function getEntityWithSchema(string $entityType): ?array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         $registered = self::getEntity($entityType);
         if ($registered !== null) {
             return self::enrichEntityWithSchema($registered);
@@ -126,6 +132,8 @@ class WorkflowEntityRegistry
      */
     public static function getAllEntities(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$entities;
@@ -139,6 +147,8 @@ class WorkflowEntityRegistry
      */
     public static function getEntitiesBySource(string $source): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$entities[$source] ?? [];
@@ -151,6 +161,8 @@ class WorkflowEntityRegistry
      */
     public static function getRegisteredSources(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return array_keys(self::$entities);
@@ -164,6 +176,8 @@ class WorkflowEntityRegistry
      */
     public static function unregister(string $source): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         unset(self::$entities[$source]);
     }
 
@@ -174,6 +188,8 @@ class WorkflowEntityRegistry
      */
     public static function clear(): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::$entities = [];
         self::$schemaEntities = null;
         self::$initialized = false;
@@ -187,6 +203,8 @@ class WorkflowEntityRegistry
      */
     public static function isRegistered(string $source): bool
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return isset(self::$entities[$source]);
@@ -199,6 +217,8 @@ class WorkflowEntityRegistry
      */
     public static function getDebugInfo(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $debug = [
@@ -225,6 +245,8 @@ class WorkflowEntityRegistry
      */
     public static function getForDesigner(bool $includeDiscovered = false): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $result = [];

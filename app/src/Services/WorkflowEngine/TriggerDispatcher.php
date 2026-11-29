@@ -7,7 +7,9 @@ use Cake\Event\EventInterface;
 use Cake\Event\EventListenerInterface;
 use Cake\Event\EventManager;
 use Cake\Log\Log;
+use Closure;
 use Throwable;
+use WeakMap;
 
 /**
  * Dispatches trigger events to find and start matching workflows.
@@ -24,7 +26,14 @@ use Throwable;
  */
 class TriggerDispatcher implements EventListenerInterface
 {
-    private static ?self $attachedListener = null;
+    private const WORKFLOW_EVENT = 'Workflow.trigger';
+
+    /**
+     * Listener installed per event manager, so re-attaching replaces it instead of stacking.
+     *
+     * @var \WeakMap<\Cake\Event\EventManager, self|\Closure>|null
+     */
+    private static ?WeakMap $attachedListeners = null;
 
     private WorkflowEngineInterface $engine;
 
@@ -66,11 +75,45 @@ class TriggerDispatcher implements EventListenerInterface
     public function attachToEventManager(?EventManager $eventManager = null): void
     {
         $manager = $eventManager ?? EventManager::instance();
-        if (self::$attachedListener instanceof self) {
-            $manager->off(self::$attachedListener);
-        }
+        self::detach($manager);
         $manager->on($this);
-        self::$attachedListener = $this;
+        self::$attachedListeners[$manager] = $this;
+    }
+
+    /**
+     * Listen for workflow trigger events without building the dispatcher or its engine.
+     *
+     * The resolver runs when the first trigger event fires, so requests that never touch a
+     * workflow do not pay for the engine's dependency graph.
+     *
+     * @param callable():self $resolver Returns the dispatcher, typically from the container.
+     * @param \Cake\Event\EventManager|null $eventManager Event manager; the global one by default.
+     * @return void
+     */
+    public static function attachLazily(callable $resolver, ?EventManager $eventManager = null): void
+    {
+        $manager = $eventManager ?? EventManager::instance();
+        self::detach($manager);
+        $listener = static function (EventInterface $event) use ($resolver): void {
+            $resolver()->handleWorkflowEvent($event);
+        };
+        $manager->on(self::WORKFLOW_EVENT, $listener);
+        self::$attachedListeners[$manager] = $listener;
+    }
+
+    /**
+     * Remove whichever listener a previous attach call installed.
+     */
+    private static function detach(EventManager $manager): void
+    {
+        self::$attachedListeners ??= new WeakMap();
+        $listener = self::$attachedListeners[$manager] ?? null;
+        if ($listener instanceof self) {
+            $manager->off($listener);
+        } elseif ($listener instanceof Closure) {
+            $manager->off(self::WORKFLOW_EVENT, $listener);
+        }
+        unset(self::$attachedListeners[$manager]);
     }
 
     /**
@@ -81,7 +124,7 @@ class TriggerDispatcher implements EventListenerInterface
     public function implementedEvents(): array
     {
         return [
-            'Workflow.trigger' => 'handleWorkflowEvent',
+            self::WORKFLOW_EVENT => 'handleWorkflowEvent',
         ];
     }
 

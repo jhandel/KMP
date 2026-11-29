@@ -42,7 +42,7 @@ therefore run only when the database is below the cutoff, in every runner (`Upda
 | --- | --- | --- |
 | Settings | One create-only tenant settings initializer that runs inside the bound tenant | Done |
 | 0 | Guides describe modules; host-record load baselines in `HostPageQueryBaselineTest`; `Template` skeleton and other dead code removed | Done |
-| 1 | Workflow catalogue and trigger dispatcher load on first use instead of every request; remove the unused workflow plugin interface, always-true `class_exists`/`Plugin::isLoaded` guards, and plugin class boilerplate | Pending |
+| 1 | Workflow catalogue and trigger dispatcher load on first use instead of every request; unused workflow plugin interface, always-true `class_exists`/`Plugin::isLoaded` guards, and plugin class boilerplate removed | Done |
 | 2 | Module on/off from platform tenant configuration, checked in one place | Pending |
 | 3 | Host pages declare tabs explicitly; remove route-matched view cells and their repeat queries | Pending |
 | 4 | ORM associations across modules; injected services instead of string table lookups; remove single-registrant registries | Pending |

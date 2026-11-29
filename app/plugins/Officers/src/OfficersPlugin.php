@@ -11,11 +11,9 @@ use App\Services\NavigationRegistry;
 use App\Services\ViewCellRegistry;
 use App\Services\WarrantManager\WarrantManagerInterface;
 use App\Services\WorkflowEngine\TriggerDispatcher;
-use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
-use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
 use Officers\Services\Api\DefaultReadOnlyDepartmentService;
 use Officers\Services\Api\DefaultReadOnlyOfficerRosterService;
@@ -163,26 +161,6 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
             'controller' => 'Officers',
             'action' => 'view',
         ])->setPatterns(['id' => '[0-9]+'])->setPass(['id']);
-    }
-
-    /**
-     * @param \Cake\Http\MiddlewareQueue $middlewareQueue The middleware queue
-     * @return \Cake\Http\MiddlewareQueue
-     */
-    public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
-    {
-        return $middlewareQueue;
-    }
-
-    /**
-     * @param \Cake\Console\CommandCollection $commands The command collection
-     * @return \Cake\Console\CommandCollection
-     */
-    public function console(CommandCollection $commands): CommandCollection
-    {
-        $commands = parent::console($commands);
-
-        return $commands;
     }
 
     /**

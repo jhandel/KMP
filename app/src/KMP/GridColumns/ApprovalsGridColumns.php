@@ -5,7 +5,6 @@ namespace App\KMP\GridColumns;
 
 use App\Model\Entity\WorkflowApproval;
 use App\Model\Table\WorkflowApprovalsTable;
-use Cake\Core\Plugin;
 use Cake\Database\Expression\QueryExpression;
 use Cake\ORM\Query\SelectQuery;
 use Cake\ORM\TableRegistry;
@@ -208,19 +207,17 @@ class ApprovalsGridColumns extends BaseGridColumns
                 });
             $query->where(fn(QueryExpression $exp) => $exp->exists($memberResponses));
 
-            if (Plugin::isLoaded('Awards')) {
-                $feedback = TableRegistry::getTableLocator()
-                    ->get('Awards.RecommendationFeedbackRequestRecipients');
-                $feedbackRecipients = $feedback->find()
-                    ->select([$feedback->aliasField('id')])
-                    ->where(function (QueryExpression $exp) use ($feedback) {
-                        return $exp->equalFields(
-                            $feedback->aliasField('workflow_approval_id'),
-                            'WorkflowApprovals.id',
-                        );
-                    });
-                $query->where(fn(QueryExpression $exp) => $exp->notExists($feedbackRecipients));
-            }
+            $feedback = TableRegistry::getTableLocator()
+                ->get('Awards.RecommendationFeedbackRequestRecipients');
+            $feedbackRecipients = $feedback->find()
+                ->select([$feedback->aliasField('id')])
+                ->where(function (QueryExpression $exp) use ($feedback) {
+                    return $exp->equalFields(
+                        $feedback->aliasField('workflow_approval_id'),
+                        'WorkflowApprovals.id',
+                    );
+                });
+            $query->where(fn(QueryExpression $exp) => $exp->notExists($feedbackRecipients));
 
             return $query;
         }

@@ -22,10 +22,6 @@ class GatheringActivityService
      */
     public function hasUploadedWaivers(int $gatheringId): bool
     {
-        if (!class_exists('Waivers\Model\Table\GatheringWaiversTable')) {
-            return false;
-        }
-
         return $this->fetchTable('Waivers.GatheringWaivers')
             ->find()
             ->where(['gathering_id' => $gatheringId])

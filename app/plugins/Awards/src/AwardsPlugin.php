@@ -62,7 +62,6 @@ use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
 use Cake\Event\EventManager;
-use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
 
 /**
@@ -183,15 +182,6 @@ class AwardsPlugin extends BasePlugin implements KMPPluginInterface
             },
         );
         parent::routes($routes);
-    }
-
-    /**
-     * @param \Cake\Http\MiddlewareQueue $middlewareQueue The middleware queue to update
-     * @return \Cake\Http\MiddlewareQueue Updated middleware queue
-     */
-    public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
-    {
-        return $middlewareQueue;
     }
 
     /**

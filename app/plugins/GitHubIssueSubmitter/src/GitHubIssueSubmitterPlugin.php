@@ -7,18 +7,16 @@ namespace GitHubIssueSubmitter;
 use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
-use Cake\Core\PluginApplicationInterface;
 use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
-use App\KMP\StaticHelpers;
 
 /**
  * GitHubIssueSubmitter Plugin - Anonymous Feedback Collection and GitHub Integration
  *
  * Provides anonymous feedback collection through direct GitHub issue creation.
  * Users can submit bug reports, feature requests, and feedback without authentication.
- * 
- * Configuration is managed through StaticHelpers with version-based automatic updates.
+ *
+ * Its default settings are created per tenant by App\Services\TenantDefaultSettingsInitializer.
  *
  * @package GitHubIssueSubmitter
  * @since 1.0.0
@@ -26,29 +24,7 @@ use App\KMP\StaticHelpers;
  */
 class GitHubIssueSubmitterPlugin extends BasePlugin
 {
-    /**
-     * Load plugin configuration and bootstrap logic.
-     *
-     * Initializes version-based configuration management, ensuring all required
-     * settings (GitHub repository, activation status, user messaging) are properly
-     * initialized and updated when configuration version changes.
-     *
-     * @param \Cake\Core\PluginApplicationInterface $app The host application
-     * @return void
-     */
-    public function bootstrap(PluginApplicationInterface $app): void
-    {
-        $currentConfigVersion = "25.01.11.a"; // update this each time you change the config
-
-        $configVersion = StaticHelpers::getAppSetting("GitHubIssueSubmitter.configVersion", "0.0.0", null, true);
-        if ($configVersion != $currentConfigVersion) {
-            StaticHelpers::setAppSetting("GitHubIssueSubmitter.configVersion", $currentConfigVersion, null, true);
-            StaticHelpers::getAppSetting("KMP.GitHub.Owner", "Ansteorra", null, true);
-            StaticHelpers::getAppSetting("KMP.GitHub.Project", "KMP", null, true);
-            StaticHelpers::getAppSetting("Plugin.GitHubIssueSubmitter.Active", "yes", null, true);
-            StaticHelpers::getAppSetting("Plugin.GitHubIssueSubmitter.PopupMessage", "This Feedback form is anonymous and will be submitted to the KMP GitHub repository. Please do not include any pii or use this for support requests.", null, true);
-        }
-    }
+    protected bool $bootstrapEnabled = false;
 
     /**
      * Add routes for the plugin.

@@ -1252,7 +1252,7 @@ SQL,
                 $plugin->services($container);
             }
         }
-        WorkflowPluginLoader::loadFromPlugins($application->getPlugins());
+        WorkflowPluginLoader::load();
 
         return $container;
     }

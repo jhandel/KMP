@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace App\Services\WorkflowRegistry;
@@ -41,6 +40,8 @@ class WorkflowConditionRegistry
      */
     public static function register(string $source, array $conditions): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         foreach ($conditions as $condition) {
             self::validateRequiredFields($condition, self::REQUIRED_FIELDS, $source);
         }
@@ -56,12 +57,15 @@ class WorkflowConditionRegistry
      */
     public static function getCondition(string $conditionName): ?array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         foreach (self::$conditions as $source => $conditions) {
             foreach ($conditions as $condition) {
                 if ($condition['condition'] === $conditionName) {
                     $condition['source'] = $source;
+
                     return $condition;
                 }
             }
@@ -77,6 +81,8 @@ class WorkflowConditionRegistry
      */
     public static function getAllConditions(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$conditions;
@@ -90,6 +96,8 @@ class WorkflowConditionRegistry
      */
     public static function getConditionsBySource(string $source): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return self::$conditions[$source] ?? [];
@@ -102,6 +110,8 @@ class WorkflowConditionRegistry
      */
     public static function getRegisteredSources(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return array_keys(self::$conditions);
@@ -115,6 +125,8 @@ class WorkflowConditionRegistry
      */
     public static function unregister(string $source): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         unset(self::$conditions[$source]);
     }
 
@@ -125,6 +137,8 @@ class WorkflowConditionRegistry
      */
     public static function clear(): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::$conditions = [];
         self::$initialized = false;
     }
@@ -137,6 +151,8 @@ class WorkflowConditionRegistry
      */
     public static function isRegistered(string $source): bool
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         return isset(self::$conditions[$source]);
@@ -149,6 +165,8 @@ class WorkflowConditionRegistry
      */
     public static function getDebugInfo(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $debug = [
@@ -175,6 +193,8 @@ class WorkflowConditionRegistry
      */
     public static function getForDesigner(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::ensureInitialized();
 
         $result = [];
@@ -222,7 +242,7 @@ class WorkflowConditionRegistry
         foreach ($requiredFields as $field) {
             if (!array_key_exists($field, $entry)) {
                 throw new InvalidArgumentException(
-                    sprintf("Missing required field '%s' in condition registration from source '%s'.", $field, $source)
+                    sprintf("Missing required field '%s' in condition registration from source '%s'.", $field, $source),
                 );
             }
         }

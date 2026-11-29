@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace App\Services\WorkflowRegistry;
@@ -35,10 +34,14 @@ class WorkflowApproverResolverRegistry
      */
     public static function register(string $source, array $items): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         foreach ($items as $item) {
             $key = $item['resolver'] ?? null;
             if (!$key) {
-                Log::warning("WorkflowApproverResolverRegistry: resolver missing 'resolver' key from source '{$source}'");
+                Log::warning(
+                    "WorkflowApproverResolverRegistry: resolver missing 'resolver' key from source '{$source}'",
+                );
                 continue;
             }
             if (isset(self::$resolvers[$key])) {
@@ -58,6 +61,8 @@ class WorkflowApproverResolverRegistry
      */
     public static function getResolver(string $key): ?array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         return self::$resolvers[$key] ?? null;
     }
 
@@ -68,6 +73,8 @@ class WorkflowApproverResolverRegistry
      */
     public static function getAllResolvers(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         return self::$resolvers;
     }
 
@@ -78,6 +85,8 @@ class WorkflowApproverResolverRegistry
      */
     public static function getForDesigner(): array
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         $result = [];
         foreach (self::$resolvers as $key => $item) {
             $result[] = [
@@ -89,6 +98,7 @@ class WorkflowApproverResolverRegistry
                 'source' => $item['source'] ?? '',
             ];
         }
+
         return $result;
     }
 
@@ -99,6 +109,8 @@ class WorkflowApproverResolverRegistry
      */
     public static function clear(): void
     {
+        WorkflowPluginLoader::ensureLoaded();
+
         self::$resolvers = [];
     }
 }
