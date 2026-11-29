@@ -15,6 +15,7 @@ declare(strict_types=1);
  * @license   https://opensource.org/licenses/mit-license.php MIT License
  */
 
+use App\Services\Platform\TenantMigrationPlan;
 use App\Test\TestCase\Support\AnsteorraAwardCatalogSeed;
 use App\Test\TestCase\Support\SeedManager;
 use Cake\Core\Configure;
@@ -106,10 +107,21 @@ if (!$isPostgres) {
     throw new RuntimeException('KMP test suites require PostgreSQL.');
 }
 
-(new Migrations())->migrate(['connection' => 'test']);
-
-foreach (['Queue', 'Activities', 'Officers', 'Awards', 'Waivers'] as $plugin) {
-    (new Migrations())->migrate(['connection' => 'test', 'plugin' => $plugin]);
+// Same stream order as every production runner, including the staged order on a fresh database.
+$migrationSteps = TenantMigrationPlan::forConnection(
+    ConnectionManager::get('test'),
+    ['Queue', 'Activities', 'Officers', 'Awards', 'Waivers'],
+);
+foreach ($migrationSteps as $step) {
+    (new Migrations())->migrate(array_filter(
+        [
+            'connection' => 'test',
+            'plugin' => $step['plugin'],
+            // The programmatic API takes the version as an integer.
+            'target' => $step['target'] === null ? null : (int)$step['target'],
+        ],
+        static fn($value): bool => $value !== null,
+    ));
 }
 
 SeedManager::bootstrap('test');

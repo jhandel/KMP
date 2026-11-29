@@ -20,8 +20,8 @@ contracts and policy checks aligned when changing model fields.
 
 ## Multi-tenant and migration contract
 
-`app/config/plugins.php` enables Officers with migration order `2`, after
-Activities and before Awards. Officer data and `Officer.*` /
+`app/config/plugins.php` enables Officers. Its frozen migration stream runs after
+Activities and before Awards, in the order `TenantMigrationPlan` fixes. Officer data and `Officer.*` /
 `Plugin.Officers.*` settings use the active tenant application datasource.
 Managed migration runs update the default database and each active or suspended
 tenant; the plugin does not own platform metadata tables.

@@ -61,7 +61,7 @@ Own the CakePHP application runtime: PHP source, configuration, templates, front
 | `app/src/AGENTS.md` | Core CakePHP source boundaries and backend development contracts |
 | `app/templates/AGENTS.md` | CakePHP views, layouts, elements, Bootstrap, Turbo Frames, and accessibility |
 | `app/assets/AGENTS.md` | Vite build, frontend entrypoints, CSS, asset output, and frontend dependencies |
-| `app/plugins/AGENTS.md` | Plugin structure, registration, migration order, tests, and active plugin child guides |
+| `app/plugins/AGENTS.md` | Module and plugin structure, registration, frozen migration streams, tests, and child guides |
 | `app/tests/AGENTS.md` | PHPUnit, Jest, Playwright, fixtures, generated test output, and verification workflows |
 | `app/docs/AGENTS.md` | App-local implementation notes and developer documentation |
 | `app/scripts/perf/AGENTS.md` | Isolated performance workloads and release capacity acceptance |

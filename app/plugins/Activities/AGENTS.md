@@ -13,7 +13,7 @@ Own member authorization and participation workflows for activities, activity gr
 ## Local Contracts
 
 - Plugin path is `/activities`; API route `/activities/member-authorizations` is registered under API v1.
-- Migration order is `1` in `app/config/plugins.php`; this plugin is a base dependency for later domain plugins.
+- This module's migration stream is frozen. Add new migrations for its tables to `app/config/Migrations`; `TenantMigrationPlan` fixes the stream order.
 - Authorization lifecycle logic belongs in `AuthorizationManagerInterface` implementations and related services.
 - Navigation goes through `ActivitiesNavigationProvider`; content on member and permission pages and the mobile menu comes from `ActivitiesViewCellProvider`, composed by `App\Services\ModuleTabs`.
 - Activation and denial resolve the persisted workflow `entity_id` before `trigger.authorizationId`, with legacy action parameters as a fallback. Conflicting authoritative IDs or lifecycle failures stop the workflow; never return a success-shaped false result.

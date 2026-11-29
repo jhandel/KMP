@@ -13,7 +13,7 @@ Own award domains, levels, recommendations, recommendation feedback approvals, b
 ## Local Contracts
 
 - Plugin path is `/awards` and supports `json`, `pdf`, and `csv` extensions.
-- Migration order is `3` in `app/config/plugins.php`; it loads after Officers.
+- This module's migration stream is frozen. Add new migrations for its tables to `app/config/Migrations`; `TenantMigrationPlan` fixes the stream order.
 - Recommendation and bestowal state transitions belong in the dedicated transition/update/state-log services.
 - Coordinated quick-edit clients (`X-KMP-Grid-Reconcile: table`) receive direct current-table invalidations on success and 422 feedback without replacing their submitted form on failure. Keep legacy row/reload contracts for older clients. See `app/docs/hotwire-interactions.md`.
 - Recommendation feedback approval context uses the registered `AwardsFeedback` renderer.

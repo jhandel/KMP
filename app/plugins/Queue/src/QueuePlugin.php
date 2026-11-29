@@ -19,38 +19,13 @@ use App\KMP\StaticHelpers;
 use Cake\I18n\DateTime;
 use App\Services\NavigationRegistry;
 use Queue\Services\QueueNavigationProvider;
-use App\KMP\KMPPluginInterface;
 use Cake\Event\EventManager;
 
 /**
  * Plugin for Queue
  */
-class QueuePlugin extends BasePlugin implements KMPPluginInterface
+class QueuePlugin extends BasePlugin
 {
-
-	protected int $_migrationOrder = 0;
- /**
-  * Get migration order.
-  *
-  * @return int
-  */
-	public function getMigrationOrder(): int
-	{
-		return $this->_migrationOrder;
-	}
-
- /**
-  * Constructor.
-  *
-  * @param mixed $config
-  */
-	public function __construct($config = [])
-	{
-		if (!isset($config['migrationOrder'])) {
-			$config['migrationOrder'] = 0;
-		}
-		$this->_migrationOrder = $config['migrationOrder'];
-	}
 
 	/**
 	 * @var bool

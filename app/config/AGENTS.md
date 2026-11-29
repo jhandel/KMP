@@ -2,11 +2,12 @@
 
 ## Purpose
 
-Own CakePHP app configuration that changes runtime wiring: routes, plugin activation, migration ordering, app defaults, bootstrap configuration, and environment-facing settings.
+Own CakePHP app configuration that changes runtime wiring: routes, plugin activation, tenant migrations, app defaults, bootstrap configuration, and environment-facing settings.
 
 ## Ownership
 
-- `plugins.php` is the source of truth for enabled CakePHP plugins and first-party plugin migration order.
+- `plugins.php` is the source of truth for enabled CakePHP plugins. Migration stream order is fixed by `App\Services\Platform\TenantMigrationPlan`, not configured here.
+- `config/Migrations` receives every new tenant migration, including those for Activities, Officers, Awards, and Waivers tables; the module streams are frozen. Never pass `--target` to a migration from application code: it rolls back a database that is already past the target.
 - `routes.php` owns core routing and application route scopes; plugin routes stay in plugin classes or plugin `config/routes.php`.
 - Migration configuration and app configuration must stay compatible with install, Docker, and deployment workflows.
 - Migrations 5 intentionally keeps `Migrations.legacyTables` enabled so fresh and existing databases use the same
@@ -34,7 +35,7 @@ Own CakePHP app configuration that changes runtime wiring: routes, plugin activa
 1. Before adding a route, search existing route scopes and controller actions for the matching pattern.
 2. Before changing plugin loading, review `app/plugins/AGENTS.md` and affected plugin child guides.
 3. Keep configuration edits deterministic and safe for fresh installs and existing deployments.
-4. Update related docs when adding public routes, plugin activation requirements, or migration order constraints.
+4. Update related docs when adding public routes, plugin activation requirements, or migration stream constraints.
 
 ## Verification
 

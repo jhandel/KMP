@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Awards;
 
-use App\KMP\KMPPluginInterface;
 use App\Services\ActionItems\ActionItemCompletionFormRegistry;
 use App\Services\ActionItems\ActionItemDelegationRegistry;
 use App\Services\ActionItems\ActionItemService;
@@ -68,32 +67,8 @@ use Cake\Routing\RouteBuilder;
  * @package Awards
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.2-awards-plugin.md For complete documentation
  */
-class AwardsPlugin extends BasePlugin implements KMPPluginInterface
+class AwardsPlugin extends BasePlugin
 {
-    /**
-     * @var int Migration order priority for database setup
-     */
-    protected int $_migrationOrder = 0;
-
-    /**
-     * @return int Migration order priority
-     */
-    public function getMigrationOrder(): int
-    {
-        return $this->_migrationOrder;
-    }
-
-    /**
-     * @param array $config Plugin configuration including migrationOrder
-     */
-    public function __construct($config = [])
-    {
-        if (!isset($config['migrationOrder'])) {
-            $config['migrationOrder'] = 0;
-        }
-        $this->_migrationOrder = $config['migrationOrder'];
-    }
-
     /**
      * Initialize navigation, view cells, and version-controlled configuration.
      *

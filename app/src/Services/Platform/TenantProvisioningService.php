@@ -14,7 +14,6 @@ use App\Services\TenantDefaultSettingsInitializer;
 use Authentication\PasswordHasher\DefaultPasswordHasher;
 use Cake\Command\Command;
 use Cake\Command\SchemacacheClearCommand;
-use Cake\Core\Plugin;
 use Cake\Database\Connection;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
@@ -467,28 +466,28 @@ class TenantProvisioningService
         try {
             $ensureTenantConnection();
             $commandRunner(SchemacacheClearCommand::class, ['--connection', self::TENANT_CONNECTION]);
-            $result = (int)$commandRunner(new MigrateCommand(), [
-                'migrate',
-                '--connection',
-                self::TENANT_CONNECTION,
-                '--no-lock',
-            ]);
-            if ($result !== Command::CODE_SUCCESS) {
-                throw new RuntimeException('Tenant application migrations failed.');
-            }
-
-            foreach ($this->pluginsWithMigrations() as $plugin) {
+            // The plan owns stream order and is the only place allowed to issue a migration target.
+            $steps = TenantMigrationPlan::forConnection(
+                ConnectionManager::get(self::TENANT_CONNECTION),
+                TenantMigrationPlan::loadedPluginsWithMigrations(),
+            );
+            foreach ($steps as $step) {
                 $ensureTenantConnection();
-                $result = (int)$commandRunner(new MigrateCommand(), [
-                    'migrate',
-                    '--connection',
-                    self::TENANT_CONNECTION,
-                    '--no-lock',
-                    '--plugin',
-                    $plugin,
-                ]);
+                $stepArgs = ['migrate', '--connection', self::TENANT_CONNECTION, '--no-lock'];
+                if ($step['plugin'] !== null) {
+                    $stepArgs[] = '--plugin';
+                    $stepArgs[] = $step['plugin'];
+                }
+                if ($step['target'] !== null) {
+                    $stepArgs[] = '--target';
+                    $stepArgs[] = $step['target'];
+                }
+                $result = (int)$commandRunner(new MigrateCommand(), $stepArgs);
                 if ($result !== Command::CODE_SUCCESS) {
-                    throw new RuntimeException(sprintf('Tenant plugin migrations failed for %s.', $plugin));
+                    throw new RuntimeException(sprintf(
+                        'Tenant %s migrations failed.',
+                        $step['plugin'] === null ? 'application' : 'plugin ' . $step['plugin'],
+                    ));
                 }
             }
 
@@ -848,22 +847,6 @@ class TenantProvisioningService
 
         $connection->update('tenants', $fields, ['id' => $tenantId]);
         TenantHostResolver::clearCache(self::PLATFORM_CONNECTION);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function pluginsWithMigrations(): array
-    {
-        $plugins = [];
-        foreach (Plugin::getCollection() as $name => $plugin) {
-            $migrationPath = $plugin->getPath() . 'config' . DS . 'Migrations';
-            if (is_dir($migrationPath) && glob($migrationPath . DS . '*.php') !== []) {
-                $plugins[] = (string)$name;
-            }
-        }
-
-        return $plugins;
     }
 
     /**

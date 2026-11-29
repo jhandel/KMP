@@ -23,18 +23,10 @@ $plugins = [
     'Queue' => [],
     'CsvView' => [],
     'GitHubIssueSubmitter' => [],
-    'Activities' => [
-        'migrationOrder' => 1,
-    ],
-    'Officers' => [
-        'migrationOrder' => 2,
-    ],
-    'Awards' => [
-        'migrationOrder' => 3,
-    ],
-    'Waivers' => [
-        'migrationOrder' => 4,
-    ],
+    'Activities' => [],
+    'Officers' => [],
+    'Awards' => [],
+    'Waivers' => [],
 ];
 
 if (($_SERVER['HTTP_X_KMP_E2E'] ?? '') === '1') {

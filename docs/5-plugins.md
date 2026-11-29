@@ -24,7 +24,7 @@ authorization, migrations, auditing, soft deletion, image handling, and exports.
 
 ## Shared contracts
 
-- `KMPPluginInterface` supplies migration order.
+- `App\Services\Platform\TenantMigrationPlan` fixes migration stream order; the module streams are frozen and new migrations go in `app/config/Migrations`.
 - `KMPApiPluginInterface` lets API-capable plugins register routes below the host API scope.
 - Workflow contributions come from each domain's provider class, listed explicitly in `WorkflowPluginLoader`. The catalogue is built on first use of a workflow registry rather than at bootstrap.
 - `NavigationRegistry` provides menus; core record pages declare their module tabs through `App\Services\ModuleTabs`.
@@ -55,7 +55,6 @@ Namespaces and ownership stay inside the plugin. Plugin controllers extend the a
 
 A first-party plugin bootstrap class may:
 
-- record migration order from its configuration;
 - register navigation or approval renderers;
 - register service interfaces and implementations;
 - seed/update tenant-local plugin settings by configuration version;

@@ -10,7 +10,6 @@ use Activities\Services\ActivitiesWorkflowConditions;
 use Activities\Services\AuthorizationManagerInterface;
 use Activities\Services\DefaultAuthorizationManager;
 use App\KMP\KMPApiPluginInterface;
-use App\KMP\KMPPluginInterface;
 use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
 use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
 use App\Services\NavigationRegistry;
@@ -34,50 +33,8 @@ use Cake\Routing\RouteBuilder;
  * @see \Activities\Services\ActivitiesNavigationProvider Dynamic navigation provider
  * @package Activities
  */
-class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPluginInterface
+class ActivitiesPlugin extends BasePlugin implements KMPApiPluginInterface
 {
-    /**
-     * Plugin Migration Order
-     *
-     * Configurable migration order (default: 0) for controlling initialization
-     * sequence relative to other plugins. Set to 1 for base system behavior.
-     *
-     * @var int Plugin initialization order
-     */
-    protected int $_migrationOrder = 0;
-
-    /**
-     * Get Migration Order for Plugin Initialization
-     *
-     * Returns the migration order determining when this plugin initializes
-     * relative to other plugins.
-     *
-     * @return int Migration order value
-     */
-    public function getMigrationOrder(): int
-    {
-        return $this->_migrationOrder;
-    }
-
-    /**
-     * Plugin Constructor with Configuration Support
-     *
-     * Initializes the plugin with configuration options, particularly the
-     * migration order which can be overridden through plugin configuration.
-     *
-     * Configuration Options:
-     * - **migrationOrder**: Override default migration order (default: 0)
-     *
-     * @param array $config Plugin configuration options
-     */
-    public function __construct($config = [])
-    {
-        if (!isset($config['migrationOrder'])) {
-            $config['migrationOrder'] = 0;
-        }
-        $this->_migrationOrder = $config['migrationOrder'];
-    }
-
     /**
      * Bootstrap Plugin Configuration and Service Registration
      *

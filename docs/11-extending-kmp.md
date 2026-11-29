@@ -41,9 +41,9 @@ app/plugins/Feature/
 
 ## 2. Register the plugin and migrations
 
-Enable the plugin in `app/config/plugins.php`. Domain plugins implement `App\KMP\KMPPluginInterface` and return their configured migration order. Pick an order from real dependencies, not an arbitrary gap, and review tenant provisioning/migration behavior before changing an existing order.
+Enable a new plugin in `app/config/plugins.php`. Stream order is not configured there: `App\Services\Platform\TenantMigrationPlan` fixes it for every runner, and the existing module streams are frozen.
 
-Plugin schema migrations live in `app/plugins/Feature/config/Migrations`. They are tenant migrations and must work for a new tenant and every existing tenant. Platform registry, fleet job, or platform audit schema changes instead belong in `app/config/PlatformMigrations` and require a platform-architecture review.
+New tenant schema migrations live in `app/config/Migrations`, including those for module tables; do not add a migration to a module's `config/Migrations` folder. They must work for a new tenant and every existing tenant. Platform registry, fleet job, or platform audit schema changes instead belong in `app/config/PlatformMigrations` and require a platform-architecture review.
 
 Migration rules:
 

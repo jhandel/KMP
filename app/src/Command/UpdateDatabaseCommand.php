@@ -3,13 +3,13 @@ declare(strict_types=1);
 
 namespace App\Command;
 
-use App\KMP\KMPPluginInterface;
+use App\Services\Platform\TenantMigrationPlan;
 use Cake\Command\Command;
 use Cake\Command\SchemacacheClearCommand;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
-use Cake\Core\Plugin;
+use Cake\Datasource\ConnectionManager;
 use Migrations\Command\MigrateCommand as Migrate;
 
 /**
@@ -64,21 +64,6 @@ class UpdateDatabaseCommand extends Command
         if ((bool)$args->getOption('no-lock')) {
             $migrationArgs[] = '--no-lock';
         }
-        $items = Plugin::getCollection();
-        $pluginsToMigrate = [];
-
-        foreach ($items as $name => $plugin) {
-            if ($plugin instanceof KMPPluginInterface) {
-                $pluginsToMigrate[$name] = $plugin->getMigrationOrder();
-            } else {
-                //check if the path of the plugin includes a config/migrations folder
-                if (is_dir($plugin->getPath() . 'config' . DS . 'Migrations')) {
-                    $pluginsToMigrate[$name] = 100;
-                }
-            }
-        }
-        //sort
-        asort($pluginsToMigrate);
         $exitCode = $this->executeCommand(
             SchemacacheClearCommand::class,
             ['--connection', $connection],
@@ -90,27 +75,24 @@ class UpdateDatabaseCommand extends Command
             return Command::CODE_ERROR;
         }
 
-        $frameworkMigration = new Migrate();
-        $exitCode = $this->executeCommand(
-            $frameworkMigration,
-            $migrationArgs,
-            $io,
+        // The plan owns stream order and is the only place allowed to issue a migration target.
+        $steps = TenantMigrationPlan::forConnection(
+            ConnectionManager::get($connection),
+            TenantMigrationPlan::loadedPluginsWithMigrations(),
         );
-        if ($exitCode !== null && $exitCode !== Command::CODE_SUCCESS) {
-            $io->err('Application migrations failed.');
-
-            return Command::CODE_ERROR;
-        }
-
-        foreach ($pluginsToMigrate as $name => $order) {
-            $pluginMigration = new Migrate();
-            $exitCode = $this->executeCommand(
-                $pluginMigration,
-                [...$migrationArgs, '-p', $name],
-                $io,
-            );
+        foreach ($steps as $step) {
+            $stepArgs = $migrationArgs;
+            if ($step['plugin'] !== null) {
+                $stepArgs[] = '-p';
+                $stepArgs[] = $step['plugin'];
+            }
+            if ($step['target'] !== null) {
+                $stepArgs[] = '--target';
+                $stepArgs[] = $step['target'];
+            }
+            $exitCode = $this->executeCommand(new Migrate(), $stepArgs, $io);
             if ($exitCode !== null && $exitCode !== Command::CODE_SUCCESS) {
-                $io->err(sprintf('Plugin migrations failed for %s.', $name));
+                $io->err(sprintf('%s migrations failed.', $step['plugin'] ?? 'Application'));
 
                 return Command::CODE_ERROR;
             }

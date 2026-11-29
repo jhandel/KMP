@@ -41,8 +41,8 @@ through the managed release process.
 
 ## Multi-tenant and migration contract
 
-`app/config/plugins.php` enables Awards with migration order `3`, after
-Activities and Officers. Awards tables and `Awards.*`,
+`app/config/plugins.php` enables Awards. Its frozen migration stream runs after
+Activities and Officers, in the order `TenantMigrationPlan` fixes. Awards tables and `Awards.*`,
 `Member.AdditionalInfo.*`, and `Plugin.Awards.*` settings use the active tenant
 application datasource. Managed releases apply core and plugin histories to the
 default database and every active or suspended tenant before web cutover.

@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Waivers;
 
-use App\KMP\KMPPluginInterface;
 use App\Services\NavigationRegistry;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
@@ -25,44 +24,8 @@ use Waivers\Services\WaiversWorkflowConditions;
  *
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.7-waivers-plugin.md
  */
-class WaiversPlugin extends BasePlugin implements KMPPluginInterface
+class WaiversPlugin extends BasePlugin
 {
-    /**
-     * Plugin migration order for KMP plugin system
-     *
-     * @var int Migration order priority for database setup
-     */
-    protected int $_migrationOrder = 0;
-
-    /**
-     * Get Migration Order
-     *
-     * Returns the migration order priority for this plugin, which determines
-     * the sequence in which plugin migrations are executed during system setup.
-     * The Template plugin uses default order (0) as it has no special dependencies.
-     *
-     * @return int Migration order priority
-     */
-    public function getMigrationOrder(): int
-    {
-        return $this->_migrationOrder;
-    }
-
-    /**
-     * Constructor
-     *
-     * Initialize the plugin with migration configuration from plugins.php.
-     *
-     * @param array $config Plugin configuration including migrationOrder
-     */
-    public function __construct($config = [])
-    {
-        if (!isset($config['migrationOrder'])) {
-            $config['migrationOrder'] = 0;
-        }
-        $this->_migrationOrder = $config['migrationOrder'];
-    }
-
     /**
      * Plugin Bootstrap Process
      *

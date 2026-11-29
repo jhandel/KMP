@@ -18,7 +18,7 @@ fields, and associated `documents` rows therefore live in the current tenant
 database. The tables intentionally do not carry a second `tenant_id` column.
 
 The plugin is enabled in [`app/config/plugins.php`](../../config/plugins.php)
-with migration order 4. Provisioning and release migrations must run the core
+and its frozen migration stream runs last among the modules. Provisioning and release migrations must run the core
 and plugin histories for every applicable tenant:
 
 ```bash

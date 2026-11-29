@@ -19,6 +19,7 @@ use App\Services\Platform\TenantMigrationLockException;
 use App\Services\Platform\TenantMigrationLockManagerInterface;
 use App\Services\Platform\TenantMigrationMarkerService;
 use App\Services\Platform\TenantMigrationMarkerServiceInterface;
+use App\Services\Platform\TenantMigrationPlan;
 use App\Services\Platform\TenantMigrationResult;
 use App\Services\Platform\TenantMigrationRunnerInterface;
 use App\Services\Platform\TenantMigrationState;
@@ -31,7 +32,6 @@ use Cake\Command\SchemacacheClearCommand;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
-use Cake\Core\Plugin;
 use Cake\Database\Connection;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
@@ -374,11 +374,37 @@ class TenantMigrateCommand extends Command
     private function runCakeMigrations(array $options, ConsoleIo $io): void
     {
         $this->executeCommand(SchemacacheClearCommand::class, ['--connection', self::TENANT_CONNECTION], $io);
-        $this->executeMigrationCommand(new MigrateCommand(), $this->migrationCommandArgs($options), $io, 'application');
+        $plugins = TenantMigrationPlan::loadedPluginsWithMigrations();
 
-        foreach ($this->pluginsWithMigrations() as $plugin) {
-            $args = array_merge($this->migrationCommandArgs($options), ['--plugin', $plugin]);
-            $this->executeMigrationCommand(new MigrateCommand(), $args, $io, $plugin);
+        // An operator-supplied target or date is applied to every stream as given. It is the one
+        // case that bypasses the plan, and it can roll a stream back: that is the operator's intent.
+        $operatorDirected = ($options['target'] ?? '') !== '' && $options['target'] !== null
+            || ($options['date'] ?? '') !== '' && $options['date'] !== null;
+        if ($operatorDirected) {
+            $args = $this->migrationCommandArgs($options);
+            $this->executeMigrationCommand(new MigrateCommand(), $args, $io, 'application');
+            foreach ($plugins as $plugin) {
+                $pluginArgs = array_merge($args, ['--plugin', $plugin]);
+                $this->executeMigrationCommand(new MigrateCommand(), $pluginArgs, $io, $plugin);
+            }
+
+            return;
+        }
+
+        // The plan owns stream order and is the only place allowed to issue a migration target.
+        /** @var \Cake\Database\Connection $connection */
+        $connection = ConnectionManager::get(self::TENANT_CONNECTION);
+        foreach (TenantMigrationPlan::forConnection($connection, $plugins) as $step) {
+            $args = $this->migrationCommandArgs($options);
+            if ($step['plugin'] !== null) {
+                $args[] = '--plugin';
+                $args[] = $step['plugin'];
+            }
+            if ($step['target'] !== null) {
+                $args[] = '--target';
+                $args[] = $step['target'];
+            }
+            $this->executeMigrationCommand(new MigrateCommand(), $args, $io, $step['plugin'] ?? 'application');
         }
     }
 
@@ -413,21 +439,6 @@ class TenantMigrateCommand extends Command
         if ($result !== self::CODE_SUCCESS) {
             throw new RuntimeException(sprintf('Tenant %s migrations failed.', $label));
         }
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function pluginsWithMigrations(): array
-    {
-        $plugins = [];
-        foreach (Plugin::getCollection() as $name => $plugin) {
-            if (is_dir($plugin->getPath() . 'config' . DS . 'Migrations')) {
-                $plugins[] = (string)$name;
-            }
-        }
-
-        return $plugins;
     }
 
     /**

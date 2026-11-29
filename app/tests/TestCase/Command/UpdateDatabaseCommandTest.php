@@ -32,9 +32,10 @@ class UpdateDatabaseCommandTest extends TestCase
                 return Command::CODE_SUCCESS;
             }
         };
+        // The plan reads the applied core version, so this needs a real, already migrated database.
         $args = new Arguments(
             [],
-            ['connection' => 'tenant', 'no-lock' => true],
+            ['connection' => 'test', 'no-lock' => true],
             ['connection', 'no-lock'],
         );
         $io = new ConsoleIo(new StubConsoleOutput(), new StubConsoleOutput());
@@ -44,12 +45,20 @@ class UpdateDatabaseCommandTest extends TestCase
         $this->assertSame(Command::CODE_SUCCESS, $result);
         $this->assertNotEmpty($command->calls);
         $this->assertSame(SchemacacheClearCommand::class, $command->calls[0]['command']);
-        $this->assertSame(['--connection', 'tenant'], $command->calls[0]['args']);
-        foreach (array_slice($command->calls, 1) as $call) {
+        $this->assertSame(['--connection', 'test'], $command->calls[0]['args']);
+        $migrations = array_slice($command->calls, 1);
+        foreach ($migrations as $call) {
             $this->assertContains('--connection', $call['args']);
-            $this->assertContains('tenant', $call['args']);
+            $this->assertContains('test', $call['args']);
             $this->assertContains('--no-lock', $call['args']);
+            $this->assertNotContains(
+                '--target',
+                $call['args'],
+                'A target on a database past the cutoff would roll it back.',
+            );
         }
+        $this->assertNotContains('-p', end($migrations)['args'], 'Core runs last, after every plugin stream.');
+        $this->assertContains('-p', $migrations[0]['args']);
     }
 
     public function testEmptyConnectionFailsBeforeRunningCommands(): void

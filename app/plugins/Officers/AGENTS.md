@@ -13,7 +13,7 @@ Own officer assignment management, department and office hierarchy, roster APIs,
 ## Local Contracts
 
 - Plugin path is `/officers`; API routes expose departments, offices, and roster resources under API v1.
-- Migration order is `2` in `app/config/plugins.php`; it depends on earlier activity/authorization foundations.
+- This module's migration stream is frozen. Add new migrations for its tables to `app/config/Migrations`; `TenantMigrationPlan` fixes the stream order.
 - Officer lifecycle behavior belongs in `OfficerManagerInterface` implementations and related services.
 - Warrant interactions should use `WarrantManagerInterface`; do not duplicate warrant state logic.
 - `InitCalendarDeputySeed` and the Calendar Deputy migration provision the kingdom

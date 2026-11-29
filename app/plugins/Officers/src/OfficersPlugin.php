@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Officers;
 
 use App\KMP\KMPApiPluginInterface;
-use App\KMP\KMPPluginInterface;
 use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
 use App\Services\NavigationRegistry;
 use App\Services\WarrantManager\WarrantManagerInterface;
@@ -34,32 +33,8 @@ use Officers\Services\OfficerWorkflowConditions;
  *
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.1-officers-plugin.md
  */
-class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPluginInterface
+class OfficersPlugin extends BasePlugin implements KMPApiPluginInterface
 {
-    /**
-     * @var int Plugin migration order
-     */
-    protected int $_migrationOrder = 0;
-
-    /**
-     * @return int Migration order (0 = run first)
-     */
-    public function getMigrationOrder(): int
-    {
-        return $this->_migrationOrder;
-    }
-
-    /**
-     * @param array $config Plugin configuration including migrationOrder
-     */
-    public function __construct($config = [])
-    {
-        if (!isset($config['migrationOrder'])) {
-            $config['migrationOrder'] = 0;
-        }
-        $this->_migrationOrder = $config['migrationOrder'];
-    }
-
     /**
      * Bootstrap plugin: register navigation, view cells, and manage configuration versioning.
      *

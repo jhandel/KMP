@@ -205,7 +205,7 @@ Do not run `phpcbf` across the whole codebase. The PHPCS config intentionally ex
   ```
 
 - Use the plugin namespace in PHP (`Awards\...`, `Activities\...`, etc.).
-- Register enabled plugins and migration order in `app/config/plugins.php`.
+- Register enabled plugins in `app/config/plugins.php`. Migration stream order lives in `App\Services\Platform\TenantMigrationPlan`; module streams are frozen, so add every new tenant migration to `app/config/Migrations`.
 - Keep each domain's code in its own folder and namespace, but call across domains directly; do not add registries, discovery events, `class_exists` guards, or per-plugin enable checks.
 - Plugin bootstrap runs before a tenant is bound: never read or write application settings there. Default settings belong to `App\Services\TenantDefaultSettingsInitializer`.
 - Never rename stored identifiers (policy class names, `entity_type` values, workflow keys, public URLs).

@@ -25,9 +25,10 @@ target shape, the decisions behind it, and what remains. Update it as each phase
 | Migrations | Frozen plus cutoff. Existing files and every tenant's history tables stay untouched. New migrations go in `config/Migrations` only. A fresh database runs core up to the cutoff, then the frozen module streams, then the rest of core. |
 | Stored identifiers | Frozen. Policy class names, `entity_type` values such as `Officers.Officers`, workflow keys such as `Awards.BestowalCreated`, and public URLs are persisted in tenant data, backups, and email, and are not renamed. |
 
-`migrate --target` rolls a database **back** when it is already past the target. The staged fresh-database order must
-therefore run only when the database is below the cutoff, in every runner (`UpdateDatabaseCommand`,
-`TenantProvisioningService`, tenant migration, and the test bootstrap), and that guard needs a test.
+`migrate --target` rolls a database **back** when it is already past the target. `TenantMigrationPlan` therefore issues
+the staged target only while the applied core version is strictly below the cutoff, every runner takes its steps from
+the plan, and `TenantMigrationPlanTest` covers the guard and the frozen streams. See
+`docs/3.4-migration-documentation.md`.
 
 ## Kept on purpose
 
@@ -48,10 +49,15 @@ therefore run only when the database is below the cutoff, in every runner (`Upda
 | 2 | Module on/off stored in the platform tenant configuration, edited in the portal, and enforced through `ModuleAvailability` at the route gate and the navigation, view-cell, and live-update registries | Done |
 | 3 | Host pages declare their module tabs through `ModuleTabs` and pass the loaded record; `ViewCellRegistry`, route matching, and the per-request provider scan removed. Host-record loads fell from 11 to 8 (gathering), 5 to 3 (branch and gathering activity), and 14 to 13 (member) | Done |
 | 4 | `ApiDataRegistry` replaced by a direct, module-gated call from the branch API. Cross-module ORM associations and injected services are added when a consumer needs them, not speculatively | Done |
-| 5 | One shared migration runner with an explicit module order and the cutoff guard, replacing `migrationOrder` and the three differing orderings; unified PHPUnit, PHPStan, phpdoc, and Jest paths | Pending |
+| 5 | `TenantMigrationPlan` is the one stream ordering for `updateDatabase`, provisioning, `tenant migrate`, and the test bootstrap, with the cutoff guard and frozen-stream test; `migrationOrder` and `KMPPluginInterface` removed | Done |
 
 ## Follow-ups outside the phases
 
+- Deployment scripts under `docker/` and `deploy/azure/` still run a plain `migrations migrate` before
+  `updateDatabase`. That is safe for existing databases. Change them to rely on `updateDatabase` alone before the first
+  post-cutoff core migration that touches a module table, or a brand-new default database will reach it too early.
+- `plugins/Awards/Assets` is capitalised unlike every other module's `assets` folder, so the Jest coverage and
+  Stryker mutation globs skip Awards controllers. Renaming it changes mutation scope and needs a mutation run.
 - Module availability still inherits `Plugin.<Module>.Active` for a kingdom whose portal choice is "Inherit". The
   portal cannot show what the inherited value is. Once every kingdom has an explicit choice, remove
   `ModuleAvailability::inheritedSetting()` and the "Inherit" option.

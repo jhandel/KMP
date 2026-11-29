@@ -13,7 +13,7 @@ Own gathering waiver tracking: waiver types, gathering waivers, loss reports, fi
 ## Local Contracts
 
 - Plugin path is `/waivers`.
-- Migration order is `4` in `app/config/plugins.php`; it loads after Officers.
+- This module's migration stream is frozen. Add new migrations for its tables to `app/config/Migrations`; `TenantMigrationPlan` fixes the stream order.
 - Waiver state changes belong in `WaiverStateService`.
 - Loss reports preserve original notes, actor, and timestamp separately from uploads/exemptions. Require the `recordLost` policy for reporting and reversal, and notes when reporting; leave role-to-permission assignments to administrators and never check role names; active loss reports satisfy their waiver type for completion and closure readiness, but never count as uploads or exemptions and never automatically mark ready or close a gathering. Reversed reports no longer satisfy requirements.
   The Lost reporting button belongs only in each grid row's Actions column on the Gathering Waivers summary, including pending rows. Bind the report to that row's waiver type; do not add a page-header action or put it in submission wizards.

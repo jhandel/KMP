@@ -29,7 +29,8 @@ registered providers instead of hard-coding Activities UI into core views.
 
 ## Multi-tenant and migration contract
 
-`app/config/plugins.php` enables Activities with migration order `1`. Its tables
+`app/config/plugins.php` enables Activities. Its frozen migration stream runs first among
+the modules, in the order `TenantMigrationPlan` fixes. Its tables
 and `Activities.*` / `Plugin.Activities.*` settings use the active application
 datasource; in managed hosting that datasource is selected from the request's
 tenant host. Plugin migrations therefore run for the default application

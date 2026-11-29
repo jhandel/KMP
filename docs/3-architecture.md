@@ -107,8 +107,8 @@ More detail is in [Application foundation](3.1-core-foundation-architecture.md).
 ## Domain and plugin model
 
 Core owns members, branches, RBAC, warrants, gatherings, documents, settings,
-and the workflow engine. Active first-party domain plugins are loaded in this
-migration order:
+and the workflow engine. The first-party domain modules' frozen migration streams
+run in this order, fixed by `TenantMigrationPlan`:
 
 1. Activities
 2. Officers
