@@ -5,7 +5,6 @@ namespace Waivers;
 
 use App\KMP\KMPPluginInterface;
 use App\Services\NavigationRegistry;
-use App\Services\ViewCellRegistry;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
@@ -15,7 +14,6 @@ use Waivers\Services\WaiverFileService;
 use Waivers\Services\WaiverMobileService;
 use Waivers\Services\WaiversNavigationProvider;
 use Waivers\Services\WaiverStateService;
-use Waivers\Services\WaiversViewCellProvider;
 use Waivers\Services\WaiversWorkflowActions;
 use Waivers\Services\WaiversWorkflowConditions;
 
@@ -92,16 +90,6 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
             function ($user, $params) {
             // Dynamic callback for navigation generation
                 return WaiversNavigationProvider::getNavigationItems($user, $params);
-            },
-        );
-
-        // Register view cells for dashboard integration
-        // View cells provide reusable components that can appear on various pages
-        ViewCellRegistry::register(
-            'Waivers',
-            [], // Static cells (none - all dynamic)
-            function ($urlParams, $user) {
-                return WaiversViewCellProvider::getViewCells($urlParams, $user);
             },
         );
     }

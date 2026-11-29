@@ -1,9 +1,9 @@
 <?php
 
-use App\Services\ViewCellRegistry;
+use App\Services\ModuleTabs;
 
-if (!empty($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_TAB])) : ?>
-    <?php foreach ($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_TAB] as $tab) : ?>
+if (!empty($pluginViewCells[ModuleTabs::TYPE_TAB])) : ?>
+    <?php foreach ($pluginViewCells[ModuleTabs::TYPE_TAB] as $tab) : ?>
         <button class="nav-link <?= ($activateFirst ? ' active ' : '') ?>"
             id="nav-<?= $tab['id'] ?>-tab"
             data-bs-toggle="tab"
@@ -16,7 +16,7 @@ if (!empty($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_TAB])) : ?>
             data-tab-order="<?= $tab['order'] ?? 999 ?>"
             style="order: <?= $tab['order'] ?? 999 ?>;"><?= __($tab['label']) ?>
         </button>
-    <?php
+        <?php
         $activateFirst = false;
     endforeach; ?>
 <?php endif; ?>

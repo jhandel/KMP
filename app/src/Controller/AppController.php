@@ -9,7 +9,7 @@ declare(strict_types=1);
  *
  * @property \Authentication\Controller\Component\AuthenticationComponent $Authentication
  * @property \Authorization\Controller\Component\AuthorizationComponent $Authorization
- * @see \App\Services\ViewCellRegistry For view cell management
+ * @see \App\Services\ModuleTabs For module content on core pages
  */
 
 namespace App\Controller;
@@ -17,9 +17,9 @@ namespace App\Controller;
 use App\KMP\StaticHelpers;
 use App\Model\Entity\Member;
 use App\Services\ImpersonationService;
+use App\Services\ModuleTabs;
 use App\Services\RestoreStatusService;
 use App\Services\TurboConfig;
-use App\Services\ViewCellRegistry;
 use Cake\Controller\Controller;
 use Cake\Datasource\EntityInterface;
 use Cake\Event\Event;
@@ -27,6 +27,7 @@ use Cake\Event\EventInterface;
 use Cake\Event\EventManager;
 use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
+use Closure;
 use Psr\Http\Message\UriInterface;
 
 class AppController extends Controller
@@ -46,9 +47,11 @@ class AppController extends Controller
     public const MOBILE_QUEUE_MAX_PER_PAGE = 50;
 
     /**
-     * @var array View cells from plugins for current request
+     * Builds the module content the current page declared through {@see self::showModuleTabs()}.
+     *
+     * @var \Closure(\App\Model\Entity\Member|null): array<string, list<array<string, mixed>>>|null
      */
-    protected array $pluginViewCells = [];
+    private ?Closure $moduleTabsFactory = null;
 
     /**
      * Whether an intentionally fragment-style response still needs plugin view cells.
@@ -294,29 +297,6 @@ class AppController extends Controller
     }
 
     /**
-     * Organize view cells by type and display order.
-     *
-     * @param array $viewCells Flat array of view cell configurations
-     * @return array Organized array grouped by type and sorted by order
-     * @deprecated Unused - view cells organized in ViewCellRegistry
-     */
-    protected function organizeViewCells($viewCells)
-    {
-        $cells = [];
-        foreach ($viewCells as $cell) {
-            // Group cells by their placement type (sidebar, header, footer, etc.)
-            $cells[$cell['type']][$cell['order']] = $cell;
-        }
-
-        // Sort each placement type by display order
-        foreach ($cells as $key => $value) {
-            ksort($cells[$key]);
-        }
-
-        return $cells;
-    }
-
-    /**
      * Authorize the current URL/action via Authorization component.
      *
      * @return void
@@ -367,28 +347,35 @@ class AppController extends Controller
             return;
         }
 
-        if ($this->isFragmentRequest() && !$this->pluginViewCellsEnabledForFragment) {
-            $this->pluginViewCells = [];
-        } else {
-            $urlParams = [
-                'controller' => $this->request->getParam('controller'),
-                'action' => $this->request->getParam('action'),
-                'plugin' => $this->request->getParam('plugin'),
-                'prefix' => $this->request->getParam('prefix'),
-                'pass' => $this->request->getParam('pass') ?? [],
-                'query' => $this->request->getQueryParams(),
-            ];
+        // Only pages that declared module content pay for composing it; the mobile layout adds
+        // its menu. Non-member identities (for example service principals) get neither.
+        $cells = [];
+        if (!$this->isFragmentRequest() || $this->pluginViewCellsEnabledForFragment) {
             $currentUser = $this->request->getAttribute('identity');
-            // ViewCellRegistry expects a Member entity; pass null for non-Member identities (e.g. ServicePrincipal)
-            $memberUser = $currentUser instanceof Member ? $currentUser : null;
-            $this->pluginViewCells = ViewCellRegistry::getViewCells(
-                $urlParams,
-                $memberUser,
-                $this->viewBuilder()->getLayout() === 'mobile_app',
-            );
+            $viewer = $currentUser instanceof Member ? $currentUser : null;
+            if ($this->moduleTabsFactory !== null) {
+                $cells = ($this->moduleTabsFactory)($viewer);
+            }
+            if ($this->viewBuilder()->getLayout() === 'mobile_app') {
+                $cells += ModuleTabs::mobileMenu($viewer);
+            }
         }
 
-        $this->set('pluginViewCells', $this->pluginViewCells);
+        $this->set('pluginViewCells', $cells);
+    }
+
+    /**
+     * Declare the module content this page shows, built from the record the action already loaded.
+     *
+     * Example: `$this->showModuleTabs(fn(?Member $viewer) => ModuleTabs::forMember($member, $viewer));`
+     * The factory runs at render time, and not at all for fragment responses that skip it.
+     *
+     * @param callable(\App\Model\Entity\Member|null): array<string, list<array<string, mixed>>> $factory Builder.
+     * @return void
+     */
+    protected function showModuleTabs(callable $factory): void
+    {
+        $this->moduleTabsFactory = $factory(...);
     }
 
     /**
@@ -436,7 +423,7 @@ class AppController extends Controller
     }
 
     /**
-     * Include route-matched plugin cells in an AJAX or other fragment response.
+     * Include declared module content in an AJAX or other fragment response.
      *
      * @return void
      */

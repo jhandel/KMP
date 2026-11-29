@@ -8,7 +8,7 @@ Own CakePHP views, layouts, elements, cells, email templates, Bootstrap markup, 
 
 - Layouts define page shells for authenticated UI, Turbo Frame responses, AJAX, mobile, platform admin, errors, and email.
 - Elements own reusable partials such as grids, nav, flash, toolbars, modals, and form fragments.
-- Plugin templates live in their plugin; core templates must use registries and view cells for plugin-provided UI.
+- Module templates live in their module. Core record pages render module tabs through the shared record layout from what the controller declared with `showModuleTabs()`.
 
 ## Local Contracts
 
@@ -27,7 +27,7 @@ Own CakePHP views, layouts, elements, cells, email templates, Bootstrap markup, 
 
 1. Search `templates/element` before creating duplicated markup.
 2. For tabs, modals, grids, Turbo Frames, and dynamic content, preserve keyboard operation and focus expectations.
-3. Use view cells and registries for plugin tabs/details/modals instead of hard-coded plugin checks.
+3. Use the declared module tabs and their cells instead of hard-coding a module's markup or checks in a core template.
 4. Invoke the WCAG accessibility skill for user-facing UI/template changes that affect accessibility.
 
 ## Verification

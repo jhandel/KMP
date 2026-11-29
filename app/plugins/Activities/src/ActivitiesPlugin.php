@@ -5,7 +5,6 @@ namespace Activities;
 
 use Activities\Services\ActivitiesApprovalContextRenderer;
 use Activities\Services\ActivitiesNavigationProvider;
-use Activities\Services\ActivitiesViewCellProvider;
 use Activities\Services\ActivitiesWorkflowActions;
 use Activities\Services\ActivitiesWorkflowConditions;
 use Activities\Services\AuthorizationManagerInterface;
@@ -15,7 +14,6 @@ use App\KMP\KMPPluginInterface;
 use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
 use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
 use App\Services\NavigationRegistry;
-use App\Services\ViewCellRegistry;
 use App\Services\WorkflowEngine\TriggerDispatcher;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
@@ -34,7 +32,6 @@ use Cake\Routing\RouteBuilder;
  * @see \Activities\Services\AuthorizationManagerInterface Authorization business logic service
  * @see \Activities\Services\DefaultAuthorizationManager Default authorization implementation
  * @see \Activities\Services\ActivitiesNavigationProvider Dynamic navigation provider
- * @see \Activities\Services\ActivitiesViewCellProvider Context-sensitive UI components
  * @package Activities
  */
 class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPluginInterface
@@ -108,16 +105,6 @@ class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiP
             [], // No static navigation items - all dynamic
             function ($user, $params) {
                 return ActivitiesNavigationProvider::getNavigationItems($user, $params);
-            },
-        );
-
-        // Register view cell provider for dashboard and page integration
-        // View cells provide context-sensitive UI components throughout the system
-        ViewCellRegistry::register(
-            'Activities',
-            [], // No static view cells - all dynamic
-            function ($urlParams, $user) {
-                return ActivitiesViewCellProvider::getViewCells($urlParams, $user);
             },
         );
 

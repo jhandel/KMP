@@ -8,7 +8,6 @@ use App\KMP\KMPPluginInterface;
 use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
 use App\Services\ApiDataRegistry;
 use App\Services\NavigationRegistry;
-use App\Services\ViewCellRegistry;
 use App\Services\WarrantManager\WarrantManagerInterface;
 use App\Services\WorkflowEngine\TriggerDispatcher;
 use Cake\Core\BasePlugin;
@@ -26,7 +25,6 @@ use Officers\Services\DefaultOfficerManager;
 use Officers\Services\OfficerAssignmentWorkflowActions;
 use Officers\Services\OfficerManagerInterface;
 use Officers\Services\OfficersNavigationProvider;
-use Officers\Services\OfficersViewCellProvider;
 use Officers\Services\OfficerWorkflowActions;
 use Officers\Services\OfficerWorkflowConditions;
 
@@ -77,14 +75,6 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
             [],
             function ($user, $params) {
                 return OfficersNavigationProvider::getNavigationItems($user, $params);
-            },
-        );
-
-        ViewCellRegistry::register(
-            'Officers',
-            [],
-            function ($urlParams, $user) {
-                return OfficersViewCellProvider::getViewCells($urlParams, $user);
             },
         );
 

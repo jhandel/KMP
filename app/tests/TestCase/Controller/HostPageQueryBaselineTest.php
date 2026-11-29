@@ -20,10 +20,10 @@ class HostPageQueryBaselineTest extends HttpIntegrationTestCase
     /**
      * Ceilings measured before module tabs were composed explicitly. Lower them as repeats go away.
      */
-    private const GATHERING_VIEW_HOST_LOADS = 11;
-    private const GATHERING_ACTIVITY_VIEW_HOST_LOADS = 5;
-    private const BRANCH_VIEW_HOST_LOADS = 5;
-    private const MEMBER_VIEW_HOST_LOADS = 14;
+    private const GATHERING_VIEW_HOST_LOADS = 8;
+    private const GATHERING_ACTIVITY_VIEW_HOST_LOADS = 3;
+    private const BRANCH_VIEW_HOST_LOADS = 3;
+    private const MEMBER_VIEW_HOST_LOADS = 13;
 
     protected function setUp(): void
     {

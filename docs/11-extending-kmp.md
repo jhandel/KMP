@@ -64,7 +64,7 @@ Put reusable mutations and calculations in `src/Services`. Register injectable i
 
 ## 4. Integrate without coupling core UI
 
-Register navigation through `NavigationRegistry` and detail content through `ViewCellRegistry`. Use approval-context and ActionItem-form registries for those specialized surfaces. Do not hard-code plugin links, tabs, models, or conditions into core controllers/templates.
+Register navigation through `NavigationRegistry`. To show module content on a core record page, add a method to the module's provider and list it in that page's `App\Services\ModuleTabs` method; the page's controller action declares its tabs with `showModuleTabs()` and passes the record it loaded. Use approval-context and ActionItem-form registries for those specialized surfaces.
 
 Plugin cells should load only the authorized data they render. Preserve detail-tab `data-tab-order` and visual order conventions. User-facing output must remain WCAG 2.2 Level AA: semantic elements, labeled controls, visible focus, keyboard operation, synchronized ARIA state, announced asynchronous updates, adequate contrast, and non-color cues.
 

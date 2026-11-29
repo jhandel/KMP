@@ -6,6 +6,7 @@ namespace App\Controller;
 use App\KMP\GridColumns\GatheringsGridColumns;
 use App\KMP\TimezoneHelper;
 use App\Model\Entity\GatheringActivity;
+use App\Model\Entity\Member;
 use App\Policy\GatheringActivityPolicy;
 use App\Services\CsvExportService;
 use App\Services\GatheringActivityPresentationService;
@@ -14,6 +15,7 @@ use App\Services\GatheringCloneService;
 use App\Services\GatheringScheduleService;
 use App\Services\ICalendarService;
 use App\Services\IconCatalog;
+use App\Services\ModuleTabs;
 use App\Services\PublicCalendarService;
 use App\Services\PublicCalendarSettings;
 use App\Services\ReferenceCatalogue;
@@ -816,6 +818,7 @@ class GatheringsController extends AppController
                 ],
             ])
             ->firstOrFail();
+        $this->showModuleTabs(fn(?Member $viewer): array => ModuleTabs::forGathering($gathering, $viewer));
 
         $user = $this->Authentication->getIdentity();
         $canView = $user->can('view', $gathering);

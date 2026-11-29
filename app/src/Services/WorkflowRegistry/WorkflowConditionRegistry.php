@@ -10,7 +10,7 @@ use InvalidArgumentException;
  *
  * Static registry for condition evaluators used in workflow branching decisions.
  * Plugins register conditions (e.g., 'Officers.OfficeRequiresWarrant') that
- * workflow nodes use for conditional logic. Follows the ViewCellRegistry pattern.
+ * workflow nodes use for conditional logic.
  */
 class WorkflowConditionRegistry
 {

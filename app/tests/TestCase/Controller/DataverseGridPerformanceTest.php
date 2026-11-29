@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace App\Test\TestCase\Controller;
 
-use App\Services\ViewCellRegistry;
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
 use Awards\Services\BestowalQueryService;
 use Cake\Datasource\FactoryLocator;
@@ -176,43 +175,21 @@ class DataverseGridPerformanceTest extends HttpIntegrationTestCase
         ));
     }
 
-    public function testFullPageRequestsBuildPluginViewCells(): void
+    public function testPagesWithoutDeclaredModuleContentComposeNone(): void
     {
-        $calls = 0;
-        ViewCellRegistry::register('PerformanceSentinel', [], function () use (&$calls): array {
-            $calls++;
-
-            return [];
-        });
-
-        try {
-            $this->get('/members');
-            $this->assertResponseOk();
-            $this->assertSame(1, $calls);
-        } finally {
-            ViewCellRegistry::unregister('PerformanceSentinel');
-        }
+        $this->get('/members');
+        $this->assertResponseOk();
+        $this->assertSame([], $this->viewVariable('pluginViewCells'));
     }
 
-    public function testGridDataRequestsSkipPluginViewCells(): void
+    public function testGridDataRequestsComposeNoModuleContent(): void
     {
-        $calls = 0;
-        ViewCellRegistry::register('PerformanceSentinel', [], function () use (&$calls): array {
-            $calls++;
-
-            return [];
-        });
-
-        try {
-            $this->get('/members/grid-data');
-            $this->assertResponseOk();
-            $this->assertSame(0, $calls);
-        } finally {
-            ViewCellRegistry::unregister('PerformanceSentinel');
-        }
+        $this->get('/members/grid-data');
+        $this->assertResponseOk();
+        $this->assertSame([], $this->viewVariable('pluginViewCells'));
     }
 
-    public function testAppSettingAssetRequestsSkipPluginViewCells(): void
+    public function testAppSettingAssetRequestsServeTheAsset(): void
     {
         $assetName = 'Performance.FastPathAsset';
         $assetBody = 'fast path asset';
@@ -226,21 +203,9 @@ class DataverseGridPerformanceTest extends HttpIntegrationTestCase
         $appSettings = $this->getTableLocator()->get('AppSettings');
         $this->assertTrue($appSettings->setAppSetting($assetName, $assetPayload, 'file'));
 
-        $calls = 0;
-        ViewCellRegistry::register('PerformanceSentinel', [], function () use (&$calls): array {
-            $calls++;
-
-            return [];
-        });
-
-        try {
-            $this->get('/app-settings/asset/' . rawurlencode($assetName));
-            $this->assertResponseOk();
-            $this->assertResponseEquals($assetBody);
-            $this->assertSame(0, $calls);
-        } finally {
-            ViewCellRegistry::unregister('PerformanceSentinel');
-        }
+        $this->get('/app-settings/asset/' . rawurlencode($assetName));
+        $this->assertResponseOk();
+        $this->assertResponseEquals($assetBody);
     }
 
     public function testBranchOfficersOuterFrameIncludesSystemViewTabs(): void

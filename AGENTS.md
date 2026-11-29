@@ -65,7 +65,7 @@ Deliver small, correct, verified changes that match the existing CakePHP 5, Stim
 - Use `$this->Authorization->authorize(...)`, `authorizeModel(...)`, and `applyScope(...)` instead of ad-hoc permission checks.
 - Use `DataverseGridTrait` plus `BaseGridColumns` for grid screens.
 - Activities, Officers, Awards, and Waivers are modules of one application, not optional plugins. Core and modules may reference each other directly; follow `app/docs/module-integration.md`.
-- Extend `ViewCellRegistry` and the navigation providers the existing way for tabs and menus until their integration phase replaces them. Do not add new registries or extension points.
+- A core record page declares its module tabs: the action calls `showModuleTabs()` with the matching `App\Services\ModuleTabs` method and the record it loaded. Extend the navigation providers the existing way for menus. Do not add new registries or extension points.
 - Use `TimezoneHelper` for display/input date conversion and pre-format dates before passing them to mailers.
 - Put business workflows in `app/src/Services` or plugin `src/Services`, not templates.
 - Frontend controllers live in `*-controller.js`, use static targets/values/outlets, and register in `window.Controllers`.

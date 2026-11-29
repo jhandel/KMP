@@ -226,7 +226,7 @@ $url = $fullBaseUrl . '/keepalive';
                 <div class="row" data-controller="detail-tabs">
                     <nav>
                         <!-- Tab navigation using CSS flexbox order for mixed plugin/template tab sorting
-                             Plugin tabs have order from their ViewCellRegistry configuration
+                             Module tabs have the order their provider declares
                              Template tabs can specify order via data-tab-order and inline style
                              Example: <button ... data-tab-order="5" style="order: 5;"> -->
                         <div class="nav nav-tabs" id="nav-tabButtons" role="tablist" style="display: flex;">

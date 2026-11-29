@@ -1,19 +1,18 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Awards\View\Cell;
 
-use Cake\View\Cell;
+use App\Model\Entity\GatheringActivity;
 use Cake\ORM\TableRegistry;
-use Cake\Log\Log;
+use Cake\View\Cell;
 
 /**
  * Displays awards that can be given during a specific gathering activity.
- * 
+ *
  * Shows the reverse relationship of the Activities tab on Award views,
  * allowing administrators to see and manage award-activity associations.
- * 
+ *
  * @see \Awards\Services\AwardsViewCellProvider View cell registration
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.2.17-awards-services.md Full documentation
  */
@@ -29,13 +28,13 @@ class ActivityAwardsCell extends Cell
      *
      * @param int $activityId The ID of the gathering activity.
      */
-    public function display($activityId)
+    public function display($activityId, ?string $model = null, ?GatheringActivity $host = null): void
     {
         $user = $this->request->getAttribute('identity');
 
-        // Load gathering activity (basic info for permission checking)
-        $gatheringActivitiesTable = TableRegistry::getTableLocator()->get('GatheringActivities');
-        $gatheringActivity = $gatheringActivitiesTable->get($activityId);
+        // Use the activity the host page loaded; only query when the cell is rendered on its own.
+        $gatheringActivity = $host
+            ?? TableRegistry::getTableLocator()->get('GatheringActivities')->get($activityId);
 
         // Check if user can view this activity
         if (!$user || !$user->can('view', $gatheringActivity)) {
@@ -64,6 +63,7 @@ class ActivityAwardsCell extends Cell
                     if (!empty($existingAwardIds)) {
                         return $exp->notIn('id', $existingAwardIds);
                     }
+
                     return $exp;
                 })
                 ->orderBy(['name' => 'ASC'])

@@ -27,7 +27,7 @@ authorization, migrations, auditing, soft deletion, image handling, and exports.
 - `KMPPluginInterface` supplies migration order.
 - `KMPApiPluginInterface` lets API-capable plugins register routes below the host API scope.
 - Workflow contributions come from each domain's provider class, listed explicitly in `WorkflowPluginLoader`. The catalogue is built on first use of a workflow registry rather than at bootstrap.
-- `NavigationRegistry` and `ViewCellRegistry` are the supported UI integration points.
+- `NavigationRegistry` provides menus; core record pages declare their module tabs through `App\Services\ModuleTabs`.
 - `ApprovalContextRendererRegistry` and `ActionItemCompletionFormRegistry` provide workflow-specific UI extension points.
 - CakePHP's service container owns injectable interfaces and implementations.
 

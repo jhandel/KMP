@@ -3,111 +3,90 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Model\Entity\Member;
 use App\Model\Table\ActionItemsTable;
 use App\Model\Table\WorkflowApprovalsTable;
 use Cake\ORM\TableRegistry;
 use Exception;
 
 /**
- * Core View Cell Provider
- *
- * Provides view cells for core app features (non-plugin functionality).
- * Registers mobile menu items for Calendar, My RSVPs, and other core features.
+ * Core mobile menu items. Composed by {@see \App\Services\ModuleTabs}.
  */
 class CoreViewCellProvider
 {
     /**
-     * Get view cells for core features
+     * Mobile menu items every signed-in member can reach.
      *
-     * @param array $urlParams URL parameters from the current request
-     * @param \App\Model\Entity\Member|null $user The current authenticated user
-     * @return array Array of view cell configurations
+     * @param \App\Model\Entity\Member $viewer Signed-in member.
+     * @return list<array<string, mixed>>
      */
-    public static function getViewCells(array $urlParams, $user = null): array
+    public static function mobileMenuItems(Member $viewer): array
     {
         $cells = [];
 
-        // Only show mobile menu items to authenticated users
-        if ($user === null || ($urlParams['_includeMobileMenu'] ?? true) === false) {
-            return $cells;
+        if (self::canListGatherings($viewer)) {
+            $cells[] = [
+                'type' => ModuleTabs::TYPE_MOBILE_MENU,
+                'label' => 'Calendar',
+                'icon' => 'calendar-event',
+                'url' => ['controller' => 'Gatherings', 'action' => 'mobileCalendar', 'plugin' => null],
+                'order' => 35,
+                'color' => 'events',
+                'badge' => null,
+            ];
         }
 
-        // Calendar - Mobile menu item
         $cells[] = [
-            'type' => ViewCellRegistry::PLUGIN_TYPE_MOBILE_MENU,
-            'label' => 'Calendar',
-            'icon' => 'calendar-event',
-            'url' => ['controller' => 'Gatherings', 'action' => 'mobileCalendar', 'plugin' => null],
-            'order' => 35,
-            'color' => 'events', // Section-specific color
-            'badge' => null,
-            'validRoutes' => [], // Show on all mobile pages
-            'authCallback' => function ($urlParams, $user) {
-                // Check if user can view gatherings (index permission)
-                if ($user === null) {
-                    return false;
-                }
-                try {
-                    $gatheringsTable = TableRegistry::getTableLocator()->get('Gatherings');
-                    $gathering = $gatheringsTable->newEmptyEntity();
-
-                    return $user->checkCan('index', $gathering);
-                } catch (Exception $e) {
-                    return true; // Default to showing if permission check fails
-                }
-            },
-        ];
-
-        // My RSVPs - Mobile menu item
-        $cells[] = [
-            'type' => ViewCellRegistry::PLUGIN_TYPE_MOBILE_MENU,
+            'type' => ModuleTabs::TYPE_MOBILE_MENU,
             'label' => 'My RSVPs',
             'icon' => 'calendar-check',
             'url' => ['controller' => 'GatheringAttendances', 'action' => 'myRsvps', 'plugin' => null],
             'order' => 36,
-            'color' => 'rsvps', // Section-specific color
+            'color' => 'rsvps',
             'badge' => null,
-            'validRoutes' => [], // Show on all mobile pages
-            'authCallback' => fn($urlParams, $user) => $user !== null,
         ];
 
-        $approvalCount = self::countPendingApprovals((int)$user->id);
+        $approvalCount = self::countPendingApprovals((int)$viewer->id);
         if ($approvalCount > 0) {
-            // Approvals - Mobile menu item
             $cells[] = [
-                'type' => ViewCellRegistry::PLUGIN_TYPE_MOBILE_MENU,
+                'type' => ModuleTabs::TYPE_MOBILE_MENU,
                 'label' => 'My Approvals',
                 'icon' => 'checkbox',
                 'url' => ['controller' => 'Approvals', 'action' => 'mobileApprovals', 'plugin' => null],
                 'order' => 32,
                 'color' => 'approvals',
                 'badge' => $approvalCount,
-                'validRoutes' => [],
-                'authCallback' => function ($urlParams, $user) {
-                    return $user !== null;
-                },
             ];
         }
 
-        $todoCount = self::countOpenTodos((int)$user->id);
+        $todoCount = self::countOpenTodos((int)$viewer->id);
         if ($todoCount > 0) {
-            // My To-Dos - Mobile menu item
             $cells[] = [
-                'type' => ViewCellRegistry::PLUGIN_TYPE_MOBILE_MENU,
+                'type' => ModuleTabs::TYPE_MOBILE_MENU,
                 'label' => 'My To-Dos',
                 'icon' => 'checks',
                 'url' => ['controller' => 'ActionItems', 'action' => 'mobileMyTasks', 'plugin' => null],
                 'order' => 33,
                 'color' => 'todos',
                 'badge' => $todoCount,
-                'validRoutes' => [],
-                'authCallback' => function ($urlParams, $user) {
-                    return $user !== null;
-                },
             ];
         }
 
         return $cells;
+    }
+
+    /**
+     * Whether the calendar is available; shown when the check itself cannot run.
+     */
+    private static function canListGatherings(Member $viewer): bool
+    {
+        try {
+            $gathering = TableRegistry::getTableLocator()->get('Gatherings')->newEmptyEntity();
+
+            return (bool)$viewer->checkCan('index', $gathering);
+        } catch (Exception $e) {
+            return true;
+        }
     }
 
     /**

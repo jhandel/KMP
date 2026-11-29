@@ -30,7 +30,7 @@
  * @var string|null $watermarkImage Optional watermark image data URI
  */
 
-use App\Services\ViewCellRegistry;
+use App\Services\ModuleTabs;
 use Cake\Core\Configure;
 use Cake\Routing\Asset;
 
@@ -149,8 +149,8 @@ $cardUrlForManifest = $currentUser ? $this->Url->build([
             <?php
             // Mobile Menu - Plugin-registered action items
             $mobileMenuItems = [];
-            if (!$publicOfflineShell && !empty($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_MOBILE_MENU])) {
-                $mobileMenuItems = $pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_MOBILE_MENU];
+            if (!$publicOfflineShell && !empty($pluginViewCells[ModuleTabs::TYPE_MOBILE_MENU])) {
+                $mobileMenuItems = $pluginViewCells[ModuleTabs::TYPE_MOBILE_MENU];
 
                 // Convert URL arrays to strings
                 foreach ($mobileMenuItems as &$item) {
@@ -161,7 +161,7 @@ $cardUrlForManifest = $currentUser ? $this->Url->build([
                 unset($item); // Break reference
 
                 // Convert associative array to numeric array for JSON encoding
-                // ViewCellRegistry returns items keyed by order, but JavaScript expects a simple array
+                // JavaScript expects a simple array
                 $mobileMenuItems = array_values($mobileMenuItems);
             }
 

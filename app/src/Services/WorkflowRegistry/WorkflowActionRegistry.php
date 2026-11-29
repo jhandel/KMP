@@ -10,7 +10,6 @@ use InvalidArgumentException;
  *
  * Static registry for executable workflow actions. Plugins register actions
  * that workflow nodes can invoke (e.g., 'Officers.CreateOfficerRecord').
- * Follows the ViewCellRegistry pattern for consistency.
  */
 class WorkflowActionRegistry
 {

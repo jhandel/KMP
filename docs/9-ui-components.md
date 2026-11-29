@@ -85,48 +85,58 @@ include:
 The canonical grid guide is [Dataverse Grid System](9.1-dataverse-grid-system.md).
 Turbo interaction rules are in [Hotwire navigation](hotwire-navigation.md).
 
-## View cells
+## Module tabs on core pages
 
-Plugins must not be hard-coded into core templates. Core and plugins register
-cell descriptors with `App\Services\ViewCellRegistry`, which groups matching
-entries by type and order:
-
-- `PLUGIN_TYPE_TAB`
-- `PLUGIN_TYPE_DETAIL`
-- `PLUGIN_TYPE_MODAL`
-- `PLUGIN_TYPE_JSON`
-- `PLUGIN_TYPE_MOBILE_MENU`
-
-A normal tab registration supplies `type`, `id`, `label`, `cell`, `order`, and
-`validRoutes`; an optional `authCallback` can filter it for the current member.
-The shared record layout renders the matching tab and detail groups.
+A core record page declares the module content it shows. The controller action calls
+`showModuleTabs()` with a factory that asks `App\Services\ModuleTabs` for that page and hands
+over the record the action already loaded:
 
 ```php
-[
-    'type' => ViewCellRegistry::PLUGIN_TYPE_TAB,
-    'id' => 'member-example',
-    'label' => 'Example',
-    'cell' => 'Example.MemberExample',
-    'order' => 20,
-    'validRoutes' => [
-        ['controller' => 'Members', 'action' => 'view', 'plugin' => null],
-    ],
-]
+$this->showModuleTabs(fn(?Member $viewer): array => ModuleTabs::forMember($member, $viewer));
 ```
 
-Route matches are exact for `controller`, `action`, and `plugin`. Keep plugin
-cells in the plugin's provider and register that provider from plugin bootstrap.
+`ModuleTabs` has one method per host page (`forMember`, `forMemberCard`, `forBranch`,
+`forPermission`, `forGathering`, `forGatheringActivity`). Each asks the owning modules'
+providers for their cells, skips a module that is switched off for the kingdom, attaches the
+host record as `entity`, and returns lists ordered by `order` under these types:
+
+- `ModuleTabs::TYPE_TAB`
+- `ModuleTabs::TYPE_DETAIL`
+- `ModuleTabs::TYPE_JSON`
+- `ModuleTabs::TYPE_MOBILE_MENU`
+
+A provider method returns plain cell descriptors and decides visibility from the record and
+viewer it is given; nothing is matched against route strings:
+
+```php
+public static function memberTabs(): array
+{
+    return [[
+        'type' => ModuleTabs::TYPE_TAB,
+        'id' => 'member-example',
+        'label' => 'Example',
+        'cell' => 'Example.MemberExample',
+        'order' => 20,
+    ]];
+}
+```
+
+The shared record layout renders the tab group and calls each cell with the record id, the
+host model name, and the host record. A cell should use that record instead of loading it
+again, and fall back to a query only when it is rendered on its own. To add content to a page,
+add a provider method and list it in that page's `ModuleTabs` method. Pages that declare
+nothing compose nothing.
 
 ## Mobile menu entries
 
-`mobile_app.php` renders the mobile/PWA shell. It receives mobile-menu entries
-from `ViewCellRegistry`, converts CakePHP URL arrays, removes the current page,
-adds Auth Card and Switch to Desktop when appropriate, and passes JSON to
-`member-mobile-card-menu`.
+`mobile_app.php` renders the mobile/PWA shell. `AppController` adds
+`ModuleTabs::mobileMenu()` only when that layout is used, so desktop pages do no menu work.
+The layout converts CakePHP URL arrays, removes the current page, adds Auth Card and Switch to
+Desktop when appropriate, and passes JSON to `member-mobile-card-menu`.
 
 ```php
 [
-    'type' => ViewCellRegistry::PLUGIN_TYPE_MOBILE_MENU,
+    'type' => ModuleTabs::TYPE_MOBILE_MENU,
     'label' => 'Submit Waiver',
     'icon' => 'file-upload',
     'url' => [
@@ -137,15 +147,12 @@ adds Auth Card and Switch to Desktop when appropriate, and passes JSON to
     'order' => 30,
     'color' => 'waivers',
     'badge' => null,
-    'validRoutes' => [],
-    'authCallback' => fn($route, $user) => $user !== null,
 ]
 ```
 
-For mobile-menu entries only, an empty `validRoutes` array means “show on all
-mobile pages.” The controller sorts by `order`, renders the label, decorative
-icon, and optional positive badge, closes on outside activation, and hides
-online-only destinations when offline. Use an authorization callback for every
+A provider's `mobileMenuItems()` returns only the entries the signed-in member may use. The
+menu sorts by `order`, renders the label, decorative icon, and optional positive badge, closes
+on outside activation, and hides online-only destinations when offline. Check permission in the provider for every
 entry whose destination is permission-sensitive; the destination must still
 authorize independently.
 

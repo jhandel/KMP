@@ -5,9 +5,11 @@ namespace App\Controller;
 
 use App\KMP\GridColumns\GatheringActivitiesGridColumns;
 use App\Model\Entity\GatheringActivity;
+use App\Model\Entity\Member;
 use App\Services\CsvExportService;
 use App\Services\GatheringActivityOrderingService;
 use App\Services\GatheringActivityPresentationService;
+use App\Services\ModuleTabs;
 use Cake\Http\Response;
 use Psr\Http\Message\UploadedFileInterface;
 
@@ -185,6 +187,9 @@ class GatheringActivitiesController extends AppController
         ]);
 
         $this->Authorization->authorize($gatheringActivity);
+        $this->showModuleTabs(
+            fn(?Member $viewer): array => ModuleTabs::forGatheringActivity($gatheringActivity, $viewer),
+        );
 
         $this->set(compact('gatheringActivity'));
         $assignedPermissionIds = array_column($gatheringActivity->assignment_permissions, 'id');

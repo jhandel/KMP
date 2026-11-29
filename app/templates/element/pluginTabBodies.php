@@ -1,9 +1,9 @@
 <?php
 
-use App\Services\ViewCellRegistry;
+use App\Services\ModuleTabs;
 
-if (!empty($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_TAB])) : ?>
-    <?php foreach ($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_TAB] as $tab) : ?>
+if (!empty($pluginViewCells[ModuleTabs::TYPE_TAB])) : ?>
+    <?php foreach ($pluginViewCells[ModuleTabs::TYPE_TAB] as $tab) : ?>
         <div class="related tab-pane fade m-3 <?= ($activateFirst ? ' active show ' : '') ?>"
             id="nav-<?= $tab['id'] ?>"
             role="tabpanel"
@@ -11,10 +11,10 @@ if (!empty($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_TAB])) : ?>
             data-detail-tabs-target="tabContent"
             data-tab-order="<?= $tab['order'] ?? 999 ?>"
             style="order: <?= $tab['order'] ?? 999 ?>;">
-            <?= $this->cell($tab['cell'], [$id, $model]) ?>
+            <?= $this->cell($tab['cell'], [$id, $model, $tab['entity'] ?? null]) ?>
         </div>
-    <?php
+        <?php
         $activateFirst = false;
     endforeach; ?>
-<?php
+    <?php
 endif; ?>

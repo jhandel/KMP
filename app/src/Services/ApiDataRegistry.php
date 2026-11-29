@@ -7,7 +7,7 @@ namespace App\Services;
  * Registry for API response data providers.
  *
  * Plugins register callbacks that inject additional data into API detail
- * responses. Follows the same registration pattern as ViewCellRegistry
+ * responses.
  * but for REST API endpoints instead of view cells.
  */
 class ApiDataRegistry

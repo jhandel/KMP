@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Awards\View\Cell;
 
+use App\Model\Entity\Gathering;
 use Awards\Services\BestowalDelegationAccessService;
 use Awards\Services\BestowalFormService;
 use Cake\Log\Log;
@@ -24,13 +25,13 @@ class GatheringBestowalsCell extends Cell
      * @param string|null $model Optional model name (unused)
      * @return void
      */
-    public function display(int $gatheringId, ?string $model = null): void
+    public function display(int $gatheringId, ?string $model = null, ?Gathering $host = null): void
     {
         $currentUser = $this->request->getAttribute('identity');
 
-        $gatheringsTable = TableRegistry::getTableLocator()->get('Gatherings');
+        // Use the gathering the host page loaded; only query when the cell is rendered on its own.
         try {
-            $gathering = $gatheringsTable->get($gatheringId);
+            $gathering = $host ?? TableRegistry::getTableLocator()->get('Gatherings')->get($gatheringId);
         } catch (Exception $e) {
             Log::error('GatheringBestowalsCell: Gathering not found: ' . $e->getMessage());
 

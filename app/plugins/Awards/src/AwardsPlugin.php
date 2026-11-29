@@ -11,7 +11,6 @@ use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
 use App\Services\GatheringActivityDelegationRegistry;
 use App\Services\GridSubscriptionRegistry;
 use App\Services\NavigationRegistry;
-use App\Services\ViewCellRegistry;
 use App\Services\WorkflowEngine\TriggerDispatcher;
 use App\Services\WorkflowEngine\WorkflowApprovalManagerInterface;
 use App\Services\WorkflowEngine\WorkflowEngineInterface;
@@ -24,7 +23,6 @@ use Awards\Model\Entity\Bestowal;
 use Awards\Services\AdHocBestowalService;
 use Awards\Services\AwardApprovalResolverService;
 use Awards\Services\AwardsNavigationProvider;
-use Awards\Services\AwardsViewCellProvider;
 use Awards\Services\AwardsWorkflowActions;
 use Awards\Services\AwardsWorkflowConditions;
 use Awards\Services\BestowalCancellationService;
@@ -116,15 +114,6 @@ class AwardsPlugin extends BasePlugin implements KMPPluginInterface
             [], // Static items (none for Awards)
             function ($user, $params) {
                 return AwardsNavigationProvider::getNavigationItems($user, $params);
-            },
-        );
-
-        // Register view cells with ViewCellRegistry
-        ViewCellRegistry::register(
-            'Awards',
-            [], // Static cells (none for Awards)
-            function ($urlParams, $user) {
-                return AwardsViewCellProvider::getViewCells($urlParams, $user);
             },
         );
 

@@ -73,7 +73,6 @@ use App\Services\AuthorizationService as KmpAuthorizationService;
 use App\Services\Cache\TenantAwareCache;
 use App\Services\Cache\TenantAwareCacheInterface;
 use App\Services\CoreNavigationProvider;
-use App\Services\CoreViewCellProvider;
 use App\Services\CsvExportService;
 use App\Services\GatheringActivityService;
 use App\Services\GatheringCloneService;
@@ -105,7 +104,6 @@ use App\Services\Security\TenantCsrfTokenScope;
 use App\Services\TenantConnectionManager;
 use App\Services\TenantDefaultSettingsInitializer;
 use App\Services\TurboConfig;
-use App\Services\ViewCellRegistry;
 use App\Services\WarrantManager\DefaultWarrantManager;
 use App\Services\WarrantManager\WarrantManagerInterface;
 use App\Services\WorkflowEngine\Actions\CoreActions;
@@ -275,13 +273,6 @@ class Application extends BaseApplication implements
                                           // Dynamic callback for navigation generation
                 return CoreNavigationProvider::getNavigationItems($user, $params);
             },
-        );
-
-        // Register core view cells (mobile menu items, etc.)
-        ViewCellRegistry::register(
-            'core',
-            [],
-            [CoreViewCellProvider::class, 'getViewCells'],
         );
 
         // The workflow catalogue and engine are only needed when a workflow is touched, so

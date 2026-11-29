@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use App\KMP\AnnoSocietatis;
 use App\KMP\TimezoneHelper;
-use App\Services\ViewCellRegistry;
+use App\Services\ModuleTabs;
 
 /** @var \App\View\AppView $this */
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -13,7 +13,7 @@ $startInGatheringTz = TimezoneHelper::toUserTimezone($gathering->start_date, nul
 $endInGatheringTz = TimezoneHelper::toUserTimezone($gathering->end_date, null, null, $gathering);
 $publicLandingUrl = $this->Url->build(['action' => 'publicLanding', $gathering->public_id], ['fullBase' => true]);
 $hasRecordDetails = trim($this->fetch('recordDetails')) !== ''
-    || !empty($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_DETAIL]);
+    || !empty($pluginViewCells[ModuleTabs::TYPE_DETAIL]);
 $statusLabels = [
     'cancelled' => __('Cancelled'), 'past' => __('Ended'),
     'ongoing' => __('Happening now'), 'upcoming' => __('Upcoming'),

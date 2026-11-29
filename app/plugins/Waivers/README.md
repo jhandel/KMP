@@ -178,9 +178,9 @@ covered by regression tests:
   filters on every query and aggregation.
 
 The plugin contributes navigation entries for uploaded waivers, the dashboard,
-waiver types, and gatherings needing waivers; gathering/activity tabs through
-`ViewCellRegistry`; and a mobile “Submit Waiver” item. Register additions
-through the existing providers rather than core templates.
+waiver types, and gatherings needing waivers; gathering/activity tabs composed by
+`App\Services\ModuleTabs`; and a mobile “Submit Waiver” item. Add to the
+existing providers rather than core templates.
 
 ## Settings
 

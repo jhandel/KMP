@@ -94,8 +94,8 @@ KMP builds on a small set of project abstractions:
   `BasePolicy`;
 - `AuthorizationComponent` methods such as `authorize()`, `authorizeModel()`,
   and `applyScope()` enforce access consistently;
-- registries such as `ViewCellRegistry` and navigation registries let plugins
-  contribute UI without hard-coded core conditionals;
+- core pages declare their module tabs through `ModuleTabs`, and navigation
+  providers contribute menus, without conditionals scattered through templates;
 - `DataverseGridTrait` plus `BaseGridColumns` define searchable and filterable
   grid screens;
 - `TimezoneHelper` and frontend timezone utilities handle the UTC/display

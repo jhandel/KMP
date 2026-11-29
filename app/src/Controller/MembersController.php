@@ -22,6 +22,7 @@ use App\Services\MemberPrivacy;
 use App\Services\MemberProfileService;
 use App\Services\MemberRegistrationService;
 use App\Services\MemberSearchService;
+use App\Services\ModuleTabs;
 use App\Services\QuickLoginDeviceService;
 use App\Services\Security\MemberSessionState;
 use App\Services\Security\OfflineIdentity;
@@ -825,6 +826,7 @@ class MembersController extends AppController
             throw new NotFoundException();
         }
         $this->Authorization->authorize($member, 'view');
+        $this->showModuleTabs(fn(?Member $viewer): array => ModuleTabs::forMember($member, $viewer));
         // Create the new Note form
         $session = $this->request->getSession();
         // Get the member form data for the edit modal
@@ -1807,6 +1809,7 @@ class MembersController extends AppController
             ->setClassName('Ajax')
             ->setOption('serialize', 'responseData');
         $this->enablePluginViewCellsForFragment();
+        $this->showModuleTabs(fn(): array => ModuleTabs::forMemberCard($member));
         $this->set(compact('member'));
     }
 
@@ -1871,6 +1874,7 @@ class MembersController extends AppController
             ->setClassName('Ajax')
             ->setOption('serialize', 'responseData');
         $this->enablePluginViewCellsForFragment();
+        $this->showModuleTabs(fn(): array => ModuleTabs::forMemberCard($member));
         $this->set(compact('member'));
         $this->set('mobileCardDto', true);
         $this->response = $this->response->withType('application/json')->withHeader('Cache-Control', 'no-store');

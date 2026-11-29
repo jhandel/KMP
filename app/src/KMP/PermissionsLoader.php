@@ -670,6 +670,12 @@ class PermissionsLoader
                 if ($filename === false) {
                     continue; // Skip classes without file association
                 }
+                // Classes generated at runtime (for example test doubles) report a file that
+                // does not exist on disk, so they can never be in a policy directory.
+                $filename = realpath($filename);
+                if ($filename === false) {
+                    continue;
+                }
 
                 // Check if class has SKIP_BASE constant for inheritance control
                 if (!defined($class . '::SKIP_BASE')) {
@@ -680,7 +686,7 @@ class PermissionsLoader
 
                 // 4. Path Validation - Ensure class is in a policy directory
                 foreach ($paths as $policyPath) {
-                    if (strpos(realpath($filename), $policyPath) === 0) {
+                    if (strpos($filename, $policyPath) === 0) {
                         // Class is in a policy directory - analyze methods
 
                         // 5. Method Discovery - Find authorization methods

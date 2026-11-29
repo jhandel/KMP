@@ -24,7 +24,7 @@ use Cake\View\Cell;
  * **Architecture**:
  * This view cell extends CakePHP Cell to provide reusable waiver management
  * functionality for gathering views. It integrates with the Waivers plugin system
- * and the ViewCellRegistry for automatic tab injection.
+ * and App\Services\ModuleTabs, which adds the tab to the gathering page.
  *
  * **Display Features**:
  * - **Gathering-Level Table**: Shows each required waiver type for the gathering
@@ -45,7 +45,7 @@ use Cake\View\Cell;
  * - GatheringWaiversTable - Uploaded waiver statistics
  * - GatheringActivityWaiversTable - Required waiver types
  * - WaiverTypesTable - Waiver type details
- * - ViewCellRegistry - Automatic tab injection
+ * - ModuleTabs - Adds the tab to the gathering page
  *
  * **Data Loading Logic**:
  * 1. Load gathering with activities
@@ -62,7 +62,7 @@ use Cake\View\Cell;
  * **Usage Examples**:
  *
  * ```php
- * // Gathering view integration (automatic via ViewCellRegistry)
+ * // Gathering view integration (declared through ModuleTabs)
  * echo $this->cell('Waivers.GatheringWaivers', [$gatheringId]);
  * ```
  *
@@ -92,7 +92,7 @@ use Cake\View\Cell;
  *
  * @see GatheringRequiredWaiversCell Activity-level waiver requirements display
  * @see WaiversViewCellProvider View cell registration
- * @see ViewCellRegistry Automatic tab injection system
+ * @see \App\Services\ModuleTabs Gathering page tab composition
  */
 class GatheringWaiversCell extends Cell
 {

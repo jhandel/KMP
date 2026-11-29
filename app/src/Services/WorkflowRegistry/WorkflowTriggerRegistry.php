@@ -10,7 +10,6 @@ use InvalidArgumentException;
  *
  * Static registry for workflow trigger events. Plugins register events
  * that can start workflows (e.g., 'Officers.HireRequested').
- * Follows the ViewCellRegistry pattern for consistency.
  */
 class WorkflowTriggerRegistry
 {

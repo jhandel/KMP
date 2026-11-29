@@ -7,7 +7,7 @@ Own gathering waiver tracking: waiver types, gathering waivers, loss reports, fi
 ## Ownership
 
 - Parent plugin contracts live in `app/plugins/AGENTS.md`.
-- `WaiversPlugin.php` registers navigation, view cells, services, and workflow actions/conditions.
+- `WaiversPlugin.php` registers navigation, services, and workflow actions/conditions.
 - Plugin docs are under `docs/5.7-waivers-plugin.md` and related core waiver exemption docs.
 
 ## Local Contracts

@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Test\TestCase\Controller;
 
 use App\Model\Table\AppSettingsTable;
-use App\Services\ViewCellRegistry;
+use App\Services\ModuleTabs;
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
 use Cake\Cache\Cache;
 
@@ -92,7 +92,7 @@ class ModuleGateTest extends HttpIntegrationTestCase
     {
         $cells = (array)$this->viewVariable('pluginViewCells');
 
-        return array_values(array_column($cells[ViewCellRegistry::PLUGIN_TYPE_TAB] ?? [], 'id'));
+        return array_values(array_column($cells[ModuleTabs::TYPE_TAB] ?? [], 'id'));
     }
 
     /**

@@ -7,6 +7,7 @@ use App\KMP\CaseInsensitiveQuery;
 use App\KMP\GridColumns\PermissionsGridColumns;
 use App\KMP\PermissionsLoader;
 use App\Services\CsvExportService;
+use App\Services\ModuleTabs;
 use Cake\Http\Exception\BadRequestException;
 use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Exception\NotFoundException;
@@ -146,6 +147,7 @@ class PermissionsController extends AppController
             $id,
             contain: ['Roles', 'PermissionPolicies'], // Include roles and policies
         );
+        $this->showModuleTabs(fn(): array => ModuleTabs::forPermission($permission));
 
         if (!$permission) {
             throw new NotFoundException();

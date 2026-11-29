@@ -24,7 +24,7 @@ Own web and API request orchestration for core app features, including authoriza
 ## Work Guidance
 
 1. Search nearby controllers for the same action pattern before adding an action.
-2. For plugin or tab UI, use registries/view cells instead of hard-coding plugin markup.
+2. For module tabs on a record page, call `showModuleTabs()` with the matching `ModuleTabs` method and the record already loaded; do not reload it or match routes.
 3. Keep redirects, Flash messages, and validation handling consistent with adjacent controllers.
 4. For user-facing response changes, check keyboard/focus/accessibility behavior in the rendered templates.
 

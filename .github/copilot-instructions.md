@@ -131,7 +131,7 @@ Do not run `phpcbf` across the whole codebase. The PHPCS config intentionally ex
 - Use `ServiceResult` for operations that need a standard success/failure flag, reason, and data payload.
 - Prefer dependency injection with optional fallbacks to `TableRegistry` for services that need tables; this keeps tests simple.
 - Keep service methods explicit about side effects such as queueing mail, writing files, mutating records, or clearing cache.
-- Use existing domain services before creating new ones: grid views, CSV export, member registration/authentication/profile, backup/restore, documents, gatherings, navigation/view-cell registries, warrants, and active-window management.
+- Use existing domain services before creating new ones: grid views, CSV export, member registration/authentication/profile, backup/restore, documents, gatherings, navigation providers and `ModuleTabs`, warrants, and active-window management.
 
 ## Grid and CSV patterns
 
@@ -143,8 +143,9 @@ Do not run `phpcbf` across the whole codebase. The PHPCS config intentionally ex
 
 ## View cells, navigation, and tabs
 
-- Register cells through `ViewCellRegistry` until the explicit-tabs phase in `app/docs/module-integration.md` replaces it; do not add new registries or extension points.
-- Use `ViewCellRegistry::PLUGIN_TYPE_TAB`, `PLUGIN_TYPE_DETAIL`, `PLUGIN_TYPE_MODAL`, `PLUGIN_TYPE_JSON`, and `PLUGIN_TYPE_MOBILE_MENU` as appropriate.
+- A core record page declares its module tabs: the action calls `showModuleTabs()` with the matching `App\Services\ModuleTabs` method and passes the record it loaded. To add module content, add a provider method and list it in that page's `ModuleTabs` method.
+- Cells receive the host record as their third argument and must use it instead of reloading it.
+- Use `ModuleTabs::TYPE_TAB`, `TYPE_DETAIL`, `TYPE_JSON`, and `TYPE_MOBILE_MENU` as appropriate.
 - Include `validRoutes`, `order`, and optional `authCallback` in cell definitions.
 - KMP tab ordering is CSS-flex based. For template-defined tabs, set matching `data-tab-order` and `style="order: X;"` on both the tab button and content panel.
 - Use order ranges consistently: plugin tabs in lower values, primary entity tabs around 10-20, secondary/admin tabs later, and 999 as fallback.

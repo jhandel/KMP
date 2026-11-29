@@ -1,12 +1,12 @@
 <?php
 
-use App\Services\ViewCellRegistry;
+use App\Services\ModuleTabs;
 
-if (!empty($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_DETAIL])) : ?>
-<?php foreach ($pluginViewCells[ViewCellRegistry::PLUGIN_TYPE_DETAIL] as $details) : ?>
-<?php $cellOutput = $this->cell($details["cell"], [$id]);
+if (!empty($pluginViewCells[ModuleTabs::TYPE_DETAIL])) : ?>
+    <?php foreach ($pluginViewCells[ModuleTabs::TYPE_DETAIL] as $details) : ?>
+        <?php $cellOutput = $this->cell($details['cell'], [$id]);
         echo $cellOutput;
-?>
-<?php
+        ?>
+        <?php
     endforeach;
-endif; ?>
+endif;

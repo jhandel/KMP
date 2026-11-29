@@ -7,7 +7,7 @@ Own award domains, levels, recommendations, recommendation feedback approvals, b
 ## Ownership
 
 - Parent plugin contracts live in `app/plugins/AGENTS.md`.
-- `AwardsPlugin.php` registers navigation, view cells, approval context rendering, recommendation feedback listeners, console commands, services, and workflow actions/conditions.
+- `AwardsPlugin.php` registers navigation, approval context rendering, recommendation feedback listeners, console commands, services, and workflow actions/conditions.
 - Plugin docs are under `docs/5.2*awards*` and app-local awards redesign/workflow notes.
 
 ## Local Contracts

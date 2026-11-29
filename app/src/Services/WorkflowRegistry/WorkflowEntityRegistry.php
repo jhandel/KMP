@@ -17,7 +17,7 @@ use Throwable;
  *
  * Static registry for entity types that workflows can operate on.
  * Plugins register their entity types with schema info (e.g., 'Officers.Officers')
- * for use in the workflow variable picker. Follows the ViewCellRegistry pattern.
+ * for use in the workflow variable picker.
  */
 class WorkflowEntityRegistry
 {

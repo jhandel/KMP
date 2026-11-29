@@ -15,8 +15,8 @@ Own the folder, namespace, route, migration, asset, and test contracts for the f
 - Plugin namespaces are PascalCase and map to `src/` through plugin `composer.json`.
 - Plugin controllers extend app controller bases, models extend app model bases, and policies extend `App\Policy\BasePolicy`.
 - Plugin migrations live in `config/Migrations` and run according to `app/config/plugins.php`.
-- Plugin bootstrap classes register navigation through `NavigationRegistry` and reusable UI through `ViewCellRegistry`.
-- Whether a module is on for a kingdom is decided once by `App\Services\ModuleAvailability` and enforced at the `AppController` route gate and in the navigation, view-cell, and live-update registries. Providers, controllers, and cells must not check it themselves.
+- Plugin bootstrap classes register navigation through `NavigationRegistry`. Module content on core pages comes from each module's `*ViewCellProvider`, composed per host page by `App\Services\ModuleTabs`; providers decide visibility from the record and viewer they are given, and cells use the host record passed as their third argument.
+- Whether a module is on for a kingdom is decided once by `App\Services\ModuleAvailability` and enforced at the `AppController` route gate, in `ModuleTabs`, and in the navigation and live-update registries. Providers, controllers, and cells must not check it themselves.
 - Plugin bootstrap runs before a tenant database is bound and must not read or write application settings. Default
   settings for every module belong to `App\Services\TenantDefaultSettingsInitializer`.
 - API-capable plugins implement the app plugin API route contract and register routes from the plugin.

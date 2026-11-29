@@ -6,6 +6,7 @@ namespace App\Controller;
 use App\KMP\GridColumns\BranchesGridColumns;
 use App\KMP\StaticHelpers;
 use App\Services\CsvExportService;
+use App\Services\ModuleTabs;
 use Cake\Database\Exception\DatabaseException;
 use Cake\Http\Exception\NotFoundException;
 
@@ -291,6 +292,7 @@ class BranchesController extends AppController
             throw new NotFoundException();
         }
         $this->Authorization->authorize($branch);
+        $this->showModuleTabs(fn(): array => ModuleTabs::forBranch($branch));
 
         // Check if user can view members scoped to this specific branch
         $user = $this->request->getAttribute('identity');
