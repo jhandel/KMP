@@ -793,6 +793,10 @@ class TenantsController extends PlatformAdminAppController
             'email_smtp_username',
             'email_smtp_password_secret_ref',
             'email_smtp_tls',
+            'module_activities',
+            'module_officers',
+            'module_awards',
+            'module_waivers',
         ];
         $config = [];
         foreach ($fields as $field) {

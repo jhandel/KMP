@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services\Platform;
 
+use App\Services\ModuleAvailability;
 use InvalidArgumentException;
 
 /**
@@ -25,7 +26,18 @@ class TenantConfigSchema
         'email_smtp_username',
         'email_smtp_password_secret_ref',
         'email_smtp_tls',
+        'module_activities',
+        'module_officers',
+        'module_awards',
+        'module_waivers',
     ];
+
+    /**
+     * Form values for a module: blank keeps the kingdom's inherited setting.
+     */
+    public const MODULE_INHERIT = '';
+    public const MODULE_ENABLED = 'enabled';
+    public const MODULE_DISABLED = 'disabled';
 
     private const IGNORED_FIELDS = ['_csrfToken', '_Token', 'confirmation', 'reason', 'totp'];
 
@@ -78,6 +90,24 @@ class TenantConfigSchema
         }
         if ($email !== []) {
             $config['email'] = $email;
+        }
+
+        $modules = [];
+        foreach (ModuleAvailability::MODULES as $module) {
+            $key = ModuleAvailability::configKey($module);
+            $choice = $this->optionalString($data['module_' . $key] ?? null) ?? self::MODULE_INHERIT;
+            if ($choice === self::MODULE_INHERIT) {
+                continue;
+            }
+            if (!in_array($choice, [self::MODULE_ENABLED, self::MODULE_DISABLED], true)) {
+                throw new InvalidArgumentException(
+                    sprintf('%s must be inherited, enabled, or disabled.', $module),
+                );
+            }
+            $modules[$key] = $choice === self::MODULE_ENABLED;
+        }
+        if ($modules !== []) {
+            $config['modules'] = $modules;
         }
 
         return $this->sortConfig($config);
@@ -135,7 +165,7 @@ class TenantConfigSchema
             'email_smtp_username' => (string)($safe['email']['username'] ?? ''),
             'email_smtp_password_secret_ref' => (string)($safe['email']['smtp_password_secret_ref'] ?? ''),
             'email_smtp_tls' => !empty($safe['email']['tls']) ? '1' : '0',
-        ];
+        ] + $this->moduleFormData($safe);
     }
 
     /**
@@ -402,6 +432,25 @@ class TenantConfigSchema
             'email_smtp_username' => $email['username'] ?? '',
             'email_smtp_password_secret_ref' => $email['smtp_password_secret_ref'] ?? '',
             'email_smtp_tls' => !empty($email['tls']) ? '1' : '0',
-        ];
+        ] + $this->moduleFormData($config);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return array<string, string>
+     */
+    private function moduleFormData(array $config): array
+    {
+        $formData = [];
+        foreach (ModuleAvailability::MODULES as $module) {
+            $decision = ModuleAvailability::platformDecision($module, $config);
+            $formData['module_' . ModuleAvailability::configKey($module)] = match ($decision) {
+                true => self::MODULE_ENABLED,
+                false => self::MODULE_DISABLED,
+                null => self::MODULE_INHERIT,
+            };
+        }
+
+        return $formData;
     }
 }

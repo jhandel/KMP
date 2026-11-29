@@ -1,21 +1,17 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Services;
 
-use App\KMP\StaticHelpers;
-use Officers\View\Cell\BranchOfficersCell;
-use Officers\View\Cell\BranchRequiredOfficersCell;
-use Officers\View\Cell\MemberOfficersCell;
 use App\Services\ViewCellRegistry;
+use Cake\ORM\TableRegistry;
 
 /**
  * View cell provider for the Officers plugin.
- * 
+ *
  * Registers view cells for branch officer display, required officers monitoring,
  * and member office tracking within branch and member profile pages.
- * 
+ *
  * @package Officers\Services
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.1-officers-plugin.md for plugin documentation
  */
@@ -23,7 +19,7 @@ class OfficersViewCellProvider
 {
     /**
      * Get view cell configurations for the Officers plugin.
-     * 
+     *
      * Registers:
      * - BranchOfficers: Tab showing officers for a branch (Branches.view)
      * - BranchRequiredOfficers: Detail showing required officers status (Branches.view)
@@ -35,11 +31,6 @@ class OfficersViewCellProvider
      */
     public static function getViewCells(array $urlParams, $user = null): array
     {
-        // Check if plugin is enabled
-        if (!StaticHelpers::pluginEnabled('Officers')) {
-            return [];
-        }
-
         $cells = [];
 
         // Branch Officers Cell - shows officers for a branch
@@ -58,10 +49,10 @@ class OfficersViewCellProvider
                 if (empty($passParams[0])) {
                     return true;
                 }
-                $branchesTable = \Cake\ORM\TableRegistry::getTableLocator()->get('Branches');
+                $branchesTable = TableRegistry::getTableLocator()->get('Branches');
                 $branch = $branchesTable->find('byPublicId', [$passParams[0]])->first();
 
-                return $branch ? (bool) $branch->can_have_officers : true;
+                return $branch ? (bool)$branch->can_have_officers : true;
             },
         ];
 
@@ -88,8 +79,8 @@ class OfficersViewCellProvider
             'cell' => 'Officers.MemberOfficers',
             'validRoutes' => [
                 ['controller' => 'Members', 'action' => 'view', 'plugin' => null],
-                ['controller' => 'Members', 'action' => 'profile', 'plugin' => null]
-            ]
+                ['controller' => 'Members', 'action' => 'profile', 'plugin' => null],
+            ],
         ];
 
         return $cells;

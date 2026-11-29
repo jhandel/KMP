@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace App\KMP;
 
+use App\Services\ModuleAvailability;
 use Cake\Core\Configure;
 use Cake\ORM\TableRegistry;
 use Cake\Utility\Security;
@@ -269,14 +270,21 @@ class StaticHelpers
     }
 
     /**
-     * Check if a plugin is enabled via `Plugin.{PluginName}.Active` setting.
+     * Check whether a module or utility plugin is switched on for the current kingdom.
      *
-     * @param string $pluginName Plugin name (case-sensitive)
-     * @return bool True if setting equals 'yes'
+     * Domain modules are decided by {@see \App\Services\ModuleAvailability}; utility plugins
+     * still use their `Plugin.{PluginName}.Active` setting.
+     *
+     * @param string $pluginName Module or plugin name
+     * @return bool True when it is switched on
      * @see getAppSetting()
      */
     public static function pluginEnabled($pluginName): bool
     {
+        if (ModuleAvailability::isModule((string)$pluginName)) {
+            return ModuleAvailability::enabled((string)$pluginName);
+        }
+
         return self::getAppSetting('Plugin.' . $pluginName . '.Active', 'no') == 'yes';
     }
 

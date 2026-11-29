@@ -27,10 +27,6 @@ class AwardsNavigationProvider
      */
     public static function getNavigationItems(Member $user, array $params = []): array
     {
-        if (StaticHelpers::pluginEnabled('Awards') == false) {
-            return [];
-        }
-
         return [
             [
                 'type' => 'parent',

@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+use App\Services\ModuleAvailability;
+use App\Services\Platform\TenantConfigSchema;
+
 // phpcs:disable Generic.Files.LineLength.TooLong
 
 /**
@@ -158,6 +161,33 @@ $this->assign('title', __('Tenant Config: {0}', $tenant['slug']));
                     'checked' => $formData['email_smtp_tls'] === '1',
                 ]) ?>
             </div>
+        </div>
+    </div>
+</section>
+
+<section class="card mb-4" aria-labelledby="modules-config-heading">
+    <div class="card-body">
+        <h2 id="modules-config-heading" class="h5"><?= __('Modules') ?></h2>
+        <p id="modules-config-help" class="text-body-secondary">
+            <?= __('Choose which modules this kingdom can use. A module that is switched off disappears from navigation and its pages and API stop responding; its data is kept. "Inherit" keeps whatever the kingdom\'s own app setting says until you decide here.') ?>
+        </p>
+        <div class="row g-3">
+            <?php foreach (ModuleAvailability::MODULES as $module) : ?>
+                <?php $field = 'module_' . ModuleAvailability::configKey($module); ?>
+                <div class="col-12 col-md-6 col-lg-3">
+                    <?= $this->Form->control($field, [
+                        'type' => 'select',
+                        'label' => __($module),
+                        'options' => [
+                            TenantConfigSchema::MODULE_INHERIT => __('Inherit kingdom setting'),
+                            TenantConfigSchema::MODULE_ENABLED => __('Enabled'),
+                            TenantConfigSchema::MODULE_DISABLED => __('Disabled'),
+                        ],
+                        'value' => $formData[$field] ?? '',
+                        'aria-describedby' => 'modules-config-help',
+                    ]) ?>
+                </div>
+            <?php endforeach; ?>
         </div>
     </div>
 </section>

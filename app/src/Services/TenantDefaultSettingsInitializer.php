@@ -165,21 +165,20 @@ class TenantDefaultSettingsInitializer
             ['KMP.AppSettings.HelpUrl', 'https://github.com/Ansteorra/KMP/wiki/App-Settings', null],
             ['Branches.Types', yaml_emit(['Kingdom', 'Principality', 'Region', 'Local Group', 'N/A']), 'yaml'],
 
+            // Module on/off is owned by the platform portal (see ModuleAvailability), so no
+            // Plugin.<Module>.Active rows are created; existing rows are only read while inherited.
+
             // Activities
             ['Activities.NextStatusCheck', $yesterday, null],
-            ['Plugin.Activities.Active', 'yes', null],
 
             // Officers
             ['Officer.NextStatusCheck', $yesterday, null],
-            ['Plugin.Officers.Active', 'yes', null],
 
             // Waivers
-            ['Plugin.Waivers.Active', 'yes', null],
             ['Plugin.Waivers.ShowInNavigation', 'yes', null],
             ['Waivers.ComplianceDays', '2', null],
 
             // Awards
-            ['Plugin.Awards.Active', 'yes', null],
             ...AwardsDefaultSettings::defaults(),
 
             // Queue administration and feedback submission

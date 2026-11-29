@@ -1158,6 +1158,43 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
         $this->assertArrayNotHasKey('email', $config);
     }
 
+    public function testPlatformAdminControlsTenantModulesFromTheConfigForm(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        $this->platform()->update('tenants', ['tenant_config' => '{}'], ['slug' => 'example']);
+
+        $this->get('http://platform.kmp.localhost/platform-admin/tenants/example/config');
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="modules-config-heading"');
+        foreach (['module-activities', 'module-officers', 'module-awards', 'module-waivers'] as $fieldId) {
+            $this->assertResponseContains('for="' . $fieldId . '"');
+        }
+        $this->assertResponseContains('Inherit kingdom setting');
+
+        $this->post('http://platform.kmp.localhost/platform-admin/tenants/example/config', [
+            'email_mode' => 'default',
+            'module_activities' => '',
+            'module_officers' => 'enabled',
+            'module_awards' => 'disabled',
+            'module_waivers' => '',
+        ]);
+        $this->assertRedirect();
+        $config = json_decode((string)$this->platform()->execute('SELECT tenant_config FROM tenants WHERE slug = ?', ['example'])->fetchColumn(0), true);
+        $this->assertSame(['awards' => false, 'officers' => true], $config['modules']);
+
+        $this->get('http://platform.kmp.localhost/platform-admin/tenants/example/config');
+        $this->assertResponseRegExp('/<option value="disabled" selected[^>]*>Disabled<\/option>/');
+
+        $this->post('http://platform.kmp.localhost/platform-admin/tenants/example/config', [
+            'email_mode' => 'default',
+            'module_awards' => 'sometimes',
+        ]);
+        $this->assertResponseContains('Awards must be inherited, enabled, or disabled.');
+        $unchanged = json_decode((string)$this->platform()->execute('SELECT tenant_config FROM tenants WHERE slug = ?', ['example'])->fetchColumn(0), true);
+        $this->assertSame(['awards' => false, 'officers' => true], $unchanged['modules']);
+    }
+
     public function testPlatformLogoutGetDoesNotClearSessionButCsrfProtectedPostDoes(): void
     {
         $this->enablePortal();

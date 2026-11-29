@@ -63,7 +63,10 @@ class ViewCellRegistry
 
         $allCells = [];
 
-        foreach (self::$viewCells as $registration) {
+        foreach (self::$viewCells as $source => $registration) {
+            if (!ModuleAvailability::enabled((string)$source)) {
+                continue;
+            }
             $cells = $registration['cells'];
 
             // If there's a callback, call it to get dynamic cells
@@ -211,7 +214,7 @@ class ViewCellRegistry
     {
         self::ensureInitialized();
 
-        if (!isset(self::$viewCells[$source])) {
+        if (!isset(self::$viewCells[$source]) || !ModuleAvailability::enabled($source)) {
             return [];
         }
 

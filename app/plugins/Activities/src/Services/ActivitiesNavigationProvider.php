@@ -1,11 +1,9 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Activities\Services;
 
 use App\Model\Entity\Member;
-use App\KMP\StaticHelpers;
 
 /**
  * Provides navigation items for the Activities plugin.
@@ -25,62 +23,58 @@ class ActivitiesNavigationProvider
      * an array of associative navigation item definitions (labels, urls, icons, order, optional
      * badge configuration and active path hints) suitable for rendering the Activities menu.
      *
-     * @param Member $user The current authenticated member used for personalization and badge calculations.
+     * @param \App\Model\Entity\Member $user The current authenticated member used for personalization and badge calculations.
      * @param array $params Optional context parameters (currently unused).
-     * @return array An array of navigation item definitions for the Activities plugin. 
+     * @return array An array of navigation item definitions for the Activities plugin.
      */
     public static function getNavigationItems(Member $user, array $params = []): array
     {
-        if (StaticHelpers::pluginEnabled('Activities') == false) {
-            return [];
-        }
-
         return [
             // "My Auth Queue" and "Pending Auths" removed — unified into top-level "My Approvals"
             [
-                "type" => "link",
-                "mergePath" => ["Config"],
-                "label" => "Activity Groups",
-                "order" => 20,
-                "url" => [
-                    "controller" => "ActivityGroups",
-                    "plugin" => "Activities",
-                    "action" => "index",
-                    "model" => "Activities.ActivityGroups",
+                'type' => 'link',
+                'mergePath' => ['Config'],
+                'label' => 'Activity Groups',
+                'order' => 20,
+                'url' => [
+                    'controller' => 'ActivityGroups',
+                    'plugin' => 'Activities',
+                    'action' => 'index',
+                    'model' => 'Activities.ActivityGroups',
                 ],
-                "icon" => "archive",
-                "activePaths" => [
-                    "activities/ActivityGroups/view/*",
-                ]
+                'icon' => 'archive',
+                'activePaths' => [
+                    'activities/ActivityGroups/view/*',
+                ],
             ],
             [
-                "type" => "link",
-                "mergePath" => ["Config"],
-                "label" => "Activities",
-                "order" => 30,
-                "url" => [
-                    "controller" => "Activities",
-                    "action" => "index",
-                    "plugin" => "Activities",
-                    "model" => "Activities.Activities",
+                'type' => 'link',
+                'mergePath' => ['Config'],
+                'label' => 'Activities',
+                'order' => 30,
+                'url' => [
+                    'controller' => 'Activities',
+                    'action' => 'index',
+                    'plugin' => 'Activities',
+                    'model' => 'Activities.Activities',
                 ],
-                "icon" => "layers-linked",
-                "activePaths" => [
-                    "activities/activities/view/*",
-                ]
+                'icon' => 'layers-linked',
+                'activePaths' => [
+                    'activities/activities/view/*',
+                ],
             ],
             [
-                "type" => "link",
-                "mergePath" => ["Reports"],
-                "label" => "Activity Authorizations",
-                "order" => 10,
-                "url" => [
-                    "controller" => "Reports",
-                    "action" => "Authorizations",
-                    "plugin" => "Activities",
+                'type' => 'link',
+                'mergePath' => ['Reports'],
+                'label' => 'Activity Authorizations',
+                'order' => 10,
+                'url' => [
+                    'controller' => 'Reports',
+                    'action' => 'Authorizations',
+                    'plugin' => 'Activities',
                 ],
-                "icon" => "user-scan",
-            ]
+                'icon' => 'user-scan',
+            ],
         ];
     }
 }

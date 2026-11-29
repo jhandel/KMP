@@ -118,8 +118,11 @@ class NavigationRegistry
             }
         }
 
-        // Process all registered sources
-        foreach (self::$navigationItems as $registration) {
+        // Process all registered sources that are switched on for this kingdom
+        foreach (self::$navigationItems as $source => $registration) {
+            if (!ModuleAvailability::enabled((string)$source)) {
+                continue;
+            }
             $items = $registration['items'];
 
             // Execute dynamic callback if provided
@@ -208,7 +211,7 @@ class NavigationRegistry
     {
         self::ensureInitialized();
 
-        if (!isset(self::$navigationItems[$source])) {
+        if (!isset(self::$navigationItems[$source]) || !ModuleAvailability::enabled($source)) {
             return [];
         }
 
@@ -267,7 +270,11 @@ class NavigationRegistry
      */
     private static function registeredSourceKeys(): array
     {
-        $sources = array_keys(self::$navigationItems);
+        // Only sources that are switched on, so toggling a module invalidates cached navigation.
+        $sources = array_values(array_filter(
+            array_map('strval', array_keys(self::$navigationItems)),
+            ModuleAvailability::enabled(...),
+        ));
         sort($sources, SORT_STRING);
 
         return $sources;

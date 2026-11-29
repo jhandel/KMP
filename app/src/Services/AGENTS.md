@@ -42,6 +42,10 @@ Own reusable business workflows, side effects, integrations, registries, workflo
   the current tenant locator on every call rather than retaining tenant tables from registration or a prior tenant.
 - Logical backup manifests preserve PostgreSQL UUID columns and partial-index predicates; restore must not widen conditional uniqueness. Unsupported target engines must fail while planning, before dropping tables.
 - Tenant-aware data must use tenant-safe cache keys and context handling.
+- `ModuleAvailability` is the only place that decides whether a domain module is on for the current kingdom. The
+  platform portal owns the decision (`modules` in the tenant's platform configuration); an undecided kingdom inherits
+  its `Plugin.<Module>.Active` app setting. Do not add a per-provider or per-controller enable check, and do not create
+  those settings rows.
 - `TenantDefaultSettingsInitializer` is the single owner of default tenant settings for core and every module. It is
   create-only and runs inside the bound tenant (provisioning, web request, queue drain, schedule run), never from
   application or plugin bootstrap. Add a default there and bump `CURRENT_CONFIG_VERSION`; never read a required

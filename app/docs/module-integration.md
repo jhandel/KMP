@@ -43,10 +43,16 @@ therefore run only when the database is below the cutoff, in every runner (`Upda
 | Settings | One create-only tenant settings initializer that runs inside the bound tenant | Done |
 | 0 | Guides describe modules; host-record load baselines in `HostPageQueryBaselineTest`; `Template` skeleton and other dead code removed | Done |
 | 1 | Workflow catalogue and trigger dispatcher load on first use instead of every request; unused workflow plugin interface, always-true `class_exists`/`Plugin::isLoaded` guards, and plugin class boilerplate removed | Done |
-| 2 | Module on/off from platform tenant configuration, checked in one place | Pending |
+| 2 | Module on/off stored in the platform tenant configuration, edited in the portal, and enforced through `ModuleAvailability` at the route gate and the navigation, view-cell, and live-update registries | Done |
 | 3 | Host pages declare tabs explicitly; remove route-matched view cells and their repeat queries | Pending |
 | 4 | ORM associations across modules; injected services instead of string table lookups; remove single-registrant registries | Pending |
 | 5 | One shared migration runner with an explicit module order and the cutoff guard, replacing `migrationOrder` and the three differing orderings; unified PHPUnit, PHPStan, phpdoc, and Jest paths | Pending |
+
+## Follow-ups outside the phases
+
+- Module availability still inherits `Plugin.<Module>.Active` for a kingdom whose portal choice is "Inherit". The
+  portal cannot show what the inherited value is. Once every kingdom has an explicit choice, remove
+  `ModuleAvailability::inheritedSetting()` and the "Inherit" option.
 
 ## Host pages and their module tabs
 

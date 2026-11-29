@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Waivers\Services;
 
-use App\KMP\StaticHelpers;
-
 /**
  * Waivers Navigation Provider
  *
@@ -38,11 +36,6 @@ class WaiversNavigationProvider
      */
     public static function getNavigationItems($user, array $params = []): array
     {
-        // Check if plugin is enabled
-        if (!StaticHelpers::pluginEnabled('Waivers')) {
-            return [];
-        }
-
         $items = [];
 
         // Parent section for Waivers plugin navigation

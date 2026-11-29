@@ -96,7 +96,7 @@ Do not run `phpcbf` across the whole codebase. The PHPCS config intentionally ex
 - Use `DataverseGridTrait::processDataverseGrid()` for standard data grids. Grid actions normally set grid metadata, handle CSV export through `CsvExportService`, and select `dv_grid_content` or `dv_grid_table` for Turbo Frame requests.
 - Use `getHeaderLine('Turbo-Frame')` or the existing AppController Turbo handling for frame-aware responses.
 - Use `skipAuthorization()` only for genuinely public, health-check, or framework-required actions.
-- Keep navigation, plugin validation, restore-lock, impersonation state, and view-cell behavior centralized in `AppController`.
+- Keep navigation, the module route gate, restore-lock, impersonation state, and view-cell behavior centralized in `AppController`. Whether a module is on for a kingdom comes only from `App\Services\ModuleAvailability`.
 
 ## Authorization and policies
 

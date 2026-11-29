@@ -25,6 +25,7 @@ use Cake\Datasource\EntityInterface;
 use Cake\Event\Event;
 use Cake\Event\EventInterface;
 use Cake\Event\EventManager;
+use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
 use Psr\Http\Message\UriInterface;
 
@@ -124,23 +125,10 @@ class AppController extends Controller
         $this->isCsvRequest = $this->request->is('csv');
         $this->set('isCsvRequest', $this->isCsvRequest);
 
-        // Validate plugin is enabled
+        // The single gate for module and plugin routes: stop before the action when it is off.
         $plugin = $this->request->getParam('plugin');
-        if ($plugin != null) {
-            if (StaticHelpers::pluginEnabled($plugin) == false) {
-                $this->Flash->error("The plugin $plugin is not enabled.");
-                $currentUser = $this->request->getAttribute('identity');
-                if ($currentUser != null) {
-                    $this->redirect([
-                        'plugin' => null,
-                        'controller' => 'Members',
-                        'action' => 'view',
-                        $currentUser->id,
-                    ]);
-                } else {
-                    $this->redirect(['plugin' => null, 'controller' => 'Members', 'action' => 'login']);
-                }
-            }
+        if ($plugin != null && StaticHelpers::pluginEnabled($plugin) == false) {
+            return $this->rejectDisabledPlugin((string)$plugin);
         }
 
         parent::beforeFilter($event);
@@ -401,6 +389,37 @@ class AppController extends Controller
         }
 
         $this->set('pluginViewCells', $this->pluginViewCells);
+    }
+
+    /**
+     * Refuse a request for a module or plugin that is switched off for this kingdom.
+     *
+     * API and JSON callers get a 404; browsers are sent somewhere useful with an explanation.
+     *
+     * @param string $plugin Module or plugin name from the route
+     * @return \Cake\Http\Response|null
+     */
+    private function rejectDisabledPlugin(string $plugin): ?Response
+    {
+        $prefix = (string)$this->request->getParam('prefix');
+        if (str_starts_with($prefix, 'Api') || $this->request->is('json')) {
+            throw new NotFoundException(__('This feature is not available.'));
+        }
+
+        // Nothing module-owned is reached, so there is no resource left to authorize.
+        $this->Authorization->skipAuthorization();
+        $this->Flash->error(__('{0} is not enabled for this kingdom.', $plugin));
+        $currentUser = $this->request->getAttribute('identity');
+        if ($currentUser != null) {
+            return $this->redirect([
+                'plugin' => null,
+                'controller' => 'Members',
+                'action' => 'view',
+                $currentUser->id,
+            ]);
+        }
+
+        return $this->redirect(['plugin' => null, 'controller' => 'Members', 'action' => 'login']);
     }
 
     /** Successful HTML mutations follow with GET while preserving native boundary contracts. */
