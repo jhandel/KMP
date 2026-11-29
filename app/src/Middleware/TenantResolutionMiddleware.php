@@ -9,6 +9,7 @@ use App\Services\Platform\PlatformHealthService;
 use App\Services\Platform\TenantHostResolver;
 use App\Services\Platform\TenantOperationalMetricsService;
 use App\Services\TenantConnectionManager;
+use App\Services\TenantDefaultSettingsInitializer;
 use Cake\Core\Configure;
 use Cake\Database\Connection;
 use Cake\Database\Exception\DatabaseException;
@@ -37,6 +38,7 @@ class TenantResolutionMiddleware implements MiddlewareInterface
      * @param \App\Services\TenantConnectionManager $connectionManager Tenant connection manager
      * @param string $requiredSchemaVersion Minimum schema version required by this app revision
      * @param \App\Services\Platform\PlatformHealthCheckerInterface|null $platformHealth Platform health checker
+     * @param \App\Services\TenantDefaultSettingsInitializer|null $settingsInitializer Tenant defaults initializer
      */
     public function __construct(
         private readonly bool $enabled,
@@ -45,6 +47,7 @@ class TenantResolutionMiddleware implements MiddlewareInterface
         private readonly ?PlatformHealthCheckerInterface $platformHealth = null,
         private readonly ?TenantHostResolver $tenantHostResolver = null,
         private readonly ?TenantOperationalMetricsService $operationalMetrics = null,
+        private readonly ?TenantDefaultSettingsInitializer $settingsInitializer = null,
     ) {
     }
 
@@ -115,7 +118,11 @@ class TenantResolutionMiddleware implements MiddlewareInterface
         try {
             $response = $this->connectionManager->withTenant(
                 $tenant,
-                fn(): ResponseInterface => $handler->handle($request),
+                function () use ($handler, $request): ResponseInterface {
+                    ($this->settingsInitializer ?? new TenantDefaultSettingsInitializer())->ensureDefaults();
+
+                    return $handler->handle($request);
+                },
             );
             $this->recordOperationalMetric(
                 $tenant->id,

@@ -1,39 +1,34 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers;
 
+use App\KMP\KMPApiPluginInterface;
+use App\KMP\KMPPluginInterface;
+use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
+use App\Services\ApiDataRegistry;
+use App\Services\NavigationRegistry;
+use App\Services\ViewCellRegistry;
+use App\Services\WarrantManager\WarrantManagerInterface;
+use App\Services\WorkflowEngine\TriggerDispatcher;
 use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
 use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
-use App\KMP\KMPPluginInterface;
-use App\KMP\KMPApiPluginInterface;
-use Cake\Event\EventManager;
-use Officers\Event\CallForCellsHandler;
-use App\Services\NavigationRegistry;
-use App\Services\ViewCellRegistry;
-use App\Services\ApiDataRegistry;
+use Officers\Services\Api\DefaultReadOnlyDepartmentService;
+use Officers\Services\Api\DefaultReadOnlyOfficerRosterService;
+use Officers\Services\Api\DefaultReadOnlyOfficeService;
+use Officers\Services\Api\OfficersBranchApiDataProvider;
+use Officers\Services\Api\ReadOnlyDepartmentServiceInterface;
+use Officers\Services\Api\ReadOnlyOfficerRosterServiceInterface;
+use Officers\Services\Api\ReadOnlyOfficeServiceInterface;
+use Officers\Services\DefaultOfficerManager;
+use Officers\Services\OfficerAssignmentWorkflowActions;
+use Officers\Services\OfficerManagerInterface;
 use Officers\Services\OfficersNavigationProvider;
 use Officers\Services\OfficersViewCellProvider;
-use Officers\Services\Api\OfficersBranchApiDataProvider;
-use Officers\Services\DefaultOfficerManager;
-use Officers\Services\OfficerManagerInterface;
-use App\KMP\StaticHelpers;
-use Cake\I18n\DateTime;
-use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
-use App\Services\WarrantManager\WarrantManagerInterface;
-use App\Services\WorkflowEngine\TriggerDispatcher;
-use Officers\Services\Api\ReadOnlyDepartmentServiceInterface;
-use Officers\Services\Api\ReadOnlyOfficeServiceInterface;
-use Officers\Services\Api\ReadOnlyOfficerRosterServiceInterface;
-use Officers\Services\Api\DefaultReadOnlyDepartmentService;
-use Officers\Services\Api\DefaultReadOnlyOfficeService;
-use Officers\Services\Api\DefaultReadOnlyOfficerRosterService;
-use Officers\Services\OfficerAssignmentWorkflowActions;
 use Officers\Services\OfficerWorkflowActions;
 use Officers\Services\OfficerWorkflowConditions;
 
@@ -84,7 +79,7 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
             [],
             function ($user, $params) {
                 return OfficersNavigationProvider::getNavigationItems($user, $params);
-            }
+            },
         );
 
         ViewCellRegistry::register(
@@ -92,7 +87,7 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
             [],
             function ($urlParams, $user) {
                 return OfficersViewCellProvider::getViewCells($urlParams, $user);
-            }
+            },
         );
 
         ApiDataRegistry::register(
@@ -100,16 +95,8 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
             [OfficersBranchApiDataProvider::class, 'provide'],
             [
                 ['controller' => 'Branches', 'action' => 'view'],
-            ]
+            ],
         );
-
-        $currentConfigVersion = "25.01.11.a";
-        $configVersion = StaticHelpers::getAppSetting("Officer.configVersion", "0.0.0", null, true);
-        if ($configVersion != $currentConfigVersion) {
-            StaticHelpers::setAppSetting("Officer.configVersion", $currentConfigVersion, null, true);
-            StaticHelpers::getAppSetting("Officer.NextStatusCheck", DateTime::now()->subDays(1)->toDateString(), null, true);
-            StaticHelpers::getAppSetting("Plugin.Officers.Active", "yes", null, true);
-        }
     }
 
     /**
@@ -123,9 +110,9 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
         $routes->plugin(
             'Officers',
             ['path' => '/officers'],
-            function (RouteBuilder $builder) {
+            function (RouteBuilder $builder): void {
                 $builder->fallbacks();
-            }
+            },
         );
         parent::routes($routes);
     }
@@ -194,6 +181,7 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
     public function console(CommandCollection $commands): CommandCollection
     {
         $commands = parent::console($commands);
+
         return $commands;
     }
 

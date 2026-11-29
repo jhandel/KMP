@@ -5,6 +5,7 @@ namespace App\Services\Platform;
 
 use App\KMP\TenantMetadata;
 use App\Services\TenantConnectionManager;
+use App\Services\TenantDefaultSettingsInitializer;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
 use Cake\I18n\DateTime;
@@ -418,6 +419,8 @@ class PlatformScheduleRunner
             return (int)$this->tenantConnectionManager->withTenant(
                 $tenant,
                 function () use ($schedule, $tenant): int {
+                    (new TenantDefaultSettingsInitializer())->ensureDefaults();
+
                     return $this->getDispatcher()->dispatch($schedule, $tenant);
                 },
             );

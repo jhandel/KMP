@@ -287,10 +287,11 @@ class Application extends BaseApplication implements
         WorkflowPluginLoader::loadFromPlugins($this->getPlugins());
         $this->getContainer()->get(TriggerDispatcher::class)->attachToEventManager();
 
-        // Version-based application configuration management
-        // This system allows automatic updates to application settings when KMP is upgraded
-        // Each time the version changes, new default settings are applied
-        (new TenantDefaultSettingsInitializer())->initialize();
+        // Default settings belong to a tenant database. With tenancy enabled no tenant is bound
+        // yet, so each tenant entry point (request, queue drain, schedule run) ensures them instead.
+        if (!filter_var((string)env('KMP_TENANCY_ENABLED', 'false'), FILTER_VALIDATE_BOOLEAN)) {
+            (new TenantDefaultSettingsInitializer())->ensureDefaults();
+        }
         $this->installQueryCounter();
     }
 

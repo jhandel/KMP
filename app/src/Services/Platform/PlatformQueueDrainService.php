@@ -5,6 +5,7 @@ namespace App\Services\Platform;
 
 use App\KMP\TenantMetadata;
 use App\Services\TenantConnectionManager;
+use App\Services\TenantDefaultSettingsInitializer;
 use Cake\Database\Connection;
 use Cake\Datasource\ConnectionManager;
 use Closure;
@@ -106,7 +107,11 @@ class PlatformQueueDrainService
             try {
                 $tenantResults[$tenant->slug] = (int)$this->tenantConnectionManager->withTenant(
                     $tenant,
-                    fn(): int => $this->queueDrainService->drainTenant($maxJobs, $remainingRuntime),
+                    function () use ($maxJobs, $remainingRuntime): int {
+                        (new TenantDefaultSettingsInitializer())->ensureDefaults();
+
+                        return $this->queueDrainService->drainTenant($maxJobs, $remainingRuntime);
+                    },
                 );
             } catch (Throwable $exception) {
                 $failures[$tenant->slug] = PlatformScheduleRunner::scrubError($exception->getMessage());

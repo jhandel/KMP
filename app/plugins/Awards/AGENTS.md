@@ -7,7 +7,7 @@ Own award domains, levels, recommendations, recommendation feedback approvals, b
 ## Ownership
 
 - Parent plugin contracts live in `app/plugins/AGENTS.md`.
-- `AwardsPlugin.php` registers navigation, view cells, approval context rendering, recommendation feedback listeners, console commands, settings, services, and workflow actions/conditions.
+- `AwardsPlugin.php` registers navigation, view cells, approval context rendering, recommendation feedback listeners, console commands, services, and workflow actions/conditions.
 - Plugin docs are under `docs/5.2*awards*` and app-local awards redesign/workflow notes.
 
 ## Local Contracts
@@ -82,6 +82,7 @@ Own award domains, levels, recommendations, recommendation feedback approvals, b
 - Bulk synchronization reports may expose bounded record IDs and trusted domain skip reasons, but unexpected exception
   details belong in server logs; user-facing failures use fixed categories.
 - State/status rules and plugin settings are stored in `Awards.*`, `Member.AdditionalInfo.*`, and `Plugin.Awards.*` settings.
+  Their defaults live in `AwardsDefaultSettings` and are applied per tenant by `TenantDefaultSettingsInitializer`.
 - Recipients do not need member accounts. Bestowal creation copies `member_sca_name` from the approved recommendation.
   Award changes preserve the assigned gathering. Warn inline when the proposed award/date filter makes it
   ineligible; the current selection's presence in the picker is not eligibility evidence. The read-only

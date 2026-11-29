@@ -1,26 +1,25 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Waivers;
 
+use App\KMP\KMPPluginInterface;
+use App\Services\NavigationRegistry;
+use App\Services\ViewCellRegistry;
 use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
 use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
-use App\KMP\KMPPluginInterface;
-use Cake\Event\EventManager;
-use App\Services\NavigationRegistry;
-use App\Services\ViewCellRegistry;
-use Waivers\Services\WaiversNavigationProvider;
-use Waivers\Services\WaiversViewCellProvider;
 use Waivers\Services\WaiverDashboardService;
 use Waivers\Services\WaiverFileService;
 use Waivers\Services\WaiverMobileService;
+use Waivers\Services\WaiversNavigationProvider;
 use Waivers\Services\WaiverStateService;
-use App\KMP\StaticHelpers;
+use Waivers\Services\WaiversViewCellProvider;
+use Waivers\Services\WaiversWorkflowActions;
+use Waivers\Services\WaiversWorkflowConditions;
 
 /**
  * Waivers Plugin - Gathering Waiver Tracking System
@@ -90,11 +89,12 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
         // Register navigation items using the NavigationRegistry
         // This integrates the plugin into the main application menu system
         NavigationRegistry::register(
-            'waivers',                     // Source identifier for this plugin
-            [],                            // Static navigation items (none in this case)
-            function ($user, $params) {    // Dynamic callback for navigation generation
+            'waivers', // Source identifier for this plugin
+            [], // Static navigation items (none in this case)
+            function ($user, $params) {
+            // Dynamic callback for navigation generation
                 return WaiversNavigationProvider::getNavigationItems($user, $params);
-            }
+            },
         );
 
         // Register view cells for dashboard integration
@@ -104,12 +104,8 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
             [], // Static cells (none - all dynamic)
             function ($urlParams, $user) {
                 return WaiversViewCellProvider::getViewCells($urlParams, $user);
-            }
+            },
         );
-
-        // Initialize plugin configuration settings
-        // This ensures default settings are available on first run
-        $this->initializeSettings();
     }
 
     /**
@@ -129,13 +125,13 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
         $routes->plugin(
             'Waivers',
             ['path' => '/waivers'],
-            function (RouteBuilder $builder) {
+            function (RouteBuilder $builder): void {
                 // Custom routes can be added here
                 // Example: $builder->connect('/custom-path', ['controller' => 'WaiverTypes', 'action' => 'index']);
 
                 // Use fallback routing for standard controller/action patterns
                 $builder->fallbacks();
-            }
+            },
         );
 
         parent::routes($routes);
@@ -182,8 +178,8 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
         $container->add(WaiverMobileService::class);
 
         // Register workflow actions and conditions for Waivers plugin
-        $container->add(\Waivers\Services\WaiversWorkflowActions::class);
-        $container->add(\Waivers\Services\WaiversWorkflowConditions::class);
+        $container->add(WaiversWorkflowActions::class);
+        $container->add(WaiversWorkflowConditions::class);
     }
 
     /**
@@ -205,35 +201,5 @@ class WaiversPlugin extends BasePlugin implements KMPPluginInterface
         // Example: $commands->add('template:import', ImportCommand::class);
 
         return $commands;
-    }
-
-    /**
-     * Initialize Plugin Settings
-     *
-     * Sets up default configuration values in the KMP settings system.
-     * This ensures that the plugin has sensible defaults on first installation.
-     *
-     * Settings are versioned to allow automatic updates when the plugin is upgraded.
-     *
-     * @return void
-     */
-    protected function initializeSettings(): void
-    {
-        // Version-based configuration management
-        $currentConfigVersion = '1.0.1';
-        $configVersion = StaticHelpers::getAppSetting('Waivers.configVersion', '0.0.0', null, true);
-
-        if ($configVersion != $currentConfigVersion) {
-            // Update configuration version
-            StaticHelpers::setAppSetting('Waivers.configVersion', $currentConfigVersion, null, true);
-
-            // Initialize default settings
-            StaticHelpers::getAppSetting('Plugin.Waivers.Active', 'yes', null, true);
-            StaticHelpers::getAppSetting('Plugin.Waivers.ShowInNavigation', 'yes', null, true);
-            StaticHelpers::getAppSetting('Plugin.Waivers.HelloWorldMessage', 'Hello, World!', null, true);
-
-            // Compliance settings
-            StaticHelpers::getAppSetting('Waivers.ComplianceDays', '2', null, true);
-        }
     }
 }

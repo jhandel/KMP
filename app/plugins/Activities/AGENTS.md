@@ -7,7 +7,7 @@ Own member authorization and participation workflows for activities, activity gr
 ## Ownership
 
 - Parent plugin contracts live in `app/plugins/AGENTS.md`.
-- `ActivitiesPlugin.php` registers navigation, view cells, approval context rendering, API routes, settings, services, workflow actions, and workflow conditions.
+- `ActivitiesPlugin.php` registers navigation, view cells, approval context rendering, API routes, services, workflow actions, and workflow conditions.
 - Plugin docs are under `docs/5.6*activities*`.
 
 ## Local Contracts

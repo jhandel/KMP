@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Test\TestCase\Middleware;
 
+use App\KMP\TenantContext;
 use App\Middleware\TenantResolutionMiddleware;
 use App\Services\Platform\PlatformHealthCheckerInterface;
 use App\Services\Platform\PlatformHealthStatus;
@@ -11,6 +12,7 @@ use App\Services\Platform\TenantOperationalMetricsService;
 use App\Services\Secrets\SecretStoreInterface;
 use App\Services\Secrets\SensitiveString;
 use App\Services\TenantConnectionManager;
+use App\Services\TenantDefaultSettingsInitializer;
 use Cake\Core\Configure;
 use Cake\Database\Driver\Sqlite;
 use Cake\Datasource\ConnectionManager;
@@ -192,12 +194,35 @@ class TenantResolutionMiddlewareTest extends TestCase
             new TenantConnectionManager($this->secretStore(new SensitiveString('tenant-db-password'))),
             '20260516000000',
             $this->platformHealth(PlatformHealthStatus::healthy('platform')),
+            settingsInitializer: $initializer = $this->recordingSettingsInitializer(),
         );
         $request = ServerRequestFactory::fromGlobals(['REQUEST_URI' => '/', 'HTTP_HOST' => 'Demo.Localhost.']);
 
         $response = $middleware->process($request, $this->handler(new Response(['status' => 204])));
 
         $this->assertSame(204, $response->getStatusCode());
+        $this->assertSame(
+            ['demo'],
+            $initializer->tenantSlugs,
+            'Default settings must be ensured once, inside the resolved tenant.',
+        );
+    }
+
+    public function testDefaultSettingsAreNotEnsuredWithoutATenant(): void
+    {
+        $initializer = $this->recordingSettingsInitializer();
+        $middleware = new TenantResolutionMiddleware(
+            true,
+            new TenantConnectionManager($this->secretStore(null)),
+            '',
+            $this->platformHealth(PlatformHealthStatus::degraded('platform', 'test-degraded')),
+            settingsInitializer: $initializer,
+        );
+        $request = ServerRequestFactory::fromGlobals(['REQUEST_URI' => '/', 'HTTP_HOST' => 'demo.localhost']);
+
+        $middleware->process($request, $this->handler(new Response(['status' => 204])));
+
+        $this->assertSame([], $initializer->tenantSlugs);
     }
 
     public function testEnabledMiddlewareRecordsPrivacySafeTenantMetric(): void
@@ -211,6 +236,7 @@ class TenantResolutionMiddlewareTest extends TestCase
             $this->platformHealth(PlatformHealthStatus::healthy('platform')),
             null,
             new TenantOperationalMetricsService($connection, 1),
+            $this->recordingSettingsInitializer(),
         );
         $request = ServerRequestFactory::fromGlobals([
             'REQUEST_URI' => '/members/42',
@@ -231,6 +257,24 @@ class TenantResolutionMiddlewareTest extends TestCase
         $this->assertSame(1, (int)$metric['error_count']);
         $this->assertSame(1, (int)$metric['server_error_count']);
         $this->assertStringNotContainsString('42', $metric['route_name']);
+    }
+
+    /**
+     * Records the tenant bound when defaults are ensured, without touching a tenant database.
+     */
+    private function recordingSettingsInitializer(): TenantDefaultSettingsInitializer
+    {
+        return new class extends TenantDefaultSettingsInitializer {
+            /**
+             * @var list<string|null>
+             */
+            public array $tenantSlugs = [];
+
+            public function ensureDefaults(): void
+            {
+                $this->tenantSlugs[] = TenantContext::tryCurrent()?->slug;
+            }
+        };
     }
 
     private function configureHealthyPlatformDatabase(): void

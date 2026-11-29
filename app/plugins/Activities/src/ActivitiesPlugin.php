@@ -1,32 +1,28 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Activities;
 
+use Activities\Services\ActivitiesApprovalContextRenderer;
+use Activities\Services\ActivitiesNavigationProvider;
+use Activities\Services\ActivitiesViewCellProvider;
+use Activities\Services\ActivitiesWorkflowActions;
+use Activities\Services\ActivitiesWorkflowConditions;
+use Activities\Services\AuthorizationManagerInterface;
+use Activities\Services\DefaultAuthorizationManager;
+use App\KMP\KMPApiPluginInterface;
+use App\KMP\KMPPluginInterface;
+use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
+use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
+use App\Services\NavigationRegistry;
+use App\Services\ViewCellRegistry;
+use App\Services\WorkflowEngine\TriggerDispatcher;
 use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
 use Cake\Http\MiddlewareQueue;
 use Cake\Routing\RouteBuilder;
-use App\KMP\KMPPluginInterface;
-use App\KMP\KMPApiPluginInterface;
-use Cake\Event\EventManager;
-use Activities\Event\CallForCellsHandler;
-use Activities\Services\AuthorizationManagerInterface;
-use Activities\Services\DefaultAuthorizationManager;
-use App\Services\NavigationRegistry;
-use App\Services\ViewCellRegistry;
-use App\Services\ApprovalContext\ApprovalContextRendererRegistry;
-use Activities\Services\ActivitiesApprovalContextRenderer;
-use Activities\Services\ActivitiesNavigationProvider;
-use Activities\Services\ActivitiesViewCellProvider;
-use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
-use App\Services\WorkflowEngine\TriggerDispatcher;
-use Activities\Services\ActivitiesWorkflowActions;
-use App\KMP\StaticHelpers;
-use Cake\I18n\DateTime;
 
 /**
  * ActivitiesPlugin - Member Authorization and Participation Management System
@@ -114,7 +110,7 @@ class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiP
             [], // No static navigation items - all dynamic
             function ($user, $params) {
                 return ActivitiesNavigationProvider::getNavigationItems($user, $params);
-            }
+            },
         );
 
         // Register view cell provider for dashboard and page integration
@@ -124,32 +120,14 @@ class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiP
             [], // No static view cells - all dynamic
             function ($urlParams, $user) {
                 return ActivitiesViewCellProvider::getViewCells($urlParams, $user);
-            }
+            },
         );
 
         // Register approval context renderer for unified approvals UI
         ApprovalContextRendererRegistry::register(
             'Activities',
-            new ActivitiesApprovalContextRenderer()
+            new ActivitiesApprovalContextRenderer(),
         );
-
-        // Configuration version management for automatic updates
-        $currentConfigVersion = "25.01.11.c"; // Update this each time configuration changes
-
-        $configVersion = StaticHelpers::getAppSetting("Activities.configVersion", "0.0.0", null, true);
-        if ($configVersion != $currentConfigVersion) {
-            // Update configuration version to track successful migration
-            StaticHelpers::setAppSetting("Activities.configVersion", $currentConfigVersion, null, true);
-
-            // Initialize default authorization status check schedule
-            StaticHelpers::getAppSetting("Activities.NextStatusCheck", DateTime::now()->subDays(1)->toDateString(), null, true);
-
-            // Ensure plugin is activated by default
-            StaticHelpers::getAppSetting("Plugin.Activities.Active", "yes", null, true);
-
-            // Clean up deprecated configuration settings
-            StaticHelpers::deleteAppSetting("Member.AdditionalInfo.DisableAuthorizationSharing", true);
-        }
     }
 
     /**
@@ -170,43 +148,43 @@ class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiP
     public function routes(RouteBuilder $routes): void
     {
         // Redirect old authorization approval queue to unified approvals
-        $routes->scope('/', function (RouteBuilder $builder) {
+        $routes->scope('/', function (RouteBuilder $builder): void {
             $builder->redirect(
                 '/activities/authorization-approvals/my-queue',
                 '/approvals',
-                ['status' => 302]
+                ['status' => 302],
             );
             $builder->redirect(
                 '/activities/authorization-approvals/my-queue/*',
                 '/approvals',
-                ['status' => 302]
+                ['status' => 302],
             );
             $builder->redirect(
                 '/activities/authorization-approvals/mobile-approve-authorizations',
                 '/approvals',
-                ['status' => 302]
+                ['status' => 302],
             );
             $builder->redirect(
                 '/activities/authorization-approvals/mobile-approve/*',
                 '/approvals',
-                ['status' => 302]
+                ['status' => 302],
             );
             $builder->redirect(
                 '/activities/authorization-approvals/mobile-deny/*',
                 '/approvals',
-                ['status' => 302]
+                ['status' => 302],
             );
         });
 
         $routes->plugin(
             'Activities',
             ['path' => '/activities'],
-            function (RouteBuilder $builder) {
+            function (RouteBuilder $builder): void {
                 // Custom routes can be added here for specific workflows
                 // Currently using fallback routing for standard patterns
 
                 $builder->fallbacks();
-            }
+            },
         );
         parent::routes($routes);
     }
@@ -304,7 +282,7 @@ class ActivitiesPlugin extends BasePlugin implements KMPPluginInterface, KMPApiP
             ->addArgument(AuthorizationManagerInterface::class);
 
         // Register workflow conditions for Activities plugin
-        $container->add(\Activities\Services\ActivitiesWorkflowConditions::class);
+        $container->add(ActivitiesWorkflowConditions::class);
 
         // Register approval context renderer for Activities plugin
         $container->add(ActivitiesApprovalContextRenderer::class);
