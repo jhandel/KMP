@@ -7,7 +7,7 @@ Own officer assignment management, department and office hierarchy, roster APIs,
 ## Ownership
 
 - Parent plugin contracts live in `app/plugins/AGENTS.md`.
-- `OfficersPlugin.php` registers navigation, API data providers, API routes, officer manager services, workflow actions, and read-only API services.
+- `OfficersPlugin.php` registers navigation, API routes, officer manager services, workflow actions, and read-only API services.
 - Plugin docs are under `docs/5.1*officers*` and related office reporting docs.
 
 ## Local Contracts

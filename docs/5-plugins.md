@@ -56,7 +56,7 @@ Namespaces and ownership stay inside the plugin. Plugin controllers extend the a
 A first-party plugin bootstrap class may:
 
 - record migration order from its configuration;
-- register navigation, view cells, approval renderers, or API data providers;
+- register navigation or approval renderers;
 - register service interfaces and implementations;
 - seed/update tenant-local plugin settings by configuration version;
 - publish plugin routes and console commands.

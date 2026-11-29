@@ -6,7 +6,6 @@ namespace Officers;
 use App\KMP\KMPApiPluginInterface;
 use App\KMP\KMPPluginInterface;
 use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
-use App\Services\ApiDataRegistry;
 use App\Services\NavigationRegistry;
 use App\Services\WarrantManager\WarrantManagerInterface;
 use App\Services\WorkflowEngine\TriggerDispatcher;
@@ -17,7 +16,6 @@ use Cake\Routing\RouteBuilder;
 use Officers\Services\Api\DefaultReadOnlyDepartmentService;
 use Officers\Services\Api\DefaultReadOnlyOfficerRosterService;
 use Officers\Services\Api\DefaultReadOnlyOfficeService;
-use Officers\Services\Api\OfficersBranchApiDataProvider;
 use Officers\Services\Api\ReadOnlyDepartmentServiceInterface;
 use Officers\Services\Api\ReadOnlyOfficerRosterServiceInterface;
 use Officers\Services\Api\ReadOnlyOfficeServiceInterface;
@@ -76,14 +74,6 @@ class OfficersPlugin extends BasePlugin implements KMPPluginInterface, KMPApiPlu
             function ($user, $params) {
                 return OfficersNavigationProvider::getNavigationItems($user, $params);
             },
-        );
-
-        ApiDataRegistry::register(
-            'Officers',
-            [OfficersBranchApiDataProvider::class, 'provide'],
-            [
-                ['controller' => 'Branches', 'action' => 'view'],
-            ],
         );
     }
 

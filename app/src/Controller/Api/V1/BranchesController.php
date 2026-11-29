@@ -4,7 +4,8 @@ declare(strict_types=1);
 namespace App\Controller\Api\V1;
 
 use App\Controller\Api\ApiController;
-use App\Services\ApiDataRegistry;
+use App\Services\ModuleAvailability;
+use Officers\Services\Api\OfficersBranchApiDataProvider;
 
 /**
  * Branches API Controller
@@ -103,9 +104,10 @@ class BranchesController extends ApiController
 
         $detail = $this->formatBranchDetail($branch, $children);
 
-        // Let plugins inject additional data
-        $pluginData = ApiDataRegistry::collect('Branches', 'view', $branch);
-        $detail = array_merge($detail, $pluginData);
+        // Current officers, when the Officers module is on for this kingdom.
+        if (ModuleAvailability::enabled('Officers')) {
+            $detail = array_merge($detail, OfficersBranchApiDataProvider::forBranch($branch));
+        }
 
         $this->apiSuccess($detail);
     }

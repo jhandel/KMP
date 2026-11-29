@@ -34,6 +34,8 @@ therefore run only when the database is below the cutoff, in every runner (`Upda
 - Workflow trigger, action, condition, and entity registries: a catalogue keyed by strings stored in tenant workflow
   definitions. They are registered lazily rather than on every request.
 - Handler maps keyed by a stored `entity_type` (approval context renderers, action-item completion and delegation).
+- `GridSubscriptionRegistry` and `GatheringActivityDelegationRegistry`. Each has one registrant today, but both are
+  server-owned allow-lists with a documented security contract in `app/src/Services/AGENTS.md`, so they stay.
 - Session-cached navigation built from one provider per domain.
 
 ## Phases
@@ -45,7 +47,7 @@ therefore run only when the database is below the cutoff, in every runner (`Upda
 | 1 | Workflow catalogue and trigger dispatcher load on first use instead of every request; unused workflow plugin interface, always-true `class_exists`/`Plugin::isLoaded` guards, and plugin class boilerplate removed | Done |
 | 2 | Module on/off stored in the platform tenant configuration, edited in the portal, and enforced through `ModuleAvailability` at the route gate and the navigation, view-cell, and live-update registries | Done |
 | 3 | Host pages declare their module tabs through `ModuleTabs` and pass the loaded record; `ViewCellRegistry`, route matching, and the per-request provider scan removed. Host-record loads fell from 11 to 8 (gathering), 5 to 3 (branch and gathering activity), and 14 to 13 (member) | Done |
-| 4 | ORM associations across modules; injected services instead of string table lookups; remove single-registrant registries | Pending |
+| 4 | `ApiDataRegistry` replaced by a direct, module-gated call from the branch API. Cross-module ORM associations and injected services are added when a consumer needs them, not speculatively | Done |
 | 5 | One shared migration runner with an explicit module order and the cutoff guard, replacing `migrationOrder` and the three differing orderings; unified PHPUnit, PHPStan, phpdoc, and Jest paths | Pending |
 
 ## Follow-ups outside the phases

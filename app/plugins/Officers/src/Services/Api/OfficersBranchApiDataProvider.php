@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Services\Api;
@@ -12,14 +11,12 @@ use Cake\ORM\TableRegistry;
 class OfficersBranchApiDataProvider
 {
     /**
-     * Return current officers for a branch entity.
+     * Return current officers for a branch.
      *
-     * @param string $controller Controller name
-     * @param string $action Action name
-     * @param mixed $entity Branch entity (must have id and type)
+     * @param object $entity Branch (must have id and type)
      * @return array{officers: array}
      */
-    public static function provide(string $controller, string $action, mixed $entity): array
+    public static function forBranch(object $entity): array
     {
         $officersTable = TableRegistry::getTableLocator()->get('Officers.Officers');
 

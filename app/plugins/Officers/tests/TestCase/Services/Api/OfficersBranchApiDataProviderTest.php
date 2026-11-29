@@ -1,11 +1,11 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Test\TestCase\Services\Api;
 
 use App\Test\TestCase\BaseTestCase;
 use Officers\Services\Api\OfficersBranchApiDataProvider;
+use stdClass;
 
 class OfficersBranchApiDataProviderTest extends BaseTestCase
 {
@@ -20,7 +20,7 @@ class OfficersBranchApiDataProviderTest extends BaseTestCase
     public function testProvideReturnsOfficersKey(): void
     {
         $branch = $this->getTableLocator()->get('Branches')->get(self::TEST_BRANCH_LOCAL_ID);
-        $result = OfficersBranchApiDataProvider::provide('Branches', 'view', $branch);
+        $result = OfficersBranchApiDataProvider::forBranch($branch);
 
         $this->assertArrayHasKey('officers', $result);
         $this->assertIsArray($result['officers']);
@@ -30,7 +30,7 @@ class OfficersBranchApiDataProviderTest extends BaseTestCase
     {
         // Branch 14 (Shire of Adlersruhe) has current officers
         $branch = $this->getTableLocator()->get('Branches')->get(self::TEST_BRANCH_LOCAL_ID);
-        $result = OfficersBranchApiDataProvider::provide('Branches', 'view', $branch);
+        $result = OfficersBranchApiDataProvider::forBranch($branch);
 
         $this->assertNotEmpty($result['officers']);
     }
@@ -38,7 +38,7 @@ class OfficersBranchApiDataProviderTest extends BaseTestCase
     public function testProvideOfficerRowStructure(): void
     {
         $branch = $this->getTableLocator()->get('Branches')->get(self::TEST_BRANCH_LOCAL_ID);
-        $result = OfficersBranchApiDataProvider::provide('Branches', 'view', $branch);
+        $result = OfficersBranchApiDataProvider::forBranch($branch);
 
         $this->assertNotEmpty($result['officers']);
         $officer = $result['officers'][0];
@@ -54,7 +54,7 @@ class OfficersBranchApiDataProviderTest extends BaseTestCase
     public function testProvideOfficerMemberStructure(): void
     {
         $branch = $this->getTableLocator()->get('Branches')->get(self::TEST_BRANCH_LOCAL_ID);
-        $result = OfficersBranchApiDataProvider::provide('Branches', 'view', $branch);
+        $result = OfficersBranchApiDataProvider::forBranch($branch);
 
         $this->assertNotEmpty($result['officers']);
         $member = $result['officers'][0]['member'];
@@ -65,11 +65,11 @@ class OfficersBranchApiDataProviderTest extends BaseTestCase
 
     public function testProvideReturnsEmptyForBranchWithNoOfficers(): void
     {
-        $entity = new \stdClass();
+        $entity = new stdClass();
         $entity->id = 999999;
         $entity->type = 'Barony';
 
-        $result = OfficersBranchApiDataProvider::provide('Branches', 'view', $entity);
+        $result = OfficersBranchApiDataProvider::forBranch($entity);
 
         $this->assertArrayHasKey('officers', $result);
         $this->assertEmpty($result['officers']);
@@ -78,7 +78,7 @@ class OfficersBranchApiDataProviderTest extends BaseTestCase
     public function testProvideOfficesSortedByNameAsc(): void
     {
         $branch = $this->getTableLocator()->get('Branches')->get(self::TEST_BRANCH_LOCAL_ID);
-        $result = OfficersBranchApiDataProvider::provide('Branches', 'view', $branch);
+        $result = OfficersBranchApiDataProvider::forBranch($branch);
 
         if (count($result['officers']) > 1) {
             $officeNames = array_column($result['officers'], 'office');
@@ -90,18 +90,10 @@ class OfficersBranchApiDataProviderTest extends BaseTestCase
         }
     }
 
-    public function testProvideAcceptsAnyControllerAction(): void
-    {
-        $branch = $this->getTableLocator()->get('Branches')->get(self::TEST_BRANCH_LOCAL_ID);
-        $result = OfficersBranchApiDataProvider::provide('SomeController', 'someAction', $branch);
-
-        $this->assertArrayHasKey('officers', $result);
-    }
-
     public function testProvideOfficerOfficeNameIsString(): void
     {
         $branch = $this->getTableLocator()->get('Branches')->get(self::TEST_BRANCH_LOCAL_ID);
-        $result = OfficersBranchApiDataProvider::provide('Branches', 'view', $branch);
+        $result = OfficersBranchApiDataProvider::forBranch($branch);
 
         $this->assertNotEmpty($result['officers']);
         foreach ($result['officers'] as $officer) {

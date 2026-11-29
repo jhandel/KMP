@@ -35,7 +35,7 @@ warrant manager.
 `OfficersPlugin.php` registers:
 
 - `OfficersNavigationProvider` and `OfficersViewCellProvider`;
-- branch API data through `ApiDataRegistry`;
+- current officers in the branch API detail response, added directly by the core branch API when the module is on;
 - `OfficerManagerInterface` and read-only API service implementations; and
 - officer workflow actions and conditions.
 
