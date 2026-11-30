@@ -131,7 +131,11 @@ class AppController extends Controller
         // The single gate for module and plugin routes: stop before the action when it is off.
         $plugin = $this->request->getParam('plugin');
         if ($plugin != null && StaticHelpers::pluginEnabled($plugin) == false) {
-            return $this->rejectDisabledPlugin((string)$plugin);
+            $response = $this->rejectDisabledPlugin((string)$plugin) ?? $this->getResponse();
+            $event->setResult($response);
+            $event->stopPropagation();
+
+            return $response;
         }
 
         parent::beforeFilter($event);

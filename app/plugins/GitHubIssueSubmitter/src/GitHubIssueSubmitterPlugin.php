@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace GitHubIssueSubmitter;
@@ -40,11 +39,11 @@ class GitHubIssueSubmitterPlugin extends BasePlugin
         $routes->plugin(
             'GitHubIssueSubmitter',
             ['path' => '/git-hub-issue-submitter'],
-            function (RouteBuilder $builder) {
+            function (RouteBuilder $builder): void {
                 // Add custom routes here
 
                 $builder->fallbacks();
-            }
+            },
         );
         parent::routes($routes);
     }

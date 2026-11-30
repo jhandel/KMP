@@ -87,9 +87,7 @@ class TenantDefaultSettingsInitializer
             if (isset($existing[$name])) {
                 continue;
             }
-            if (!$table->setAppSetting($name, $value, $type, true)) {
-                throw new RuntimeException(sprintf('Default setting %s could not be created.', $name));
-            }
+            $table->createDefaultSetting($name, $value, $type);
         }
 
         foreach (self::RETIRED_SETTINGS as $name) {

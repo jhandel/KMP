@@ -7,6 +7,7 @@ use App\Model\Table\AppSettingsTable;
 use App\Services\ModuleTabs;
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
 use Cake\Cache\Cache;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A module that is switched off for a kingdom must stop responding everywhere from one decision:
@@ -36,16 +37,36 @@ class ModuleGateTest extends HttpIntegrationTestCase
         $this->assertResponseOk();
     }
 
-    public function testDisabledModulePageRedirectsBeforeTheActionRuns(): void
-    {
-        $this->switchOff('Awards');
+    #[DataProvider('disabledModulePages')]
+    public function testDisabledModulePageRedirectsBeforeTheActionRuns(
+        string $module,
+        string $url,
+        string $actionViewVariable,
+    ): void {
+        $this->switchOff($module);
 
-        $this->get('/awards/awards');
+        $this->get($url);
 
         $this->assertRedirectContains('/members/view/');
-        $this->assertFlashMessage('Awards is not enabled for this kingdom.');
-        $this->assertNull($this->viewVariable('gridKey'), 'The module action must not run.');
+        $this->assertFlashMessage($module . ' is not enabled for this kingdom.');
+        $this->assertNull($this->viewVariable($actionViewVariable), 'The module action must not run.');
         $this->assertSame('', (string)$this->_response->getBody(), 'Nothing from the module may be rendered.');
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function disabledModulePages(): array
+    {
+        return [
+            'awards' => ['Awards', '/awards/awards', 'gridKey'],
+            'recommendations with beforeFilter override' => ['Awards', '/awards/recommendations', 'statusList'],
+            'authorizations with beforeFilter override' => [
+                'Activities',
+                '/activities/authorizations/mobile-request-authorization',
+                'mobileTitle',
+            ],
+        ];
     }
 
     public function testDisabledModuleApiIsNotFound(): void

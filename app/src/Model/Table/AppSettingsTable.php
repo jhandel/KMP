@@ -9,6 +9,7 @@ use Cake\Database\Exception\DatabaseException;
 use Cake\Database\Exception\QueryException;
 use Cake\Datasource\EntityInterface;
 use Cake\Log\Log;
+use Cake\ORM\Exception\PersistenceFailedException;
 use Cake\ORM\RulesChecker;
 use Cake\Utility\Security;
 use Cake\Validation\Validator;
@@ -240,6 +241,45 @@ class AppSettingsTable extends BaseTable
         self::$sensitiveSettingRequestCache[$cacheKey] = $resolvedValue;
 
         return $resolvedValue;
+    }
+
+    /**
+     * Insert a required default without changing a row already created for this name.
+     *
+     * @param string $name Setting name.
+     * @param string $value Default value.
+     * @param string|null $type Setting type. Defaults to string.
+     * @return void
+     */
+    public function createDefaultSetting(string $name, string $value, ?string $type): void
+    {
+        $type ??= 'string';
+        $setting = $this->newEmptyEntity();
+        $setting->name = $name;
+        $this->assignSettingValues($setting, $type, $this->resolveValueForWrite($type, $value, false), true);
+
+        // A concurrent insert can win after the ORM uniqueness check. Roll back only our save
+        // on a PostgreSQL conflict, including when the caller already has a transaction open.
+        $connection = $this->getConnection();
+        $savePointsEnabled = $connection->isSavePointsEnabled();
+        $connection->enableSavePoints();
+        try {
+            $this->saveOrFail($setting);
+
+            return;
+        } catch (DatabaseException | QueryException | PersistenceFailedException $exception) {
+            if (
+                (!$exception instanceof PersistenceFailedException && !$this->isUniqueSettingConflict($exception))
+                || !$this->exists(['name' => $name])
+            ) {
+                throw $exception;
+            }
+        } finally {
+            $connection->enableSavePoints($savePointsEnabled);
+        }
+
+        // Another writer created the setting, so this request's cached payload may be stale.
+        $this->clearSettingCaches($name);
     }
 
     /**

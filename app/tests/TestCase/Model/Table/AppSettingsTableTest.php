@@ -5,12 +5,15 @@ namespace App\Test\TestCase\Model\Table;
 
 use App\KMP\TenantContext;
 use App\KMP\TenantMetadata;
+use App\Model\Entity\AppSetting;
 use App\Model\Table\AppSettingsTable;
 use App\Services\Cache\TenantAwareCache;
 use App\Test\TestCase\BaseTestCase;
 use Cake\Cache\Cache;
+use Cake\Database\Connection;
 use Cake\Datasource\EntityInterface;
 use Cake\Datasource\Exception\RecordNotFoundException;
+use Cake\Event\EventInterface;
 use Exception;
 use InvalidArgumentException;
 use Laminas\Diactoros\UploadedFile;
@@ -297,6 +300,41 @@ class AppSettingsTableTest extends BaseTestCase
 
         // Clean up: delete the test setting
         $this->AppSettings->deleteSetting('test.new.setting');
+    }
+
+    public function testDefaultInsertPreservesAConcurrentWrite(): void
+    {
+        $name = 'test.concurrent.default.' . bin2hex(random_bytes(8));
+        $otherConnection = new Connection($this->AppSettings->getConnection()->config());
+        $otherConnection->execute("SET lock_timeout TO '2s'");
+        $events = $this->AppSettings->getEventManager();
+        $listener = static function (EventInterface $event, AppSetting $setting) use ($name, $otherConnection): void {
+            if ($setting->name === $name) {
+                // The ORM has checked uniqueness, but this transaction has yet to insert.
+                $otherConnection->execute(
+                    "INSERT INTO app_settings (name, value, type, required, created)
+                    VALUES (:name, '17', 'number', false, CURRENT_TIMESTAMP)",
+                    ['name' => $name],
+                );
+            }
+        };
+        $events->on('Model.beforeSave', $listener);
+
+        try {
+            $this->assertNull($this->AppSettings->getSetting($name));
+            $this->AppSettings->createDefaultSetting($name, '2', null);
+
+            $row = $this->AppSettings->find()->where(['name' => $name])->firstOrFail();
+            $this->assertSame('17', $row->value);
+            $this->assertSame('number', $row->type);
+            $this->assertFalse($row->required);
+            $this->assertSame('17', $this->AppSettings->getSetting($name));
+        } finally {
+            $events->off('Model.beforeSave', $listener);
+            $otherConnection->execute('DELETE FROM app_settings WHERE name = :name', ['name' => $name]);
+            Cache::clear('default');
+            AppSettingsTable::clearRequestCaches();
+        }
     }
 
     public function testSettingCacheIsTenantScoped(): void
