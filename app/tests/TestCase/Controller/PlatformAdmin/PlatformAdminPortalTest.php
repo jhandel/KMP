@@ -1195,6 +1195,59 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
         $this->assertSame(['awards' => false, 'officers' => true], $unchanged['modules']);
     }
 
+    public function testTenantRegistryEditPreservesChoicesMadeOnTheModuleConfigForm(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        $this->platform()->update('tenants', ['tenant_config' => '{}'], ['slug' => 'example']);
+        $tenantUrl = 'http://platform.kmp.localhost/platform-admin/tenants/example';
+        $moduleChoices = [
+            'email_mode' => 'default',
+            'module_activities' => '',
+            'module_officers' => 'enabled',
+            'module_awards' => 'disabled',
+            'module_waivers' => '',
+        ];
+
+        $this->get($tenantUrl . '/config');
+        $this->assertResponseOk();
+        $this->assertResponseContains('name="module_awards"');
+        $this->post($tenantUrl . '/config', $moduleChoices);
+        $this->assertRedirectContains('/platform-admin/tenants/example');
+
+        $this->get($tenantUrl . '/edit');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('name="module_awards"');
+        $this->post($tenantUrl . '/edit', [
+            'display_name' => 'Example Renamed',
+            'region' => 'us',
+            'primary_host' => 'example-renamed.test',
+            'db_server' => 'db-secret-host',
+            'documents_blob_container' => 'documents-updated',
+            'email_mode' => 'default',
+        ]);
+        $this->assertRedirectContains('/platform-admin/tenants/example');
+
+        $row = $this->platform()->execute('SELECT * FROM tenants WHERE slug = ?', ['example'])->fetch('assoc');
+        $this->assertSame('Example Renamed', $row['display_name']);
+        $this->assertSame('example-renamed.test', $row['primary_host']);
+        $config = json_decode((string)$row['tenant_config'], true);
+        $this->assertSame('documents-updated', $config['documents']['blob_container']);
+        $this->assertSame(['awards' => false, 'officers' => true], $config['modules'] ?? []);
+
+        $this->get($tenantUrl . '/config');
+        $this->assertResponseRegExp('/<option value="disabled" selected[^>]*>Disabled<\/option>/');
+        $moduleChoices['documents_blob_container'] = 'documents-updated';
+        $moduleChoices['module_awards'] = '';
+        $this->post($tenantUrl . '/config', $moduleChoices);
+        $this->assertRedirectContains('/platform-admin/tenants/example');
+        $stored = $this->platform()->execute(
+            'SELECT tenant_config FROM tenants WHERE slug = ?',
+            ['example'],
+        )->fetchColumn(0);
+        $this->assertSame(['officers' => true], json_decode((string)$stored, true)['modules']);
+    }
+
     public function testPlatformLogoutGetDoesNotClearSessionButCsrfProtectedPostDoes(): void
     {
         $this->enablePortal();

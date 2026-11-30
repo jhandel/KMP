@@ -14,6 +14,7 @@ target shape, the decisions behind it, and what remains. Update it as each phase
 - Each module keeps its own routes and container wiring in its plugin class, and does nothing else at bootstrap that
   costs a request. One initializer owns default tenant settings. One migration stream receives new migrations.
 - A host page declares its own tabs and passes the entity it already loaded.
+- Platform admins change module choices on the tenant Config page. The general Edit form preserves those choices.
 - Queue, Bootstrap, the feedback submitter, and vendor plugins remain ordinary CakePHP plugins.
 
 ## Decisions

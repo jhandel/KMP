@@ -22,6 +22,7 @@ use App\Services\Secrets\SensitiveString;
 use App\Services\Secrets\WritableSecretStoreInterface;
 use App\Services\TenantConnectionManager;
 use App\Services\TenantMailConfigGuard;
+use Cake\Database\Expression\QueryExpression;
 use Cake\Http\Exception\BadRequestException;
 use Cake\Http\Exception\NotFoundException;
 use Cake\I18n\DateTime;
@@ -793,10 +794,6 @@ class TenantsController extends PlatformAdminAppController
             'email_smtp_username',
             'email_smtp_password_secret_ref',
             'email_smtp_tls',
-            'module_activities',
-            'module_officers',
-            'module_awards',
-            'module_waivers',
         ];
         $config = [];
         foreach ($fields as $field) {
@@ -1054,14 +1051,19 @@ class TenantsController extends PlatformAdminAppController
         $activatedAt = $tenantData['status'] === 'active' ? ($tenant['activated_at'] ?? $now) : $tenant['activated_at'];
         $suspendedAt = $tenantData['status'] === 'suspended' ? ($tenant['suspended_at'] ?? $now) : null;
         $archivedAt = $tenantData['status'] === 'archived' ? ($tenant['archived_at'] ?? $now) : null;
+        // The dedicated configuration form owns module choices. Preserve the stored section
+        // even if another config field cannot be represented in the sanitized audit view.
+        $storedConfig = json_decode((string)($tenant['tenant_config'] ?? ''), true);
+        $storedModules = is_array($storedConfig['modules'] ?? null) ? ['modules' => $storedConfig['modules']] : [];
         $update = $tenantData + [
-            'tenant_config' => $this->encodeConfig($newConfig),
+            'tenant_config' => $this->encodeConfig($newConfig + $storedModules),
             'activated_at' => $activatedAt,
             'suspended_at' => $suspendedAt,
             'archived_at' => $archivedAt,
             'modified_at' => $now,
         ];
         unset($update['slug']);
+        $newConfig += array_intersect_key($oldConfig, ['modules' => true]);
 
         $this->platform()->transactional(function () use (
             $tenant,
@@ -1071,7 +1073,7 @@ class TenantsController extends PlatformAdminAppController
             $update,
             $now,
         ): void {
-            $this->platform()->update('tenants', $update, ['id' => $tenant['id']]);
+            $this->updateTenantIfConfigUnchanged($tenant, $update);
             $this->upsertPrimaryHost((string)$tenant['id'], (string)$tenantData['primary_host'], $now);
             $this->auditTenantRegistryChange('tenant.updated', $tenant, $oldConfig, $tenantData, $newConfig);
         });
@@ -1423,16 +1425,40 @@ class TenantsController extends PlatformAdminAppController
 
         $connection = $this->platform();
         $connection->transactional(function () use ($connection, $tenant, $oldConfig, $newConfig, $json): void {
-            $connection->update('tenants', [
+            $this->updateTenantIfConfigUnchanged($tenant, [
                 'tenant_config' => $json,
                 'modified_at' => (new DateTime('now'))->format('Y-m-d H:i:s'),
-            ], ['id' => $tenant['id']]);
+            ]);
 
             $this->auditTenantConfigChange($tenant, $oldConfig, $newConfig);
             $connection->afterCommit(static function (): void {
                 TenantHostResolver::clearCache();
             });
         });
+    }
+
+    /**
+     * Prevent concurrent saves from replacing configuration that changed since it was read.
+     *
+     * @param array<string, mixed> $tenant Tenant row read for this request.
+     * @param array<string, mixed> $update Values to persist.
+     * @return void
+     */
+    private function updateTenantIfConfigUnchanged(array $tenant, array $update): void
+    {
+        $conditions = ['id' => $tenant['id']];
+        if ($tenant['tenant_config'] === null) {
+            $conditions['tenant_config IS'] = null;
+        } else {
+            $conditions[] = (new QueryExpression())->eq(
+                new QueryExpression('CAST(tenant_config AS TEXT)'),
+                (string)$tenant['tenant_config'],
+                'string',
+            );
+        }
+        if ($this->platform()->update('tenants', $update, $conditions)->rowCount() === 0) {
+            throw new InvalidArgumentException(__('Tenant configuration changed. Reload the form and try again.'));
+        }
     }
 
     /**
