@@ -34,6 +34,12 @@ local setup, deployment, and the complete documentation map.
 | [`awards-recommendation-bestowal-workflow-diagrams.md`](awards-recommendation-bestowal-workflow-diagrams.md) | Cross-service flows, locks, synchronization, and test map |
 | [`awards-bestowal-todo-security.md`](awards-bestowal-todo-security.md) | Branch-scoped permissions, warrants, To-Do assignment, and migration checks |
 
+## Feature designs in progress
+
+| Document | Purpose |
+| --- | --- |
+| [`officer-reports-design.md`](officer-reports-design.md) | Configurable scheduled, triggered and ad hoc officer reports with attached system data (draft) |
+
 ## Historical decision records
 
 [`realtime-websockets-assessment.md`](realtime-websockets-assessment.md) records that no real-time
