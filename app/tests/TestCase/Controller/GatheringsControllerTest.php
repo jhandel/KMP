@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\Test\TestCase\Controller;
 
 use App\KMP\GridColumns\GatheringsGridColumns;
-use App\KMP\StaticHelpers;
 use App\KMP\Telemetry\RequestQueryCounter;
 use App\KMP\TimezoneHelper;
 use App\Model\Entity\ActionItem;
@@ -496,7 +495,7 @@ class GatheringsControllerTest extends HttpIntegrationTestCase
     }
 
     /**
-     * Test add method - GET
+     * Quick Create is one short form; a multi-group actor picks the hosting group.
      *
      * @return void
      * @uses \App\Controller\GatheringsController::add()
@@ -505,34 +504,83 @@ class GatheringsControllerTest extends HttpIntegrationTestCase
     {
         $this->get('/gatherings/add');
         $this->assertResponseOk();
-        $this->assertResponseContains('gathering-form gathering-wizard');
-        $siteTitle = StaticHelpers::getAppSetting('KMP.ShortSiteTitle', 'KMP');
-        $body = (string)$this->_response->getBody();
-        $external = strpos($body, 'id="website-destination-external"');
-        $kmp = strpos($body, 'id="website-destination-kmp"');
-        $none = strpos($body, 'id="website-destination-none"');
-        $this->assertNotFalse($external);
-        $this->assertTrue($external < $kmp && $kmp < $none, 'Website choices keep the requested order.');
-        $this->assertMatchesRegularExpression('/id="website-destination-external"[^>]*checked/', $body);
-        $this->assertDoesNotMatchRegularExpression('/id="website-destination-kmp"[^>]*checked/', $body);
-        $this->assertResponseContains('Link to your group&#039;s website');
-        $this->assertResponseContains(h($siteTitle) . ' auto-generated gathering page (recommended)');
-        $this->assertResponseContains('Gathering webpage or local group website');
-        $this->assertResponseNotContains('name="public_page_enabled"');
-        $this->assertResponseContains('data-bs-target="#gathering-page-info"');
-        $this->assertResponseContains('id="gathering-page-info"');
-        $this->assertResponseContains('img/help/gathering-page-example-header.webp');
+        $this->assertResponseContains('Quick Create Gathering');
+        $this->assertResponseContains('data-controller="gathering-form"');
+        $this->assertResponseNotContains('gathering-wizard');
+        $this->assertResponseNotContains('website_destination');
+        $this->assertResponseNotContains('name="description"');
+        $this->assertResponseContains('href="/gatherings/wizard"');
         $this->assertResponseContains('data-controller="quarter-hour-datetime" data-datetime-field="start_date"');
         $this->assertResponseContains('<option value="09:15">');
         $this->assertResponseNotContains('<option value="09:10">');
         $this->assertResponseNotContains('type="datetime-local"');
-        $this->assertResponseContains('Review your gathering');
-        $this->assertResponseContains('Add Gathering');
+        $this->assertResponseContains('name="location"');
+        $this->assertResponseContains('name="timezone"');
 
-        $homeBranchId = $this->getTableLocator()->get('Members')->get(self::ADMIN_MEMBER_ID)->branch_id;
-        $this->assertSame($homeBranchId, $this->viewVariable('gathering')->branch_id);
+        $this->assertNull($this->viewVariable('gathering')->branch_id, 'Multi-group actors choose a hosting group.');
         $this->assertResponseContains('role="combobox"');
         $this->assertResponseContains('id="gathering-host-branch_name-disp"');
+        $this->assertResponseNotContains('data-ac-init-selection-value');
+    }
+
+    /** A creator limited to one hosting group gets it pre-filled and locked. */
+    public function testAddPrefillsTheOnlyHostingGroup(): void
+    {
+        $this->grantGatheringCreation(self::TEST_MEMBER_AGATHA_ID, self::TEST_BRANCH_LOCAL_ID);
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->get('/gatherings/add');
+
+        $this->assertResponseOk();
+        $this->assertSame([self::TEST_BRANCH_LOCAL_ID], array_keys($this->viewVariable('branches')));
+        $this->assertSame(self::TEST_BRANCH_LOCAL_ID, $this->viewVariable('gathering')->branch_id);
+        $this->assertTrue($this->viewVariable('lockBranch'));
+        $this->assertResponseContains('type="hidden" name="branch_id" value="' . self::TEST_BRANCH_LOCAL_ID . '"');
+    }
+
+    /** Calendar day links keep pre-filling the start of a Quick Create. */
+    public function testAddPrefillsTheCalendarStartDate(): void
+    {
+        $this->get('/gatherings/add?start_date=2027-03-04T09:00');
+
+        $this->assertResponseOk();
+        $this->assertSame('2027-03-04 09:00', $this->viewVariable('gathering')->start_date->format('Y-m-d H:i'));
+        $this->assertResponseContains('href="/gatherings/wizard?start_date=2027-03-04T09%3A00"');
+    }
+
+    /** Grant a branch-only gathering creation role. */
+    private function grantGatheringCreation(int $memberId, int $branchId): void
+    {
+        $permissions = $this->getTableLocator()->get('Permissions');
+        $permission = $permissions->saveOrFail($permissions->newEntity([
+            'name' => 'Create local gatherings fixture ' . $memberId, 'scoping_rule' => 'Branch Only',
+        ]));
+        $policies = $this->getTableLocator()->get('PermissionPolicies');
+        $grants = [
+            ['App\\Policy\\GatheringPolicy', 'canAdd'],
+            ['App\\Policy\\GatheringPolicy', 'canEdit'],
+            ['App\\Policy\\GatheringsTablePolicy', 'canAdd'],
+        ];
+        foreach ($grants as [$class, $method]) {
+            $policies->saveOrFail($policies->newEntity([
+                'permission_id' => $permission->id,
+                'policy_class' => $class, 'policy_method' => $method,
+            ]));
+        }
+        $roles = $this->getTableLocator()->get('Roles');
+        $role = $roles->saveOrFail($roles->newEntity(['name' => 'Local gathering creator fixture ' . $memberId]));
+        $roles->getConnection()->insert('roles_permissions', [
+            'role_id' => $role->id, 'permission_id' => $permission->id,
+            'created' => DateTime::now()->toDateTimeString(), 'created_by' => self::ADMIN_MEMBER_ID,
+        ]);
+        $memberRoles = $this->getTableLocator()->get('MemberRoles');
+        $memberRoles->saveOrFail($memberRoles->newEntity([
+            'member_id' => $memberId, 'role_id' => $role->id, 'branch_id' => $branchId,
+            'start_on' => DateTime::now()->subDays(1), 'expires_on' => DateTime::now()->addDays(1),
+            'approver_id' => self::ADMIN_MEMBER_ID,
+            'created_by' => self::ADMIN_MEMBER_ID, 'modified_by' => self::ADMIN_MEMBER_ID,
+        ]));
+        Cache::clearGroup('security');
     }
 
     public function testAddFiltersTypesWithRestrictedDefaultActivities(): void
@@ -691,35 +739,62 @@ class GatheringsControllerTest extends HttpIntegrationTestCase
     }
 
     /**
-     * Test add method - POST with valid data
+     * Quick Create links the calendar to the group's own website when it has one.
      *
      * @return void
      * @uses \App\Controller\GatheringsController::add()
      */
-    public function testAddPost(): void
+    public function testAddPostUsesTheHostingGroupWebsite(): void
     {
+        $branches = $this->getTableLocator()->get('Branches');
+        $branch = $branches->get(self::TEST_BRANCH_STARGATE_ID);
+        $branch->links = [
+            ['url' => 'https://facebook.example.test/stargate', 'type' => 'facebook'],
+            ['url' => 'https://stargate.example.test/', 'type' => 'link'],
+        ];
+        $branches->saveOrFail($branch);
         $this->enableCsrfToken();
         $this->post('/gatherings/add', [
-            'branch_id' => 2,
+            'branch_id' => self::TEST_BRANCH_STARGATE_ID,
             'gathering_type_id' => 1,
             'name' => 'New Test Gathering',
-            'description' => 'Test description',
-            'website_url' => 'https://example.test/gathering',
+            // Quick Create ignores fields outside its form.
+            'description' => 'Not part of quick create',
             'public_page_enabled' => '1',
-            'start_date' => '2025-08-01',
-            'end_date' => '2025-08-03',
+            'start_date' => '2025-08-01T10:00',
+            'end_date' => '2025-08-03T16:00',
             'location' => 'Test Location',
         ]);
-        $this->assertResponseSuccess();
-        $this->assertRedirect();
+        $this->assertRedirectContains('/gatherings/view/');
 
-        // Verify the gathering was created
-        $Gatherings = $this->getTableLocator()->get('Gatherings');
-        $query = $Gatherings->find()->where(['name' => 'New Test Gathering']);
-        $gathering = $query->firstOrFail();
-        $this->assertTrue($gathering->public_page_enabled);
-        $this->assertSame('https://example.test/gathering', $gathering->website_url);
+        $gathering = $this->getTableLocator()->get('Gatherings')->find()
+            ->where(['name' => 'New Test Gathering'])->firstOrFail();
+        $this->assertSame('https://stargate.example.test/', $gathering->website_url);
+        $this->assertFalse($gathering->public_page_enabled);
+        $this->assertNull($gathering->description);
+        $this->assertSame('Test Location', $gathering->location);
         $this->assertFalse($gathering->published);
+    }
+
+    /** Without a usable group website, Quick Create links to the generated gathering page. */
+    public function testAddPostFallsBackToTheGeneratedPage(): void
+    {
+        $branches = $this->getTableLocator()->get('Branches');
+        $branch = $branches->get(self::TEST_BRANCH_STARGATE_ID);
+        $branch->links = [['url' => 'javascript:alert(1)', 'type' => 'link']];
+        $branches->saveOrFail($branch);
+        $this->post('/gatherings/add', [
+            'branch_id' => self::TEST_BRANCH_STARGATE_ID,
+            'gathering_type_id' => 1,
+            'name' => 'Generated page gathering',
+            'start_date' => '2027-08-01T10:00',
+        ]);
+        $this->assertRedirectContains('/gatherings/view/');
+
+        $gathering = $this->getTableLocator()->get('Gatherings')->find()
+            ->where(['name' => 'Generated page gathering'])->firstOrFail();
+        $this->assertNull($gathering->website_url);
+        $this->assertTrue($gathering->public_page_enabled);
     }
 
     public static function gatheringDestinationChoices(): array
@@ -732,14 +807,14 @@ class GatheringsControllerTest extends HttpIntegrationTestCase
     }
 
     #[DataProvider('gatheringDestinationChoices')]
-    public function testAddGatheringDestination(
+    public function testWizardGatheringDestination(
         string $choice,
         string $submittedUrl,
         ?string $savedUrl,
         bool $hasPublicPage,
     ): void {
         $name = 'Guided gathering ' . $choice;
-        $this->post('/gatherings/add', [
+        $this->post('/gatherings/wizard', [
             'name' => $name,
             'branch_id' => self::KINGDOM_BRANCH_ID,
             'gathering_type_id' => $this->getTableLocator()->get('GatheringTypes')->find()->firstOrFail()->id,
@@ -756,9 +831,9 @@ class GatheringsControllerTest extends HttpIntegrationTestCase
         $this->assertFalse($gathering->published);
     }
 
-    public function testAddGatheringExternalDestinationRequiresUrl(): void
+    public function testWizardGatheringExternalDestinationRequiresUrl(): void
     {
-        $this->post('/gatherings/add', [
+        $this->post('/gatherings/wizard', [
             'name' => 'Guided gathering without external URL',
             'branch_id' => self::KINGDOM_BRANCH_ID,
             'gathering_type_id' => $this->getTableLocator()->get('GatheringTypes')->find()->firstOrFail()->id,
@@ -770,6 +845,213 @@ class GatheringsControllerTest extends HttpIntegrationTestCase
         $this->assertResponseContains('Enter the website visitors should open.');
         $this->assertResponseContains('data-gathering-wizard-error-step-value="3"');
         $this->assertResponseContains('value="Guided gathering without external URL"');
+    }
+
+    /** Guided Setup renders all seven steps and starts multi-group actors without a hosting group. */
+    public function testWizardGetNew(): void
+    {
+        $this->get('/gatherings/wizard');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('data-controller="gathering-form gathering-wizard"');
+        foreach (['1. Basics', '4. Staff', '5. Activities', '6. Schedule', '7. Review'] as $step) {
+            $this->assertResponseContains($step);
+        }
+        $this->assertResponseContains('name="staff[__KEY__][role]"');
+        $this->assertResponseContains('name="schedule[__KEY__][title]"');
+        $this->assertResponseContains('data-gathering-wizard-target="activity"');
+        $this->assertResponseContains('Create Gathering');
+        $this->assertResponseContains('data-gathering-wizard-furthest-step-value="0"');
+        $this->assertNull($this->viewVariable('gathering')->branch_id);
+        $this->assertResponseNotContains('name="_modified"');
+    }
+
+    /** Step 5 offers only activities the member may add; restricted ones need their grant. */
+    public function testWizardOffersOnlyAssignableActivities(): void
+    {
+        [, , $ordinary, $permission] = $this->createTypePermissionFixtures();
+        $protected = $this->getTableLocator()->get('GatheringActivityAssignmentPermissions')->find()
+            ->where(['permission_id' => $permission->id])->firstOrFail()->gathering_activity_id;
+        $this->authenticateAsMember(self::TEST_MEMBER_BRYCE_ID);
+
+        $this->get('/gatherings/wizard');
+
+        $this->assertResponseOk();
+        $offered = array_column($this->viewVariable('activityRows'), 'id');
+        $this->assertNotContains((int)$protected, $offered, 'Restricted activities need their assignment grant.');
+        $this->assertResponseNotContains('id="wizard-activity-' . $protected . '"');
+        $assignable = $this->viewVariable('assignableByBranch');
+        $this->assertNotEmpty($assignable, 'The member can create gatherings in at least one group.');
+        foreach ($assignable as $branchActivityIds) {
+            $this->assertNotContains((int)$protected, $branchActivityIds);
+        }
+        if (in_array((int)$ordinary->id, array_merge(...array_values($assignable)), true)) {
+            // Unrestricted activities stay open to members who can edit gatherings in a group.
+            $this->assertContains((int)$ordinary->id, $offered);
+        }
+        $this->assertResponseContains('Choose a hosting group in step 1 to see the activities you can add.');
+    }
+
+    /** A forged post cannot add a restricted activity or schedule entries that depend on it. */
+    public function testWizardRejectsForgedActivityAndItsSchedule(): void
+    {
+        [, $allowed, , $permission] = $this->createTypePermissionFixtures();
+        $protected = (int)$this->getTableLocator()->get('GatheringActivityAssignmentPermissions')->find()
+            ->where(['permission_id' => $permission->id])->firstOrFail()->gathering_activity_id;
+        $this->authenticateAsMember(self::TEST_MEMBER_BRYCE_ID);
+
+        $this->post('/gatherings/wizard', [
+            'name' => 'Forged activity gathering',
+            'branch_id' => self::TEST_BRANCH_STARGATE_ID,
+            'gathering_type_id' => $allowed->id,
+            'start_date' => '2027-05-01T09:00',
+            'end_date' => '2027-05-01T17:00',
+            'website_destination' => 'kmp',
+            'activities' => [(string)$protected => ['activity_id' => $protected, 'selected' => '1']],
+            'schedule' => [
+                'n1' => ['activity' => (string)$protected, 'start' => '2027-05-01T10:00', 'duration' => '60',
+                    'title' => 'Forged Bout'],
+                'n2' => ['activity' => '999999', 'start' => '2027-05-01T11:00', 'duration' => '60',
+                    'title' => 'Unknown Activity Slot'],
+            ],
+        ]);
+
+        $this->assertResponseCode(422);
+        $this->assertResponseContains('data-gathering-wizard-error-step-value="5"');
+        $this->assertResponseContains('You are not authorized to add Protected default fixture');
+        $this->assertResponseContains('Forged Bout: choose an activity that is part of this gathering.');
+        $this->assertResponseContains('Unknown Activity Slot: choose an activity that is part of this gathering.');
+        $this->assertFalse($this->getTableLocator()->get('Gatherings')->exists(['name' => 'Forged activity gathering']));
+        $this->assertFalse($this->getTableLocator()->get('GatheringsGatheringActivities')->exists([
+            'gathering_activity_id' => $protected,
+        ]));
+        $this->assertFalse($this->getTableLocator()->get('GatheringScheduledActivities')->exists([
+            'display_title IN' => ['Forged Bout', 'Unknown Activity Slot'],
+        ]));
+    }
+
+    /** Rerunning Guided Setup loads the gathering's staff and schedule for editing. */
+    public function testWizardRerunLoadsExistingDetails(): void
+    {
+        [$gathering] = $this->createWizardGathering();
+
+        $this->get('/gatherings/wizard/' . $gathering->public_id);
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('Guided Setup: ' . $gathering->name);
+        $this->assertResponseContains('Wizard Gate Captain');
+        $this->assertResponseContains('value="Wizard Opening Court"');
+        $this->assertResponseContains('name="_modified"');
+        $this->assertResponseContains('data-gathering-wizard-furthest-step-value="7"');
+        $this->assertResponseContains('Save changes');
+    }
+
+    /** Members who cannot edit a gathering cannot rerun its Guided Setup. */
+    public function testWizardRerunRequiresEditAccess(): void
+    {
+        [$gathering] = $this->createWizardGathering();
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->get('/gatherings/wizard/' . $gathering->public_id);
+
+        $this->assertResponseNotContains('Guided Setup: ' . $gathering->name);
+        $this->assertResponseCode(302);
+    }
+
+    /** One Guided Setup save creates the gathering with staff, an extra activity and a schedule entry. */
+    public function testWizardPostCreatesGatheringWithChildren(): void
+    {
+        $activity = $this->getTableLocator()->get('GatheringActivities')->saveOrFail(
+            $this->getTableLocator()->get('GatheringActivities')->newEntity([
+                'name' => 'Wizard Archery Range', 'description' => 'Target archery.',
+            ]),
+        );
+        $this->post('/gatherings/wizard', [
+            'name' => 'Wizard Created Gathering',
+            'branch_id' => self::KINGDOM_BRANCH_ID,
+            'gathering_type_id' => $this->getTableLocator()->get('GatheringTypes')->find()->firstOrFail()->id,
+            'start_date' => '2027-05-01T09:00',
+            'end_date' => '2027-05-01T17:00',
+            'timezone' => 'America/Chicago',
+            'website_destination' => 'kmp',
+            'staff' => ['n1' => [
+                'id' => '', 'removed' => '0', 'member_public_id' => '', 'member_sca_name' => 'Wizard Volunteer',
+                'role' => 'Gate', 'is_steward' => '0', 'show_on_public_page' => '1',
+            ]],
+            'activities' => [(string)$activity->id => [
+                'activity_id' => $activity->id, 'selected' => '1', 'custom_description' => 'Bring your own bow.',
+            ]],
+            'schedule' => ['n2' => [
+                'id' => '', 'removed' => '0', 'activity' => (string)$activity->id, 'start' => '2027-05-01T10:00',
+                'duration' => '120', 'title' => 'Open Range', 'description' => '', 'pre_register' => '0',
+            ]],
+        ]);
+
+        $this->assertRedirectContains('/gatherings/view/');
+        $gathering = $this->getTableLocator()->get('Gatherings')->find()
+            ->where(['name' => 'Wizard Created Gathering'])->firstOrFail();
+        $this->assertTrue($gathering->public_page_enabled);
+        $this->assertTrue($this->getTableLocator()->get('GatheringStaff')->exists([
+            'gathering_id' => $gathering->id, 'sca_name' => 'Wizard Volunteer', 'role' => 'Gate',
+        ]));
+        $link = $this->getTableLocator()->get('GatheringsGatheringActivities')->find()
+            ->where(['gathering_id' => $gathering->id, 'gathering_activity_id' => $activity->id])->firstOrFail();
+        $this->assertSame('Bring your own bow.', $link->custom_description);
+        $entry = $this->getTableLocator()->get('GatheringScheduledActivities')->find()
+            ->where(['gathering_id' => $gathering->id, 'display_title' => 'Open Range'])->firstOrFail();
+        $this->assertSame('2027-05-01 15:00', $entry->start_datetime->format('Y-m-d H:i'));
+        $this->assertSame('2027-05-01 17:00', $entry->end_datetime->format('Y-m-d H:i'));
+    }
+
+    /** Row errors re-render the form on the failing step with the posted rows kept. */
+    public function testWizardPostRowErrorsKeepPostedRows(): void
+    {
+        $this->post('/gatherings/wizard', [
+            'name' => 'Wizard Invalid Schedule',
+            'branch_id' => self::KINGDOM_BRANCH_ID,
+            'gathering_type_id' => $this->getTableLocator()->get('GatheringTypes')->find()->firstOrFail()->id,
+            'start_date' => '2027-05-01T09:00',
+            'website_destination' => 'kmp',
+            'staff' => ['n1' => [
+                'id' => '', 'removed' => '0', 'member_sca_name' => 'Kept Volunteer', 'role' => 'Herald',
+            ]],
+            'schedule' => ['n2' => [
+                'id' => '', 'removed' => '0', 'activity' => 'other', 'start' => '2027-05-01T10:00',
+                'duration' => '60', 'title' => '',
+            ]],
+        ]);
+
+        $this->assertResponseCode(422);
+        $this->assertResponseContains('data-gathering-wizard-error-step-value="6"');
+        $this->assertResponseContains('Enter a title.');
+        $this->assertResponseContains('value="Herald"');
+        $this->assertResponseContains('name="schedule[n2][title]"');
+        $this->assertFalse($this->getTableLocator()->get('Gatherings')->exists(['name' => 'Wizard Invalid Schedule']));
+    }
+
+    /**
+     * @return array{0: \App\Model\Entity\Gathering}
+     */
+    private function createWizardGathering(): array
+    {
+        $gatherings = $this->getTableLocator()->get('Gatherings');
+        $gathering = $gatherings->saveOrFail($gatherings->newEntity([
+            'name' => 'Wizard Rerun Gathering',
+            'branch_id' => self::KINGDOM_BRANCH_ID,
+            'gathering_type_id' => $this->getTableLocator()->get('GatheringTypes')->find()->firstOrFail()->id,
+            'start_date' => new DateTime('2027-06-01 14:00:00'),
+            'end_date' => new DateTime('2027-06-02 22:00:00'),
+            'timezone' => 'America/Chicago',
+            'created_by' => self::ADMIN_MEMBER_ID,
+        ]));
+        $staff = $this->getTableLocator()->get('GatheringStaff');
+        $staff->saveOrFail($staff->newEntity([
+            'gathering_id' => $gathering->id, 'sca_name' => 'Wizard Gate Captain', 'role' => 'Gate',
+            'is_steward' => false, 'sort_order' => 100,
+        ]));
+        $this->createScheduledActivity($gathering, self::ADMIN_MEMBER_ID, 'Wizard Opening Court');
+
+        return [$gathering];
     }
 
     /**
@@ -3057,5 +3339,68 @@ class GatheringsControllerTest extends HttpIntegrationTestCase
             'waiver_type_id' => $waiverTypeId,
         ]);
         $this->assertNotFalse($requirements->save($otherRequirement));
+    }
+
+    public function testRepairCoordinatesListsRoundedGatherings(): void
+    {
+        $gatherings = $this->getTableLocator()->get('Gatherings');
+        $gatherings->updateAll(['latitude' => null, 'longitude' => null], ['1 = 1']);
+        $gathering = $gatherings->find()->where(['deleted IS' => null])->orderBy(['id' => 'ASC'])->firstOrFail();
+        $gatherings->updateAll(
+            ['location' => '4500 US-270, McAlester, OK 74501, USA', 'latitude' => '35', 'longitude' => '-96'],
+            ['id' => $gathering->id],
+        );
+
+        $this->get('/gatherings/repair-coordinates');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('Gathering Map Repair');
+        $this->assertResponseContains('data-controller="gathering-coordinate-repair"');
+        $this->assertResponseContains(h($gathering->name));
+        $this->assertResponseContains('data-address="4500 US-270, McAlester, OK 74501, USA"');
+        $this->assertResponseContains('name="repairs[' . $gathering->id . '][apply]"');
+        $this->assertResponseContains('Save the looked-up location for');
+    }
+
+    public function testRepairCoordinatesSavesOnlyMatchedRows(): void
+    {
+        $gatherings = $this->getTableLocator()->get('Gatherings');
+        $gatherings->updateAll(['latitude' => null, 'longitude' => null], ['1 = 1']);
+        [$near, $far] = $gatherings->find()->where(['deleted IS' => null])->orderBy(['id' => 'ASC'])->limit(2)
+            ->all()->toList();
+        $gatherings->updateAll(
+            ['location' => '4500 US-270, McAlester, OK', 'latitude' => '35', 'longitude' => '-96'],
+            ['id IN' => [$near->id, $far->id]],
+        );
+
+        $this->post('/gatherings/repair-coordinates', ['repairs' => [
+            $near->id => ['apply' => '1', 'latitude' => '34.94457290', 'longitude' => '-95.82496190'],
+            $far->id => ['apply' => '1', 'latitude' => '33.10000000', 'longitude' => '-96.00000000'],
+        ]]);
+
+        $this->assertResponseCode(303);
+        $this->assertRedirectContains('/gatherings/repair-coordinates');
+        $this->assertSame('34.94457290', (string)$gatherings->get($near->id)->latitude);
+        $this->assertSame('35.00000000', (string)$gatherings->get($far->id)->latitude);
+    }
+
+    public function testRepairCoordinatesRequiresTheRepairPolicy(): void
+    {
+        $gatherings = $this->getTableLocator()->get('Gatherings');
+        $gathering = $gatherings->find()->where(['deleted IS' => null])->orderBy(['id' => 'ASC'])->firstOrFail();
+        $gatherings->updateAll(
+            ['location' => '4500 US-270, McAlester, OK', 'latitude' => '35', 'longitude' => '-96'],
+            ['id' => $gathering->id],
+        );
+        $this->authenticateAsMember(self::TEST_MEMBER_BRYCE_ID);
+
+        $this->get('/gatherings/repair-coordinates');
+        $this->assertRedirectContains('/pages/unauthorized');
+
+        $this->post('/gatherings/repair-coordinates', ['repairs' => [
+            $gathering->id => ['apply' => '1', 'latitude' => '34.94457290', 'longitude' => '-95.82496190'],
+        ]]);
+        $this->assertRedirectContains('/pages/unauthorized');
+        $this->assertSame('35.00000000', (string)$gatherings->get($gathering->id)->latitude);
     }
 }

@@ -74,17 +74,63 @@ A published event without either option has a plain-text title. This rule also a
 to existing gatherings that have both destinations configured.
 The calendar shows `preregister_url` while `Gathering::is_preregistration_open` is true.
 
-**Add Gathering** guides organizers through basics, time and place, the public event page,
-and review. The hosting-group autocomplete starts with the organizer’s home group when
-they can create gatherings there. You can enter a venue name or address manually
-whenever Google Maps suggestions are unavailable. The public-page step defaults to the KMP page.
-Organizers can choose another website or a calendar listing without a website link.
-The review shows the destination before saving. To change these details later, use
-**Public event details** in **Edit Gathering**.
+Organizers create gatherings two ways:
 
-Use **View Public Page** after saving to see what attendees can see. Add admission, parking,
-accessibility, and other visitor information to the description. Add activities, schedule
-entries, and public staff details from the gathering record.
+- **Quick create** (`/gatherings/add`) is one form: name, hosting group, gathering type, start,
+  optional end, event timezone, and location. The calendar link uses the hosting group's own
+  website (its first valid plain web link) when it has one, otherwise the generated KMP page.
+  Calendar day links open Quick create with the start pre-filled.
+- **Guided setup** (`/gatherings/wizard`) walks through basics, time and place, the public event
+  page, staff, activities, schedule, and review. Nothing is saved until **Create Gathering** on
+  the review step, and the gathering and every staff, activity, and schedule change are written
+  in one transaction. The public-page step defaults to the group's website (pre-filled from the
+  group's links); organizers can choose the generated page or a listing without a website link.
+
+The hosting group is pre-filled only when the organizer can create gatherings for exactly one
+group. Otherwise it starts blank so the organizer chooses it. Google Maps suggestions
+(`GoogleMaps.ApiKey`) cover both venues and street addresses. Picking a venue saves its name in
+front of the address (for example "Southeast Expo Center, 4500 West, 4500 US-270, McAlester, OK")
+along with the venue's exact coordinates, which the directions and map links use. You can enter a
+venue name or address manually whenever suggestions are unavailable; the links then use the address
+text.
+
+**Config → Gathering Map Repair** (`/gatherings/repair-coordinates`, policy
+`GatheringsTablePolicy::canRepairCoordinates`) fixes coordinates that an older logical restore
+rounded to whole degrees. The admin's browser geocodes each affected address with the Maps key,
+and `GatheringCoordinateRepairService` saves only results within 0.5° of the stored values, so a
+lookup that finds a different place is left for an editor to pick by hand.
+
+Editors can rerun **Guided setup** from a gathering's page to fill in or change everything in
+one flow. A rerun can add, edit, and remove staff, activities, and schedule entries:
+
+- Only rows the editor changed are saved and reauthorized; rows marked removed are the only ones deleted.
+- Activities required by the gathering type stay attached. Activities that submitted waivers
+  depend on stay locked, as in the activities tab.
+- Schedule entries with award court placements can change time and description, but not their
+  activity, and cannot be removed from the wizard. Removing them belongs to the schedule tab,
+  which releases the placements.
+- If the event timezone changes, schedule entries keep their local times in the new timezone.
+  Entries the save did not touch must still fit the gathering's dates.
+- If a record changed elsewhere after the wizard opened, the save stops and names it.
+- Members who can create but not edit gatherings for a group skip the staff step and cannot add
+  "Other" schedule entries.
+
+Guided setup never trusts the posted form. Before writing any staff, activity, or schedule row,
+the save rechecks every activity being added or removed against the member's current
+permissions for the hosting group. It also rejects new or changed schedule entries whose
+activity will not be attached to the gathering. Any problem stops the whole save, and the
+problem is shown on its step.
+
+The activities step lists only activities the member can add for the chosen hosting group,
+plus ones already attached. The schedule step uses the gathering's dates and times:
+
+- Dates are limited to the gathering's days, and times to its hours on those days.
+- Durations that would run past the end are not offered.
+- A new entry starts when the latest entry ends, or at the gathering start.
+- Stored entries that no longer fit keep their values and are flagged so the organizer can fix them.
+
+To change public details without the wizard, use **Public event details** in **Edit Gathering**.
+Use **View Public Page** after saving to see what attendees can see.
 
 ## `/events`
 
