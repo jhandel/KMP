@@ -6,7 +6,7 @@ namespace App\Policy;
 use App\KMP\KmpIdentityInterface;
 use Authorization\Policy\ResultInterface;
 
-class ReportsControllerPolicy extends BasePolicy
+class AnalyticsControllerPolicy extends BasePolicy
 {
     /**
      * Check if user can access rolesList

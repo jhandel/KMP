@@ -8,7 +8,7 @@ use Cake\ORM\Query\SelectQuery;
 use Cake\ORM\TableRegistry;
 
 /**
- * Activities Plugin Reports Controller
+ * Activities Plugin Analytics Controller
  *
  * Generates authorization reports with branch-scoped analytics, temporal filtering,
  * and activity-specific reporting for administrative oversight and compliance monitoring.
@@ -17,7 +17,7 @@ use Cake\ORM\TableRegistry;
  * @package Activities\Controller
  */
 
-class ReportsController extends AppController
+class AnalyticsController extends AppController
 {
     /**
      * Initialize controller with authorization settings.

@@ -1,17 +1,8 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Test\TestCase\Policy;
 
-use Officers\Policy\DepartmentPolicy;
-use Officers\Policy\DepartmentsTablePolicy;
-use Officers\Policy\OfficePolicy;
-use Officers\Policy\OfficerPolicy;
-use Officers\Policy\OfficersTablePolicy;
-use Officers\Policy\OfficesTablePolicy;
-use Officers\Policy\ReportsControllerPolicy;
-use Officers\Policy\RostersControllerPolicy;
 use App\Model\Entity\Member;
 use App\Model\Entity\Permission;
 use App\Policy\BasePolicy;
@@ -19,6 +10,14 @@ use App\Test\TestCase\BaseTestCase;
 use Authorization\Policy\BeforePolicyInterface;
 use Cake\Cache\Cache;
 use Cake\I18n\DateTime;
+use Officers\Policy\AnalyticsControllerPolicy;
+use Officers\Policy\DepartmentPolicy;
+use Officers\Policy\DepartmentsTablePolicy;
+use Officers\Policy\OfficePolicy;
+use Officers\Policy\OfficerPolicy;
+use Officers\Policy\OfficersTablePolicy;
+use Officers\Policy\OfficesTablePolicy;
+use Officers\Policy\RostersControllerPolicy;
 
 /**
  * Combined policy tests for Officers plugin.
@@ -393,12 +392,12 @@ class OfficersPoliciesTest extends BaseTestCase
     }
 
     // =========================================================================
-    // ReportsControllerPolicy
+    // AnalyticsControllerPolicy
     // =========================================================================
 
-    public function testReportsControllerPolicyExtendsBasePolicy(): void
+    public function testAnalyticsControllerPolicyExtendsBasePolicy(): void
     {
-        $policy = new ReportsControllerPolicy();
+        $policy = new AnalyticsControllerPolicy();
         $this->assertInstanceOf(BasePolicy::class, $policy);
         $this->assertInstanceOf(BeforePolicyInterface::class, $policy);
     }
@@ -406,16 +405,16 @@ class OfficersPoliciesTest extends BaseTestCase
     public function testCanDepartmentOfficersRosterDenied(): void
     {
         $user = $this->loadMember(self::TEST_MEMBER_AGATHA_ID);
-        $policy = new ReportsControllerPolicy();
-        $urlProps = ['controller' => 'Reports', 'action' => 'departmentOfficersRoster', 'plugin' => 'Officers'];
+        $policy = new AnalyticsControllerPolicy();
+        $urlProps = ['controller' => 'Analytics', 'action' => 'departmentOfficersRoster', 'plugin' => 'Officers'];
         $this->assertFalse($policy->canDepartmentOfficersRoster($user, $urlProps));
     }
 
-    public function testReportsControllerSuperUserBypass(): void
+    public function testAnalyticsControllerSuperUserBypass(): void
     {
         $admin = $this->loadMember(self::ADMIN_MEMBER_ID);
-        $policy = new ReportsControllerPolicy();
-        $urlProps = ['controller' => 'Reports', 'action' => 'departmentOfficersRoster', 'plugin' => 'Officers'];
+        $policy = new AnalyticsControllerPolicy();
+        $urlProps = ['controller' => 'Analytics', 'action' => 'departmentOfficersRoster', 'plugin' => 'Officers'];
         $this->assertTrue($policy->before($admin, $urlProps, 'departmentOfficersRoster'));
     }
 

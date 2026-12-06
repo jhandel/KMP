@@ -101,7 +101,7 @@ class InitPermissionsSeed extends BaseSeed
                 'created_by' => $adminMemberId,
             ],
             [
-                'name' => 'Can View Core Reports',
+                'name' => 'Can View Core Analytics',
                 'require_active_membership' => 0,
                 'require_active_background_check' => 0,
                 'require_min_age' => 0,

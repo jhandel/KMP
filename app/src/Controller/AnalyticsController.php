@@ -6,7 +6,7 @@ namespace App\Controller;
 use Cake\I18n\DateTime;
 use Cake\ORM\TableRegistry;
 
-class ReportsController extends AppController
+class AnalyticsController extends AppController
 {
     /**
      * Set up this component.

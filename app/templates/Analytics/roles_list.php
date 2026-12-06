@@ -14,7 +14,7 @@ $compareDate = new Date($validOn)
 ?>
 <h3>Role Assignments</h3>
 <div class="row mb-4">
-    <?= $this->Form->create(null, ['align' => 'inline', "type" => "get", 'url' => ['controller' => 'reports', 'action' => 'rolesList']]); ?>
+    <?= $this->Form->create(null, ['align' => 'inline', "type" => "get", 'url' => ['controller' => 'Analytics', 'action' => 'rolesList']]); ?>
     <?= $this->Form->control('validOn', ['default' => $validOn, 'type' => 'date', 'placeholder' => 'Valid On']) ?>
     <?= $this->Form->button(__('Submit'), ['class' => 'btn-primary']) ?>
     <?= $this->Form->end() ?>

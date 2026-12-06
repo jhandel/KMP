@@ -4,17 +4,17 @@ declare(strict_types=1);
 namespace App\Test\TestCase\Policy;
 
 use App\Model\Entity\Member;
+use App\Policy\AnalyticsControllerPolicy;
 use App\Policy\ControllerActionHookPolicy;
 use App\Policy\NotePolicy;
 use App\Policy\NotesTablePolicy;
 use App\Policy\PermissionPolicy;
-use App\Policy\ReportsControllerPolicy;
 use App\Policy\RolePolicy;
 use App\Test\TestCase\BaseTestCase;
 
 /**
  * Tests for miscellaneous policies:
- * RolePolicy, PermissionPolicy, ReportsControllerPolicy,
+ * RolePolicy, PermissionPolicy, AnalyticsControllerPolicy,
  * NotePolicy, NotesTablePolicy, ControllerActionHookPolicy
  */
 class MiscPoliciesTest extends BaseTestCase
@@ -138,45 +138,45 @@ class MiscPoliciesTest extends BaseTestCase
         $this->assertFalse($policy->canMatrix($agatha, $entity));
     }
 
-    // ── ReportsControllerPolicy (canRolesList, canPermissionsWarrantsRoster) ──
+    // ── AnalyticsControllerPolicy (canRolesList, canPermissionsWarrantsRoster) ──
 
-    public function testReportsControllerPolicySuperUserBypasses(): void
+    public function testAnalyticsControllerPolicySuperUserBypasses(): void
     {
-        $policy = new ReportsControllerPolicy();
+        $policy = new AnalyticsControllerPolicy();
         $admin = $this->loadMember(self::ADMIN_MEMBER_ID);
-        $urlProps = ['controller' => 'Reports', 'action' => 'rolesList'];
+        $urlProps = ['controller' => 'Analytics', 'action' => 'rolesList'];
         $this->assertTrue($policy->before($admin, $urlProps, 'rolesList'));
     }
 
-    public function testReportsControllerPolicySuperUserCanRolesList(): void
+    public function testAnalyticsControllerPolicySuperUserCanRolesList(): void
     {
-        $policy = new ReportsControllerPolicy();
+        $policy = new AnalyticsControllerPolicy();
         $admin = $this->loadMember(self::ADMIN_MEMBER_ID);
-        $urlProps = ['controller' => 'Reports', 'action' => 'rolesList'];
+        $urlProps = ['controller' => 'Analytics', 'action' => 'rolesList'];
         $this->assertTrue($policy->canRolesList($admin, $urlProps));
     }
 
-    public function testReportsControllerPolicyNonPrivilegedCannotRolesList(): void
+    public function testAnalyticsControllerPolicyNonPrivilegedCannotRolesList(): void
     {
-        $policy = new ReportsControllerPolicy();
+        $policy = new AnalyticsControllerPolicy();
         $agatha = $this->loadMember(self::TEST_MEMBER_AGATHA_ID);
-        $urlProps = ['controller' => 'Reports', 'action' => 'rolesList'];
+        $urlProps = ['controller' => 'Analytics', 'action' => 'rolesList'];
         $this->assertFalse($policy->canRolesList($agatha, $urlProps));
     }
 
-    public function testReportsControllerPolicySuperUserCanPermissionsWarrantsRoster(): void
+    public function testAnalyticsControllerPolicySuperUserCanPermissionsWarrantsRoster(): void
     {
-        $policy = new ReportsControllerPolicy();
+        $policy = new AnalyticsControllerPolicy();
         $admin = $this->loadMember(self::ADMIN_MEMBER_ID);
-        $urlProps = ['controller' => 'Reports', 'action' => 'permissionsWarrantsRoster'];
+        $urlProps = ['controller' => 'Analytics', 'action' => 'permissionsWarrantsRoster'];
         $this->assertTrue($policy->canPermissionsWarrantsRoster($admin, $urlProps));
     }
 
-    public function testReportsControllerPolicyNonPrivilegedCannotPermissionsWarrantsRoster(): void
+    public function testAnalyticsControllerPolicyNonPrivilegedCannotPermissionsWarrantsRoster(): void
     {
-        $policy = new ReportsControllerPolicy();
+        $policy = new AnalyticsControllerPolicy();
         $agatha = $this->loadMember(self::TEST_MEMBER_AGATHA_ID);
-        $urlProps = ['controller' => 'Reports', 'action' => 'permissionsWarrantsRoster'];
+        $urlProps = ['controller' => 'Analytics', 'action' => 'permissionsWarrantsRoster'];
         $this->assertFalse($policy->canPermissionsWarrantsRoster($agatha, $urlProps));
     }
 

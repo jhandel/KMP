@@ -1,18 +1,13 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Activities\Policy;
 
-use Authorization\Policy\RequestPolicyInterface;
-use Cake\Http\ServerRequest;
-use Authorization\Policy\ResultInterface;
 use App\KMP\KmpIdentityInterface;
 use App\Policy\BasePolicy;
-use App\Model\Entity\BaseEntity;
 
 /**
- * Controller-level authorization policy for Activities Reports.
+ * Controller-level authorization policy for Activities analytics pages.
  *
  * Controls access to activity reporting interfaces including authorization
  * reports and warrant rosters. Uses URL-based policy evaluation via BasePolicy.
@@ -21,7 +16,7 @@ use App\Model\Entity\BaseEntity;
  * @see \App\Policy\BasePolicy For inherited RBAC and URL-based authorization
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.6.5-activity-security-patterns.md For security patterns
  */
-class ReportsControllerPolicy extends BasePolicy
+class AnalyticsControllerPolicy extends BasePolicy
 {
     /**
      * Check if user can access activity warrant roster reports.
@@ -35,6 +30,7 @@ class ReportsControllerPolicy extends BasePolicy
         array $urlProps,
     ): bool {
         $method = __FUNCTION__;
+
         return $this->_hasPolicyForUrl($user, $method, $urlProps);
     }
 
@@ -50,6 +46,7 @@ class ReportsControllerPolicy extends BasePolicy
         array $urlProps,
     ): bool {
         $method = __FUNCTION__;
+
         return $this->_hasPolicyForUrl($user, $method, $urlProps);
     }
 }

@@ -65,11 +65,11 @@ class ActivitiesNavigationProvider
             ],
             [
                 'type' => 'link',
-                'mergePath' => ['Reports'],
+                'mergePath' => ['Analytics'],
                 'label' => 'Activity Authorizations',
                 'order' => 10,
                 'url' => [
-                    'controller' => 'Reports',
+                    'controller' => 'Analytics',
                     'action' => 'Authorizations',
                     'plugin' => 'Activities',
                 ],

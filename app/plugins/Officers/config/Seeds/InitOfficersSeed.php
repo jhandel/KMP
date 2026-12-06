@@ -52,7 +52,7 @@ class InitOfficersSeed extends BaseSeed
                 "created" => DateTime::now(),
             ],
             [
-                "name" => "Can View Officer Reports",
+                "name" => "Can View Officer Analytics",
                 "require_active_membership" => true,
                 "require_active_background_check" => false,
                 "require_min_age" => 0,

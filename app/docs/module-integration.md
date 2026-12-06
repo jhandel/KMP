@@ -24,7 +24,7 @@ target shape, the decisions behind it, and what remains. Update it as each phase
 | Physical move into `App\` | Not now. Revisit once the machinery is gone. |
 | Per-kingdom module on/off | Kept, but owned by the platform portal and cached in each tenant's configuration, not stored in tenant app settings. Enforced in one place. |
 | Migrations | Frozen plus cutoff. Existing files and every tenant's history tables stay untouched. New migrations go in `config/Migrations` only. A fresh database runs core up to the cutoff, then the frozen module streams, then the rest of core. |
-| Stored identifiers | Frozen. Policy class names, `entity_type` values such as `Officers.Officers`, workflow keys such as `Awards.BestowalCreated`, and public URLs are persisted in tenant data, backups, and email, and are not renamed. |
+| Stored identifiers | Frozen. Policy class names, `entity_type` values such as `Officers.Officers`, workflow keys such as `Awards.BestowalCreated`, and public URLs are persisted in tenant data, backups, and email, and are not renamed. One deliberate exception: the old report pages became Analytics so the Reports module could own `/reports`. `RenameReportPagesToAnalytics` renames their policy classes and permissions, `App\Services\AnalyticsRename` repeats it after a restore, and the old URLs redirect. |
 
 `migrate --target` rolls a database **back** when it is already past the target. `TenantMigrationPlan` therefore issues
 the staged target only while the applied core version is strictly below the cutoff, every runner takes its steps from

@@ -54,6 +54,7 @@ declare(strict_types=1);
 
 use ADmad\Glide\Middleware\GlideMiddleware;
 use App\KMP\KMPApiPluginInterface;
+use App\Routing\Route\QueryPreservingRedirectRoute;
 use Cake\Core\Plugin;
 use Cake\Routing\Route\DashedRoute;
 use Cake\Routing\RouteBuilder;
@@ -331,6 +332,36 @@ return function (RouteBuilder $routes): void {
          */
         $builder->redirect('/authorization-approvals/my-queue', '/approvals', ['status' => 302]);
         $builder->redirect('/authorization-approvals/my-queue/*', '/approvals', ['status' => 302]);
+
+        /**
+         * Old report page redirects
+         *
+         * The read-only statistics pages moved from Reports to Analytics so the Reports
+         * module can own /reports. Bookmarks keep their filters through the query string.
+         */
+        $analyticsPages = [
+            // [old base, new base, action spellings with the dashed form first]
+            ['/reports', '/analytics', ['roles-list', 'rolesList', 'RolesList']],
+            [
+                '/reports',
+                '/analytics',
+                ['permissions-warrants-roster', 'permissionsWarrantsRoster', 'PermissionsWarrantsRoster'],
+            ],
+            ['/activities/reports', '/activities/analytics', ['authorizations', 'Authorizations']],
+            [
+                '/officers/reports',
+                '/officers/analytics',
+                ['department-officers-roster', 'departmentOfficersRoster', 'DepartmentOfficersRoster'],
+            ],
+        ];
+        foreach ($analyticsPages as [$oldBase, $newBase, $actions]) {
+            foreach ($actions as $action) {
+                $builder->redirect("{$oldBase}/{$action}", "{$newBase}/{$actions[0]}", [
+                    'status' => 301,
+                    'routeClass' => QueryPreservingRedirectRoute::class,
+                ]);
+            }
+        }
 
         /**
          * Unified Approvals Routes

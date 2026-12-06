@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Activities\Test\TestCase\Policy;
@@ -8,8 +7,8 @@ use Activities\Policy\ActivitiesTablePolicy;
 use Activities\Policy\ActivityGroupPolicy;
 use Activities\Policy\ActivityGroupsTablePolicy;
 use Activities\Policy\ActivityPolicy;
+use Activities\Policy\AnalyticsControllerPolicy;
 use Activities\Policy\AuthorizationPolicy;
-use Activities\Policy\ReportsControllerPolicy;
 use App\Model\Entity\Member;
 use App\Policy\BasePolicy;
 use App\Test\TestCase\BaseTestCase;
@@ -270,12 +269,12 @@ class ActivitiesPoliciesTest extends BaseTestCase
     }
 
     // =========================================================================
-    // ReportsControllerPolicy
+    // AnalyticsControllerPolicy
     // =========================================================================
 
-    public function testReportsControllerPolicyExtendsBasePolicy(): void
+    public function testAnalyticsControllerPolicyExtendsBasePolicy(): void
     {
-        $policy = new ReportsControllerPolicy();
+        $policy = new AnalyticsControllerPolicy();
         $this->assertInstanceOf(BasePolicy::class, $policy);
         $this->assertInstanceOf(BeforePolicyInterface::class, $policy);
     }
@@ -283,8 +282,8 @@ class ActivitiesPoliciesTest extends BaseTestCase
     public function testCanActivityWarrantsRosterDenied(): void
     {
         $user = $this->loadMember(self::TEST_MEMBER_AGATHA_ID);
-        $policy = new ReportsControllerPolicy();
-        $urlProps = ['controller' => 'Reports', 'action' => 'activityWarrantsRoster', 'plugin' => 'Activities'];
+        $policy = new AnalyticsControllerPolicy();
+        $urlProps = ['controller' => 'Analytics', 'action' => 'activityWarrantsRoster', 'plugin' => 'Activities'];
 
         $this->assertFalse($policy->canActivityWarrantsRoster($user, $urlProps));
     }
@@ -292,17 +291,17 @@ class ActivitiesPoliciesTest extends BaseTestCase
     public function testCanAuthorizationsDenied(): void
     {
         $user = $this->loadMember(self::TEST_MEMBER_AGATHA_ID);
-        $policy = new ReportsControllerPolicy();
-        $urlProps = ['controller' => 'Reports', 'action' => 'authorizations', 'plugin' => 'Activities'];
+        $policy = new AnalyticsControllerPolicy();
+        $urlProps = ['controller' => 'Analytics', 'action' => 'authorizations', 'plugin' => 'Activities'];
 
         $this->assertFalse($policy->canAuthorizations($user, $urlProps));
     }
 
-    public function testReportsControllerSuperUserBypass(): void
+    public function testAnalyticsControllerSuperUserBypass(): void
     {
         $admin = $this->loadMember(self::ADMIN_MEMBER_ID);
-        $policy = new ReportsControllerPolicy();
-        $urlProps = ['controller' => 'Reports', 'action' => 'activityWarrantsRoster', 'plugin' => 'Activities'];
+        $policy = new AnalyticsControllerPolicy();
+        $urlProps = ['controller' => 'Analytics', 'action' => 'activityWarrantsRoster', 'plugin' => 'Activities'];
         $result = $policy->before($admin, $urlProps, 'activityWarrantsRoster');
         $this->assertTrue($result);
     }

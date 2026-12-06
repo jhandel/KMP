@@ -65,11 +65,11 @@ class OfficersNavigationProvider
             ],
             [
                 'type' => 'link',
-                'mergePath' => ['Reports'],
+                'mergePath' => ['Analytics'],
                 'label' => 'Dept. Officer Roster',
                 'order' => 20,
                 'url' => [
-                    'controller' => 'Reports',
+                    'controller' => 'Analytics',
                     'action' => 'DepartmentOfficersRoster',
                     'plugin' => 'Officers',
                 ],

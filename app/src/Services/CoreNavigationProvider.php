@@ -75,9 +75,9 @@ class CoreNavigationProvider
             ],
             [
                 'type' => 'parent',
-                'label' => 'Reports',
+                'label' => 'Analytics',
                 'icon' => 'backpack',
-                'id' => 'navheader_reports',
+                'id' => 'navheader_analytics',
                 'order' => 20,
             ],
             [
@@ -171,22 +171,22 @@ class CoreNavigationProvider
             ],
             [
                 'type' => 'link',
-                'mergePath' => ['Reports'],
+                'mergePath' => ['Analytics'],
                 'label' => 'Permissions Warrant Roster',
                 'order' => 0,
                 'url' => [
-                    'controller' => 'Reports',
+                    'controller' => 'Analytics',
                     'action' => 'PermissionsWarrantsRoster',
                 ],
                 'icon' => 'user-check',
             ],
             [
                 'type' => 'link',
-                'mergePath' => ['Reports'],
+                'mergePath' => ['Analytics'],
                 'label' => 'Role Assignments',
                 'order' => 1,
                 'url' => [
-                    'controller' => 'Reports',
+                    'controller' => 'Analytics',
                     'action' => 'rolesList',
                 ],
                 'icon' => 'list-check',

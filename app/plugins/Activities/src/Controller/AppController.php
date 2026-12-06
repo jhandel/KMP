@@ -1,14 +1,9 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Activities\Controller;
 
 use App\Controller\AppController as BaseController;
-use Cake\Event\EventInterface;
-use Psr\Http\Message\UriInterface;
-use Cake\Http\Response;
-use Cake\ORM\TableRegistry;
 
 /**
  * Activities Plugin Base Controller
@@ -17,7 +12,7 @@ use Cake\ORM\TableRegistry;
  * component loading, and integration patterns for activity management and authorization workflows.
  *
  * Child controllers: ActivitiesController, AuthorizationsController,
- * ActivityGroupsController, ReportsController
+ * ActivityGroupsController, AnalyticsController
  *
  * @package Activities\Controller
  */
@@ -32,9 +27,9 @@ class AppController extends BaseController
     {
         parent::initialize();
 
-        $this->loadComponent("Authentication.Authentication");
-        $this->loadComponent("Authorization.Authorization");
-        $this->loadComponent("Flash");
+        $this->loadComponent('Authentication.Authentication');
+        $this->loadComponent('Authorization.Authorization');
+        $this->loadComponent('Flash');
 
         // $this->appSettings = ServiceProvider::getContainer()->get(AppSettingsService::class);
 

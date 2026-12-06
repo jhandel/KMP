@@ -85,8 +85,13 @@ class BackupRestoreCompatibilityService
             'award_recommendation_migration_manual_review' => 0,
             'award_recommendation_migration_skipped' => 0,
             'award_recommendation_migration_error' => 0,
+            'analytics_policy_classes_renamed' => 0,
+            'analytics_permissions_renamed' => 0,
         ];
 
+        if ($this->hasTables($connection, ['permissions', 'permission_policies'])) {
+            $stats = array_merge($stats, AnalyticsRename::apply($connection));
+        }
         $stats = array_merge($stats, $this->syncWorkflowDefinitions($connection));
         $stats = array_merge($stats, $this->seedBaselineAwardApprovalProcesses($connection, $payload));
         $stats = array_merge($stats, $this->seedBestowalReferenceData($connection));

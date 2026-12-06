@@ -5284,7 +5284,7 @@ parameters:
 			message: '#^PHPDoc tag @param references unknown parameter\: \$entity$#'
 			identifier: parameter.notFound
 			count: 2
-			path: src/Policy/ReportsControllerPolicy.php
+			path: src/Policy/AnalyticsControllerPolicy.php
 
 		-
 			message: '#^PHPDoc tag @param for parameter \$entity with type App\\Model\\Entity\\BaseEntity\|App\\Policy\\Cake\\ORM\\Table is not subtype of native type App\\Model\\Entity\\BaseEntity\|Cake\\ORM\\Table\.$#'

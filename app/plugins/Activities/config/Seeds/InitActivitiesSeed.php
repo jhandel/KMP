@@ -52,7 +52,7 @@ class InitActivitiesSeed extends BaseSeed
                 'created_by' => '1',
             ],
             [
-                'name' => 'Can View Activity Reports',
+                'name' => 'Can View Activity Analytics',
                 'require_active_membership' => 1,
                 'require_active_background_check' => 0,
                 'require_min_age' => 0,

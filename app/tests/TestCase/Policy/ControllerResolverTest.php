@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace App\Test\TestCase\Policy;
 
+use App\Policy\AnalyticsControllerPolicy;
 use App\Policy\ControllerResolver;
-use App\Policy\ReportsControllerPolicy;
 use App\Test\TestCase\BaseTestCase;
 use Authorization\Policy\Exception\MissingPolicyException;
 
@@ -22,34 +22,34 @@ class ControllerResolverTest extends BaseTestCase
     public function testResolvePolicyForControllerByArray(): void
     {
         $policy = $this->resolver->getPolicy([
-            'controller' => 'Reports',
+            'controller' => 'Analytics',
             'plugin' => null,
             'prefix' => null,
         ]);
 
-        $this->assertInstanceOf(ReportsControllerPolicy::class, $policy);
+        $this->assertInstanceOf(AnalyticsControllerPolicy::class, $policy);
     }
 
     public function testResolvePolicyForArrayWithFalsePlugin(): void
     {
         $policy = $this->resolver->getPolicy([
-            'controller' => 'Reports',
+            'controller' => 'Analytics',
             'plugin' => false,
             'prefix' => null,
         ]);
 
-        $this->assertInstanceOf(ReportsControllerPolicy::class, $policy);
+        $this->assertInstanceOf(AnalyticsControllerPolicy::class, $policy);
     }
 
     public function testResolvePolicyForPluginController(): void
     {
         $policy = $this->resolver->getPolicy([
-            'controller' => 'Reports',
+            'controller' => 'Analytics',
             'plugin' => 'Officers',
             'prefix' => null,
         ]);
 
-        $this->assertNotNull($policy, 'Should resolve a policy for Officers plugin Reports controller');
+        $this->assertNotNull($policy, 'Should resolve a policy for Officers plugin Analytics controller');
     }
 
     public function testMissingPolicyThrowsException(): void
@@ -71,9 +71,9 @@ class ControllerResolverTest extends BaseTestCase
 
     public function testGetControllerClassForPluginController(): void
     {
-        $class = $this->resolver->getControllerClass('Reports', 'Officers', null);
+        $class = $this->resolver->getControllerClass('Analytics', 'Officers', null);
 
-        $this->assertNotNull($class, 'Should resolve Officers plugin Reports controller class');
+        $this->assertNotNull($class, 'Should resolve Officers plugin Analytics controller class');
         $this->assertStringContainsString('Controller', $class);
     }
 

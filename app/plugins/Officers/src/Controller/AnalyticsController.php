@@ -1,23 +1,20 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Controller;
 
-use Cake\Log\Log;
+use Cake\I18n\DateTime;
+use Cake\ORM\TableRegistry;
+use stdClass;
 
 /**
- * Reports Controller
+ * Analytics Controller
  *
  * Provides officer assignment analytics and organizational reporting.
  *
  * @property \Officers\Model\Table\OfficersTable $Officers
  */
-
-use Cake\ORM\TableRegistry;
-use Cake\I18n\DateTime;
-
-class ReportsController extends AppController
+class AnalyticsController extends AppController
 {
     /**
      * Initialize controller.
@@ -57,6 +54,7 @@ class ReportsController extends AppController
                         if ($warrantOnly) {
                             $q = $q->where(['requires_warrant' => 1]);
                         }
+
                         return $q;
                     },
                     'Offices.Officers' => function ($q) use ($validOn) {
@@ -79,7 +77,7 @@ class ReportsController extends AppController
                             'zip',
                             'warrantable',
                             'birth_month',
-                            'birth_year'
+                            'birth_year',
                         ]);
                     },
                     'Offices.Officers.Branches' => function ($q) {
@@ -87,12 +85,12 @@ class ReportsController extends AppController
                     },
                     'Offices.Officers.Offices' => function ($q) {
                         return $q->select(['name', 'requires_warrant']);
-                    }
+                    },
                 ]);
             $deptTempData = $deptTempQuery->all();
             //organize the data so we can display it in the view departmentData should have the department name, id, and then an array of officers called dept_officers
             foreach ($deptTempData as $dept) {
-                $deptData = new \stdClass();
+                $deptData = new stdClass();
                 $deptData->name = $dept->name;
                 $deptData->id = $dept->id;
                 $deptData->dept_officers = [];
@@ -106,6 +104,7 @@ class ReportsController extends AppController
                     if ($a->branch->name == $b->branch->name) {
                         return $a->office->name <=> $b->office->name;
                     }
+
                     return $a->branch->name <=> $b->branch->name;
                 });
                 $departmentsData[] = $deptData;
@@ -127,15 +126,15 @@ class ReportsController extends AppController
     protected function setValidFilter($q, $validOn)
     {
         return $q->where([
-            "or" => [
-                "Officers.expires_on >=" => $validOn,
-                "Officers.expires_on IS" => null
-            ]
+            'or' => [
+                'Officers.expires_on >=' => $validOn,
+                'Officers.expires_on IS' => null,
+            ],
         ])
             ->where([
-                "or" => [
-                    "Officers.start_on <=" => $validOn,
-                    "Officers.start_on IS" => null
+                'or' => [
+                    'Officers.start_on <=' => $validOn,
+                    'Officers.start_on IS' => null,
                 ],
             ]);
     }

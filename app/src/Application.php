@@ -1112,7 +1112,7 @@ class Application extends BaseApplication implements
      *    - Resolves policies for controller actions
      *    - Provides application-level access control
      *    - Handles complex business logic authorization
-     *    - Example: ReportsControllerPolicy::canGenerateReports()
+     *    - Example: AnalyticsControllerPolicy::canRolesList()
      *
      * Policy Resolution Process:
      * 1. Authorization request is made (e.g., $this->Authorization->can('view', $member))

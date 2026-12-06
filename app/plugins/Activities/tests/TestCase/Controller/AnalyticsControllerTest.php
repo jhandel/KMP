@@ -5,7 +5,7 @@ namespace Activities\Test\TestCase\Controller;
 
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
 
-class ReportsControllerTest extends HttpIntegrationTestCase
+class AnalyticsControllerTest extends HttpIntegrationTestCase
 {
     protected function setUp(): void
     {
@@ -23,7 +23,7 @@ class ReportsControllerTest extends HttpIntegrationTestCase
             ->firstOrFail();
 
         $this->get(
-            '/activities/reports/authorizations'
+            '/activities/analytics/authorizations'
             . '?validOn=2026-07-24'
             . '&branches=' . self::KINGDOM_BRANCH_ID
             . '&activities=&activities%5B%5D=' . $activity->id,

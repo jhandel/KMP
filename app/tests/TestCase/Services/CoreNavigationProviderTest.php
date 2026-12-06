@@ -34,7 +34,7 @@ class CoreNavigationProviderTest extends BaseTestCase
         $parentLabels = array_column($parents, 'label');
         $this->assertContains('Action Items', $parentLabels);
         $this->assertContains('Members', $parentLabels);
-        $this->assertContains('Reports', $parentLabels);
+        $this->assertContains('Analytics', $parentLabels);
         $this->assertContains('Config', $parentLabels);
         $this->assertContains('Security', $parentLabels);
         $this->assertContains('Gatherings', $parentLabels);
