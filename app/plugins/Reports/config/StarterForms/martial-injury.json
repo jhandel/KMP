@@ -66,6 +66,17 @@
                             "field": "occurred_during",
                             "equals": "Other"
                         }
+                    },
+                    {
+                        "key": "practice_branch",
+                        "type": "branch",
+                        "label": "Group that held the practice",
+                        "required": true,
+                        "help": "The report goes to this group's marshal. If you chose an event above, leave this as the group that ran the activity.",
+                        "show_if": {
+                            "field": "occurred_during",
+                            "equals": "Practice"
+                        }
                     }
                 ]
             },
@@ -163,5 +174,61 @@
                 ]
             }
         ]
+    },
+    "catalog": {
+        "catalog_enabled": true,
+        "filing_rules": [
+            {
+                "type": "any_member"
+            }
+        ],
+        "anchor": {
+            "type": "gathering",
+            "field": "event",
+            "branch_field": "practice_branch"
+        },
+        "route_to": {
+            "by": "answer",
+            "field": "activity",
+            "group_map": {
+                "Armored Combat": [
+                    "Local Armored Marshal",
+                    "Regional Armored Marshal",
+                    "Kingdom Armored Marshal"
+                ],
+                "Rapier": [
+                    "Local Rapier Marshal",
+                    "Regional Rapier Marshal",
+                    "Kingdom Rapier Marshal"
+                ],
+                "Cut & Thrust": [
+                    "Kingdom C&T Marshal"
+                ],
+                "Missile": [
+                    "Kingdom Missile Marshal"
+                ],
+                "Equestrian": [
+                    "Kingdom Equestrian Marshal"
+                ],
+                "Youth Armored": [
+                    "Kingdom Youth Armored Marshal"
+                ],
+                "Youth Rapier": [
+                    "Regional Youth Rapier Marshal",
+                    "Kingdom Youth Rapier Marshal"
+                ]
+            },
+            "fallback_office_ids": [
+                "Kingdom Earl Marshal"
+            ]
+        },
+        "extra_recipients": [
+            {
+                "office_id": "Crown",
+                "branch": "kingdom"
+            }
+        ],
+        "steward_can_view": false,
+        "confirmation_message": "Thank you for reporting this injury. The marshal who received it may contact you for more details. If you were hurt, follow the medical advice you were given."
     }
 }

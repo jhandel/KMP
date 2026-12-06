@@ -44,15 +44,23 @@ class SubmissionsTable extends BaseTable
             'className' => 'Reports.Obligations',
             'foreignKey' => 'obligation_id',
         ]);
+        // A catalog draft has no owning office until the answer that routes it.
         $this->belongsTo('Offices', [
             'className' => 'Officers.Offices',
             'foreignKey' => 'office_id',
-            'joinType' => 'INNER',
         ]);
         $this->belongsTo('Branches', [
             'className' => 'Branches',
             'foreignKey' => 'branch_id',
-            'joinType' => 'INNER',
+        ]);
+        $this->belongsTo('AnchorBranches', [
+            'className' => 'Branches',
+            'foreignKey' => 'anchor_branch_id',
+            'propertyName' => 'anchor_branch',
+        ]);
+        $this->belongsTo('Gatherings', [
+            'className' => 'Gatherings',
+            'foreignKey' => 'gathering_id',
         ]);
         $this->belongsTo('Officers', [
             'className' => 'Officers.Officers',

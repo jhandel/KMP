@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 /**
- * Report form designer: Fields, Logic, Data blocks, Preview, When it's due, Retention and Versions tabs.
+ * Report form designer: Fields, Logic, Data blocks, Preview, When it's due, Who files and who receives,
+ * Confirmation, Retention and Versions tabs.
  *
  * @var \App\View\AppView $this
  * @var \Reports\Model\Entity\Form $form
@@ -21,6 +22,8 @@ declare(strict_types=1);
  * @var array<int, string> $sampleBranches Branches to fill a data block sample for.
  * @var array<string, string> $retentionSections Section key => title, for the Retention tab.
  * @var bool $canChangeRetention
+ * @var array<string, mixed> $catalogSettings Saved catalog settings.
+ * @var array<string, mixed> $catalogChoices Choices and questions for the catalog settings editor.
  */
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -42,6 +45,8 @@ $tabs = [
     'blocks' => __('Data blocks'),
     'preview' => __('Preview'),
     'schedules' => __('When it\'s due'),
+    'catalog' => __('Who files and who receives'),
+    'confirmation' => __('Confirmation'),
     'retention' => __('Retention'),
     'versions' => __('Versions'),
 ];
@@ -208,6 +213,19 @@ $tabs = [
         <div class="tab-pane fade" id="nav-schedules" role="tabpanel" aria-labelledby="nav-schedules-tab"
             data-detail-tabs-target="tabContent">
             <?= $this->element('Reports.form_schedules', compact('form', 'schedules', 'canEdit', 'sampleBranches')) ?>
+        </div>
+
+        <div class="tab-pane fade" id="nav-catalog" role="tabpanel" aria-labelledby="nav-catalog-tab"
+            data-detail-tabs-target="tabContent">
+            <?= $this->element(
+                'Reports.form_catalog',
+                compact('form', 'catalogSettings', 'catalogChoices', 'canEdit'),
+            ) ?>
+        </div>
+
+        <div class="tab-pane fade" id="nav-confirmation" role="tabpanel" aria-labelledby="nav-confirmation-tab"
+            data-detail-tabs-target="tabContent">
+            <?= $this->element('Reports.form_confirmation', compact('form', 'canEdit')) ?>
         </div>
 
         <div class="tab-pane fade" id="nav-retention" role="tabpanel" aria-labelledby="nav-retention-tab"

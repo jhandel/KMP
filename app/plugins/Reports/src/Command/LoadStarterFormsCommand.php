@@ -87,6 +87,11 @@ class LoadStarterFormsCommand extends Command
         foreach ($result['skipped'] as $name => $reason) {
             $io->out("Skipped $name: $reason");
         }
+        foreach ($result['notes'] as $name => $notes) {
+            foreach ($notes as $note) {
+                $io->warning("$name: $note");
+            }
+        }
         $io->success(sprintf(
             '%d starter forms created as drafts, %d skipped.',
             count($result['created']),

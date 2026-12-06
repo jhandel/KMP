@@ -18,6 +18,8 @@ use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Schedule;
 use Reports\Policy\FormPolicy;
+use Reports\Services\AnswerValidator;
+use Reports\Services\CatalogSettings;
 use Reports\Services\DataBlocks;
 use Reports\Services\FormSchema;
 use Reports\Services\FormSchemaValidator;
@@ -25,6 +27,7 @@ use Reports\Services\FormVersionService;
 use Reports\Services\PickerOptions;
 use Reports\Services\ReportDataSources;
 use Reports\Services\ReportPeriods;
+use Reports\Services\ReportRecipients;
 use Reports\Services\RetentionService;
 use Reports\Services\ScheduleCoverage;
 
@@ -176,7 +179,113 @@ class FormsController extends AppController
             'sampleBranches' => (new PickerOptions())->branches(),
             'retentionSections' => $this->retentionSections($form),
             'canChangeRetention' => $this->Authorization->can($form, 'changeRetention'),
+            'catalogSettings' => CatalogSettings::of($form),
+            'catalogChoices' => $this->catalogChoices($versions->draft($form)?->schema ?? $current?->schema ?? []),
         ]);
+    }
+
+    /**
+     * Save who files the form from File a report and who receives its reports (JSON). The settings take
+     * effect straight away for reports filed from now on; questions they name come from the last saved draft.
+     *
+     * @param string|null $id Form id.
+     */
+    public function catalogSettings(?string $id = null): Response
+    {
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'edit');
+        if ($form->isRetired()) {
+            return $this->json(['errors' => [$this->problem(__('A retired form can\'t be edited.'))]], 422);
+        }
+        $posted = (array)($this->request->getData('settings') ?? []);
+        $posted['confirmation_message'] = $form->confirmation_message;
+        [$settings, $errors] = (new CatalogSettings())->fromInput($posted, $this->newestSchema($form));
+        if ($errors !== []) {
+            return $this->json(['errors' => $this->catalogProblems($errors)], 422);
+        }
+        $form->patch($settings, ['guard' => false]);
+        $this->Forms->saveOrFail($form);
+
+        return $this->json([
+            'saved' => true,
+            'message' => $settings['catalog_enabled'] && !$form->hasPublishedVersion()
+                ? __('Saved. The form is listed under File a report once a version is published.')
+                : __('Saved.'),
+            'settings' => CatalogSettings::of($form),
+        ]);
+    }
+
+    /**
+     * Routing tester: where a report about a branch would go with sample answers, using the settings on the
+     * tab (saved or not). Nothing is saved or sent.
+     *
+     * @param string|null $id Form id.
+     */
+    public function routingTest(?string $id = null): void
+    {
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'view');
+        $schema = $this->newestSchema($form);
+        [$settings, $errors] = (new CatalogSettings())->fromInput(
+            (array)($this->request->getData('settings') ?? []),
+            $schema,
+        );
+        $branchId = (string)$this->request->getData('branch_id');
+        $officeId = (string)$this->request->getData('office_id');
+        $answers = (new AnswerValidator())->check(
+            $schema ?? [],
+            (array)($this->request->getData('answers') ?? []),
+            false,
+        )['answers'];
+
+        $probe = new Form([
+            'anchor' => $settings['anchor'],
+            'route_to' => $settings['route_to'],
+            'extra_recipients' => $settings['extra_recipients'],
+        ], ['guard' => false]);
+        $seat = ctype_digit($branchId) && ctype_digit($officeId) && ($settings['anchor']['type'] ?? null) === 'office'
+            ? ['office_id' => (int)$officeId, 'branch_id' => (int)$branchId]
+            : null;
+        $preview = ctype_digit($branchId)
+            ? (new ReportRecipients())->previewAt($probe, (int)$branchId, $answers, $seat)
+            : ['owner' => null, 'recipients' => []];
+
+        $this->viewBuilder()->setClassName('Ajax');
+        $this->set([
+            'owner' => $preview['owner'],
+            'recipients' => $preview['recipients'],
+            'forDesigner' => true,
+            'settingErrors' => $this->catalogProblems($errors),
+        ]);
+        $this->render('/element/recipient_preview');
+    }
+
+    /**
+     * Save the message filers see after submitting, which is also put in their email.
+     *
+     * @param string|null $id Form id.
+     */
+    public function confirmation(?string $id = null): ?Response
+    {
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'edit');
+        $settings = CatalogSettings::of($form);
+        $settings['confirmation_message'] = (string)$this->request->getData('confirmation_message');
+        [$clean, $errors] = (new CatalogSettings())->fromInput($settings, null);
+        if (isset($errors['confirmation_message']) || $form->isRetired()) {
+            $this->Flash->error($form->isRetired()
+                ? __('A retired form can\'t be edited.')
+                : implode(' ', $errors['confirmation_message']));
+        } else {
+            $form->patch(['confirmation_message' => $clean['confirmation_message']], ['guard' => false]);
+            $this->Forms->saveOrFail($form);
+            $this->Flash->success(__('The confirmation message was saved.'));
+        }
+
+        return $this->redirect($this->viewUrl($form, 'confirmation'));
     }
 
     /**
@@ -526,6 +635,7 @@ class FormsController extends AppController
                 'label' => __($source['label']),
                 'available' => $catalogue->available($key),
                 'scoped' => $source['scoped'],
+                'scopes' => $pairs(ReportDataSources::scopesFor($key)),
                 'periodic' => $source['periodic'],
                 'columns' => $pairs($source['columns']),
                 'summary' => $pairs($source['summary']),
@@ -549,6 +659,7 @@ class FormsController extends AppController
             'choices' => [
                 'gathering_types' => $list('GatheringTypes'),
                 'activities' => $list('Activities.Activities'),
+                'award_domains' => $list('Awards.Domains'),
                 'offices' => array_map(fn($k, $v) => [$k, $v], array_keys($options->offices()), $options->offices()),
                 'departments' => $list('Officers.Departments'),
                 'forms' => $list('Reports.Forms'),
@@ -712,6 +823,87 @@ class FormsController extends AppController
         }
 
         return $identity;
+    }
+
+    /**
+     * The schema catalog settings are checked against: the draft's, or the published version's.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function newestSchema(Form $form): ?array
+    {
+        $schema = $this->versionService()->draft($form)?->schema ?? $form->current_version?->schema;
+
+        return is_array($schema) ? $schema : null;
+    }
+
+    /**
+     * Catalog setting problems in the designer's error shape.
+     *
+     * @param array<string, list<string>> $errors Problems by setting.
+     * @return list<array{path: string, key: string|null, message: string}>
+     */
+    private function catalogProblems(array $errors): array
+    {
+        $problems = [];
+        foreach ($errors as $setting => $messages) {
+            foreach ($messages as $message) {
+                $problems[] = ['path' => 'catalog.' . $setting, 'key' => null, 'message' => $message];
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * Choices the Who files and who receives tab offers, and the questions it can follow.
+     *
+     * @param array<string, mixed> $schema The newest schema.
+     * @return array<string, mixed>
+     */
+    private function catalogChoices(array $schema): array
+    {
+        $pairs = fn(array $labels): array => array_map(fn($k, $v) => [$k, __($v)], array_keys($labels), $labels);
+        $list = fn(string $table): array => $this->fetchTable($table)->find()
+            ->select(['id', 'name'])
+            ->orderBy(['name' => 'ASC'])
+            ->enableHydration(false)
+            ->all()
+            ->map(fn($row) => [(int)$row['id'], (string)$row['name']])
+            ->toList();
+        $questions = [];
+        foreach (FormSchema::fields($schema) as $entry) {
+            $field = $entry['field'];
+            $type = (string)($field['type'] ?? '');
+            if (!is_string($field['key'] ?? null) || !FormSchema::isInput($type) || $type === 'data_block') {
+                continue;
+            }
+            $questions[] = [
+                'key' => $field['key'],
+                'label' => trim((string)($field['label'] ?? $field['statement'] ?? '')) ?: $field['key'],
+                'type' => $type,
+                'options' => $type === 'yes_no'
+                    ? [['yes', __('Yes')], ['no', __('No')]]
+                    : array_map(
+                        fn($option) => [(string)$option, (string)$option],
+                        array_values(array_filter((array)($field['options'] ?? []), 'is_string')),
+                    ),
+            ];
+        }
+
+        return [
+            'offices' => $list('Officers.Offices'),
+            'departments' => $list('Officers.Departments'),
+            'activities' => $list('Activities.Activities'),
+            'activity_groups' => $list('Activities.ActivityGroups'),
+            'branches' => $list('Branches'),
+            'branch_types' => CatalogSettings::branchTypes(),
+            'rules' => $pairs(CatalogSettings::RULES),
+            'anchors' => $pairs(CatalogSettings::ANCHORS),
+            'routes' => $pairs(CatalogSettings::ROUTES),
+            'branch_resolutions' => $pairs(CatalogSettings::BRANCH_RESOLUTIONS),
+            'questions' => $questions,
+        ];
     }
 
     /**

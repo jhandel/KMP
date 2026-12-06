@@ -18,6 +18,13 @@ use App\Model\Entity\BaseEntity;
  * @property \Cake\I18n\DateTime|null $retired_at
  * @property array{report?: int|null, sections?: array<string, int>}|null $retention Months to keep reports;
  *   set only through RetentionService::fromInput().
+ * @property bool $catalog_enabled Members who match a filing rule can file it from File a report.
+ * @property array<int, array<string, mixed>>|null $filing_rules Set only through CatalogSettings.
+ * @property array<string, mixed>|null $anchor What a catalog report is about: its office, a gathering or a branch.
+ * @property array<string, mixed>|null $route_to Which office owns a catalog report.
+ * @property array<int, array<string, mixed>>|null $extra_recipients Who else receives each report.
+ * @property bool $steward_can_view Stewards of the report's gathering can read it.
+ * @property string|null $confirmation_message Shown to the filer after submitting and in their email.
  * @property int|null $created_by
  * @property int|null $modified_by
  * @property \Officers\Model\Entity\Department|null $department

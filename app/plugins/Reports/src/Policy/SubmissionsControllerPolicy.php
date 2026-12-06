@@ -51,4 +51,34 @@ class SubmissionsControllerPolicy extends BasePolicy
     {
         return true;
     }
+
+    /**
+     * File a report: the catalog forms the member may file. Each form is checked by its filing rules.
+     *
+     * @param mixed|array<string, mixed> $urlProps URL properties.
+     */
+    public function canCatalog(KmpIdentityInterface $user, mixed $urlProps, ...$optionalArgs): bool
+    {
+        return true;
+    }
+
+    /**
+     * Start a catalog report. The controller checks the form's filing rules.
+     *
+     * @param mixed|array<string, mixed> $urlProps URL properties.
+     */
+    public function canStart(KmpIdentityInterface $user, mixed $urlProps, ...$optionalArgs): bool
+    {
+        return true;
+    }
+
+    /**
+     * Gathering suggestions for gathering pickers on filing pages.
+     *
+     * @param mixed|array<string, mixed> $urlProps URL properties.
+     */
+    public function canGatherings(KmpIdentityInterface $user, mixed $urlProps, ...$optionalArgs): bool
+    {
+        return true;
+    }
 }

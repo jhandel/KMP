@@ -54,6 +54,8 @@ class FormsTable extends BaseTable
             'dependent' => true,
             'cascadeCallbacks' => false,
         ]);
+
+        $this->setJsonColumnTypesIfPresent(['retention', 'filing_rules', 'anchor', 'route_to', 'extra_recipients']);
     }
 
     /**

@@ -57,6 +57,17 @@ The scheduled forms carry data blocks for what FormCraft asked officers to type 
 | Regional A&S | Reports due from the offices that report to this one in the region |
 | Armored and Rapier monthly, Missile quarterly | The office's deputies; authorizations the filer approved in the period |
 
-A kingdom can add an authorizations block limited to its own activities in the designer, for example armored authorizations at the branch. Application for Office could show the offices the applicant holds once ad hoc filing arrives.
+A kingdom can add an authorizations block limited to its own activities in the designer, for example armored authorizations at the branch.
+
+## Catalog settings
+
+The two ad hoc forms carry a `catalog` section that `StarterForms` resolves by name when it loads them. Names the kingdom doesn't have are left out and listed by `load_starter_forms`, and settings that then fail the designer's checks are left unset, so the department sets them on **Who files and who receives**.
+
+| Form | Who files | What it is about | Owning office | Also receives |
+| --- | --- | --- | --- | --- |
+| Martial Injury Report | Any member | The event, or for a practice not on the calendar the group that held it | Chosen by the activity's group: the Local, Regional or Kingdom marshal of that discipline; Kingdom Earl Marshal otherwise | The Crown |
+| Application for Office | Any member | The branch of the office applied for | The office above the one applied for, which appoints it; Kingdom Seneschal otherwise | The Office Application Coordinator (the kingdom adds the address), the Crown for kingdom, principality and regional offices, and the Principality Coronet for offices in a principality |
+
+Both have a confirmation message with next steps. Stewards of the gathering can't read injury reports.
 
 The **Special or Cultural A&S Report** asks which area the representative covers. Once each area has its own office in KMP, that question can go.

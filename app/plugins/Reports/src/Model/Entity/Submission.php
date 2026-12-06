@@ -13,9 +13,10 @@ use App\Model\Entity\BaseEntity;
  * @property int $form_version_id
  * @property int|null $obligation_id
  * @property int|null $parent_submission_id
- * @property int|null $gathering_id
- * @property int $office_id
- * @property int $branch_id
+ * @property int|null $gathering_id The gathering a catalog report is about.
+ * @property int|null $anchor_branch_id The branch a catalog report is about; null for scheduled reports.
+ * @property int|null $office_id Null only while a catalog draft waits for the answer that routes it.
+ * @property int|null $branch_id Null only while a catalog draft waits for the answer that routes it.
  * @property int|null $officer_id
  * @property int|null $submitted_by_member_id
  * @property string|null $submitted_capacity
@@ -31,8 +32,10 @@ use App\Model\Entity\BaseEntity;
  * @property \Reports\Model\Entity\Form $form
  * @property \Reports\Model\Entity\FormVersion $form_version
  * @property \Reports\Model\Entity\Obligation|null $obligation
- * @property \Officers\Model\Entity\Office $office
- * @property \App\Model\Entity\Branch $branch
+ * @property \Officers\Model\Entity\Office|null $office
+ * @property \App\Model\Entity\Branch|null $branch
+ * @property \App\Model\Entity\Branch|null $anchor_branch
+ * @property \App\Model\Entity\Gathering|null $gathering
  * @property \App\Model\Entity\Member|null $submitted_by
  * @property \App\Model\Entity\Member|null $reviewed_by
  * @property array<\Reports\Model\Entity\SubmissionReference> $submission_references
@@ -63,6 +66,14 @@ class Submission extends BaseEntity
     public function isEditable(): bool
     {
         return in_array($this->status, [self::STATUS_DRAFT, self::STATUS_RETURNED], true);
+    }
+
+    /**
+     * Whether the report was filed from the catalog rather than for a scheduled or triggered obligation.
+     */
+    public function isCatalog(): bool
+    {
+        return $this->obligation_id === null;
     }
 
     /**

@@ -16,9 +16,11 @@ declare(strict_types=1);
  * @var array<string, array{removed_at: \Cake\I18n\DateTime, reason: string}> $removals By section key; '' is
  *   the whole report.
  * @var bool $canRemoveData
+ * @var string|null $confirmation The form's confirmation message, right after the filer submitted.
  */
 
 use Reports\Model\Entity\Submission;
+use Reports\Services\ReportPeriods;
 use Reports\Services\RetentionService;
 use Reports\Services\SubmissionAnswers;
 
@@ -57,14 +59,14 @@ $actionLabels = [
     <div class="col">
         <h3><?= $this->element('backButton') ?> <?= h($submission->form->name) ?></h3>
         <p class="mb-1">
-            <?= h($submission->office->name) ?>, <?= h($submission->branch->name) ?>
+            <?php if ($submission->office !== null) : ?>
+                <?= h($submission->office->name) ?>, <?= h($submission->branch->name ?? '') ?>
+            <?php endif; ?>
+            <?php if ($submission->gathering !== null) : ?>
+                · <?= __('About: {0}', h($submission->gathering->name)) ?>
+            <?php endif; ?>
             <?php if ($submission->period_start) : ?>
-                <?php $periodText = __(
-                    '{0} to {1}',
-                    $submission->period_start->format('j M Y'),
-                    $submission->period_end?->format('j M Y'),
-                ); ?>
-                · <?= $periodText ?>
+                · <?= h(ReportPeriods::label($submission->period_start, $submission->period_end)) ?>
             <?php endif; ?>
             <?php if ($dueOn !== null) : ?>
                 · <?= __('Due {0}', $dueOn->format('j M Y')) ?>
@@ -98,9 +100,13 @@ $actionLabels = [
     </div>
     <div class="col-auto d-flex flex-wrap gap-2">
         <?php if ($canFile) : ?>
-            <?= $this->Html->link(__('Change and submit again'), ['action' => 'file', $submission->obligation_id], [
-                'class' => 'btn btn-primary btn-sm',
-            ]) ?>
+            <?= $this->Html->link(
+                $submission->status === Submission::STATUS_DRAFT ? __('Continue') : __('Change and submit again'),
+                $submission->isCatalog()
+                    ? ['action' => 'fill', $submission->id]
+                    : ['action' => 'file', $submission->obligation_id],
+                ['class' => 'btn btn-primary btn-sm'],
+            ) ?>
         <?php endif; ?>
         <?php if ($canMarkReviewed && $submission->reviewed_at === null) : ?>
             <?= $this->Form->postLink(__('Mark reviewed'), ['action' => 'markReviewed', $submission->id], [
@@ -109,6 +115,13 @@ $actionLabels = [
         <?php endif; ?>
     </div>
 </div>
+
+<?php if ($confirmation !== null) : ?>
+    <div class="alert alert-success" role="status">
+        <h4 class="h6"><?= __('What happens next') ?></h4>
+        <p class="mb-0"><?= nl2br(h($confirmation)) ?></p>
+    </div>
+<?php endif; ?>
 
 <?php if ($wholeRemoved === null && !$showSensitive && (new SubmissionAnswers())->sensitiveKeys($schema) !== []) : ?>
     <p class="small text-body-secondary"><?= __('Sensitive answers are withheld from you.') ?></p>

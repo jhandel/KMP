@@ -9,6 +9,7 @@ export const FILTERS = {
     gathering_type_ids: { label: "Only these gathering types", choices: "gathering_types" },
     exclude_gathering_type_ids: { label: "Leave out these gathering types", choices: "gathering_types" },
     activity_ids: { label: "Only these activities", choices: "activities" },
+    award_domain_ids: { label: "Only awards of these domains", choices: "award_domains" },
     office_ids: { label: "Only these offices", choices: "offices" },
     department_ids: { label: "Only offices of these departments", choices: "departments" },
     form_ids: { label: "Only these report forms", choices: "forms" },
@@ -214,7 +215,10 @@ export function blockProperties(field, catalogue, h, uid) {
         nodes.push(h("p", { className: "small text-body-secondary", text: "This kingdom doesn't use the module behind this block, so filers will see \"not available\"." }));
     }
     if (source.scoped) {
-        nodes.push(select("Branches it covers", "scope", catalogue.scopes || [], field.scope || "branch"));
+        nodes.push(select("Branches it covers", "scope", source.scopes || catalogue.scopes || [], field.scope || "branch"));
+        if (field.scope === "gathering") {
+            nodes.push(h("p", { className: "small text-body-secondary", text: "Shows the gathering the report is filed about. Use it on catalog forms whose reports are about a gathering." }));
+        }
         if (field.scope === "region") {
             nodes.push(text("Branch type of a region", "region_type", field.region_type, "The nearest branch above the report's branch with this type, and every branch under it."));
         }

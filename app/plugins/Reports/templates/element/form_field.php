@@ -9,12 +9,14 @@ declare(strict_types=1);
  * @var mixed $value Current answer.
  * @var list<string> $messages Validation messages for the field.
  * @var array<int, string> $choices Branch, office or activity choices.
+ * @var string|null $selectedLabel Name of the member or gathering already picked.
  * @var string|null $gatheringSearchUrl Search endpoint for gathering pickers.
  * @var string $idPrefix Prefix that keeps control ids unique on the page.
  */
 
 use Reports\Services\FormSchema;
 
+$selectedLabel ??= null;
 $key = (string)($field['key'] ?? '');
 $type = (string)($field['type'] ?? '');
 $id = $idPrefix . '-' . str_replace('_', '-', $key);
@@ -62,6 +64,14 @@ $extras = function () use ($help, $helpId, $sensitive, $sensitiveId, $messages, 
 
 $options = array_values(array_filter((array)($field['options'] ?? []), 'is_string'));
 $scalar = is_scalar($value) ? (string)$value : '';
+// A picker shows its saved answer again through the auto-complete's initial selection.
+$initSelection = $scalar !== '' && in_array($type, FormSchema::PICKER_TYPES, true)
+    ? json_encode([
+        'value' => $scalar,
+        'text' => (string)($selectedLabel ?? $choices[(int)$scalar] ?? $scalar),
+    ])
+    : null;
+$pickerAttrs = $initSelection === null ? [] : ['data-ac-init-selection-value' => $initSelection];
 
 switch ($type) {
     case 'heading':
@@ -201,7 +211,7 @@ switch ($type) {
                     'required' => $required,
                     'allowOtherValues' => false,
                     'minLength' => $type === 'member' ? 3 : 2,
-                    'additionalAttrs' => ['id' => $id, 'data-answer-picker' => $key],
+                    'additionalAttrs' => ['id' => $id, 'data-answer-picker' => $key] + $pickerAttrs,
                 ]);
             endif; ?>
             <?= $extras() ?>
@@ -230,7 +240,7 @@ switch ($type) {
                     'idPrefix' => $id,
                     'data-answer-picker' => $key,
                     'describedBy' => $describedBy,
-                ],
+                ] + $pickerAttrs,
             ]) ?>
             <?= $extras() ?>
         </div>

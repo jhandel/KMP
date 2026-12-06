@@ -57,6 +57,23 @@ class ReportsNavigationProvider
             ],
             [
                 'type' => 'link',
+                'mergePath' => ['Action Items'],
+                'label' => 'File a Report',
+                'order' => 21,
+                'url' => [
+                    'plugin' => 'Reports',
+                    'controller' => 'Submissions',
+                    'action' => 'catalog',
+                ],
+                'icon' => 'clipboard-plus',
+                'activePaths' => [
+                    'reports/Submissions/catalog',
+                    'reports/Submissions/start/*',
+                    'reports/Submissions/fill/*',
+                ],
+            ],
+            [
+                'type' => 'link',
                 'mergePath' => ['Analytics'],
                 'label' => 'Report Compliance',
                 'order' => 30,

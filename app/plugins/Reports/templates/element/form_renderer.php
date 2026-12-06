@@ -11,6 +11,7 @@ declare(strict_types=1);
  * @var \App\View\AppView $this
  * @var array<string, mixed> $schema Decoded version schema.
  * @var array<string, mixed>|null $answers Answers by field key, to fill the form again.
+ * @var array<string, string>|null $selectedLabels Names of the members and gatherings already picked, by key.
  * @var array<string, list<string>>|null $errors Messages by field key.
  * @var array<string, array<int, string>>|null $pickerChoices Branch, office and activity choices by key.
  * @var string|null $gatheringSearchUrl Search endpoint for gathering pickers.
@@ -21,6 +22,7 @@ declare(strict_types=1);
 $answers ??= [];
 $errors ??= [];
 $pickerChoices ??= [];
+$selectedLabels ??= [];
 $gatheringSearchUrl ??= null;
 $idPrefix ??= 'report';
 $blocks ??= null;
@@ -52,6 +54,7 @@ $sections = array_values(array_filter((array)($schema['sections'] ?? []), 'is_ar
                     'value' => $answers[$key] ?? null,
                     'messages' => $errors[$key] ?? [],
                     'choices' => $pickerChoices[$key] ?? [],
+                    'selectedLabel' => $selectedLabels[$key] ?? null,
                     'gatheringSearchUrl' => $gatheringSearchUrl,
                     'idPrefix' => $idPrefix,
                 ]);

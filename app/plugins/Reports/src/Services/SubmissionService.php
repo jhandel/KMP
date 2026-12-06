@@ -4,10 +4,13 @@ declare(strict_types=1);
 namespace Reports\Services;
 
 use App\KMP\KmpIdentityInterface;
+use Cake\I18n\Date;
 use Cake\I18n\DateTime;
 use Cake\Log\Log;
 use Cake\ORM\Locator\LocatorAwareTrait;
+use DateTimeZone;
 use InvalidArgumentException;
+use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Submission;
 use Throwable;
@@ -16,6 +19,10 @@ use Throwable;
  * The only writer of submissions: drafts, submit, return, resubmit and review (design section 4).
  * One submission exists per obligation; a returned report is resubmitted, not replaced, and every
  * submit, return, resubmit and review adds a revision.
+ *
+ * A catalog report (design section 12) has no obligation. Its filer owns the draft from the start, the
+ * branch it is about follows its anchor, and its owning office is worked out when it is submitted. Its period
+ * is its gathering's dates, or the day it was filed.
  */
 final class SubmissionService
 {
@@ -28,6 +35,8 @@ final class SubmissionService
     private ?ReportTodos $todos;
 
     private ?ReportNotifier $notifier;
+
+    private ReportRouting $routing;
 
     /**
      * @param \Reports\Services\AnswerValidator|null $validator Answer checks.
@@ -45,6 +54,57 @@ final class SubmissionService
         $this->snapshot = $snapshot;
         $this->todos = $todos;
         $this->notifier = $notifier;
+        $this->routing = new ReportRouting();
+    }
+
+    /**
+     * Start a catalog report as a draft belonging to its filer.
+     *
+     * @param array{gathering_id?: int|null, anchor_branch_id?: int|null, seat?: array{office_id: int, branch_id: int}|null} $anchor
+     *   What the filer chose before starting: a gathering, a branch, or one of their offices.
+     */
+    public function startCatalog(Form $form, KmpIdentityInterface $user, array $anchor = []): Submission
+    {
+        if ($form->current_version_id === null) {
+            throw new InvalidArgumentException('The form has no published version.');
+        }
+        $seat = $anchor['seat'] ?? null;
+        $table = $this->fetchTable('Reports.Submissions');
+        $submission = $table->newEmptyEntity();
+        $submission->patch([
+            'form_id' => $form->id,
+            'form_version_id' => $form->current_version_id,
+            'obligation_id' => null,
+            'office_id' => $seat['office_id'] ?? null,
+            'branch_id' => $seat['branch_id'] ?? null,
+            'anchor_branch_id' => $seat['branch_id'] ?? $anchor['anchor_branch_id'] ?? null,
+            'gathering_id' => $anchor['gathering_id'] ?? null,
+            'submitted_by_member_id' => (int)$user->getIdentifier(),
+            'status' => Submission::STATUS_DRAFT,
+            'answers' => [],
+        ], ['guard' => false]);
+        $this->applyAnchor($form, $submission, []);
+        $table->saveOrFail($submission);
+
+        return $submission;
+    }
+
+    /**
+     * A catalog draft moved to the form's newest published version; answers carry over by key.
+     */
+    public function refreshCatalogDraft(Submission $submission): Submission
+    {
+        if ($submission->status !== Submission::STATUS_DRAFT || !$submission->isCatalog()) {
+            return $submission;
+        }
+        $form = $this->fetchTable('Reports.Forms')->get($submission->form_id);
+        if ($form->current_version_id !== null && $submission->form_version_id !== $form->current_version_id) {
+            $submission->form_version_id = $form->current_version_id;
+            $submission->unset('form_version');
+            $this->fetchTable('Reports.Submissions')->saveOrFail($submission);
+        }
+
+        return $submission;
     }
 
     /**
@@ -97,6 +157,10 @@ final class SubmissionService
         $this->assertEditable($submission);
         $result = $this->validator->check($this->schemaOf($submission), $posted, false);
         $submission->answers = $result['answers'];
+        if ($submission->isCatalog()) {
+            $form = $this->fetchTable('Reports.Forms')->get($submission->form_id);
+            $this->applyAnchor($form, $submission, $result['answers']);
+        }
         $this->fetchTable('Reports.Submissions')->saveOrFail($submission);
 
         return $result['errors'];
@@ -125,6 +189,14 @@ final class SubmissionService
         }
 
         $now ??= DateTime::now();
+        if ($submission->isCatalog()) {
+            $routeErrors = $this->routeCatalog($submission, $result['answers'], $now);
+            if ($routeErrors !== []) {
+                $submission->answers = $result['answers'];
+
+                return $routeErrors;
+            }
+        }
         $resubmitting = $submission->status === Submission::STATUS_RETURNED;
         $memberId = (int)$user->getIdentifier();
         $table = $this->fetchTable('Reports.Submissions');
@@ -160,6 +232,8 @@ final class SubmissionService
 
         $this->afterCommit('submitted', function () use ($submission, $memberId, $user): void {
             if ($submission->obligation_id === null) {
+                $this->notifier?->submitted($submission, null, $user->getAsMember());
+
                 return;
             }
             $this->todos?->complete((int)$submission->obligation_id, $memberId);
@@ -200,6 +274,8 @@ final class SubmissionService
 
         $this->afterCommit('returned', function () use ($submission, $user, $comment): void {
             if ($submission->obligation_id === null) {
+                $this->notifier?->returned($submission, null, $user->getAsMember(), $comment);
+
                 return;
             }
             $this->todos?->reopen((int)$submission->obligation_id, (int)$user->getIdentifier());
@@ -237,6 +313,98 @@ final class SubmissionService
             ?? $this->fetchTable('Reports.FormVersions')->get($submission->form_version_id);
 
         return (array)$version->schema;
+    }
+
+    /**
+     * Work out where a catalog report belongs before it is submitted: what it is about, the office that owns
+     * it, and its period. Returns problems keyed by the question to change; nothing is routed when there are any.
+     *
+     * @param array<string, mixed> $answers Checked answers.
+     * @return array<string, list<string>>
+     */
+    private function routeCatalog(Submission $submission, array $answers, DateTime $now): array
+    {
+        $form = $this->fetchTable('Reports.Forms')->get($submission->form_id);
+        $this->applyAnchor($form, $submission, $answers);
+        $anchor = (array)($form->anchor ?? []);
+        $route = (array)($form->route_to ?? []);
+        $anchorField = (string)(!empty($anchor['field']) ? $anchor['field'] : ($anchor['branch_field'] ?? ''));
+        if ($submission->anchor_branch_id === null) {
+            return [$anchorField !== '' ? $anchorField : '_report' => [
+                __('Say which gathering or branch the report is about, so it can be sent to the right office.'),
+            ]];
+        }
+        $seat = ($anchor['type'] ?? null) === 'office' && $submission->office_id !== null
+            ? ['office_id' => (int)$submission->office_id, 'branch_id' => (int)$submission->branch_id]
+            : null;
+        $owner = $this->routing->owner($form, (int)$submission->anchor_branch_id, $answers, $seat);
+        if ($owner === null) {
+            $field = in_array($route['by'] ?? null, ['answer', 'picked_office'], true)
+                ? (string)($route['field'] ?? '') : '';
+
+            return [$field !== '' ? $field : '_report' => [
+                __('This report can\'t be sent: no office receives it for these answers. Check the answer, or '
+                    . 'ask the officer who runs this form.'),
+            ]];
+        }
+        $submission->patch([
+            'office_id' => $owner['office_id'],
+            'branch_id' => $owner['branch_id'],
+        ], ['guard' => false]);
+        if ($submission->gathering_id === null) {
+            $today = (new ReportPeriods())->localDate($now);
+            $submission->patch(['period_start' => $today, 'period_end' => $today], ['guard' => false]);
+        }
+
+        return [];
+    }
+
+    /**
+     * Set what a catalog report is about from its anchor: the gathering, the branch, and the gathering's dates
+     * as its period.
+     *
+     * @param array<string, mixed> $answers Answers so far.
+     */
+    private function applyAnchor(Form $form, Submission $submission, array $answers): void
+    {
+        $anchor = (array)($form->anchor ?? []);
+        if (($anchor['type'] ?? null) === 'gathering') {
+            $gatheringId = $this->routing->gatheringId($form, $submission, $answers);
+            $submission->set('gathering_id', $gatheringId);
+            $period = $gatheringId === null ? null : $this->gatheringPeriod($gatheringId);
+            $submission->patch([
+                'period_start' => $period[0] ?? null,
+                'period_end' => $period[1] ?? null,
+            ], ['guard' => false]);
+        }
+        $submission->set('anchor_branch_id', $this->routing->anchorBranchId($form, $submission, $answers));
+    }
+
+    /**
+     * A gathering's first and last days, in its own time zone.
+     *
+     * @return array{0: \Cake\I18n\Date, 1: \Cake\I18n\Date}|null
+     */
+    private function gatheringPeriod(int $gatheringId): ?array
+    {
+        $gathering = $this->fetchTable('Gatherings')->find()
+            ->select(['start_date', 'end_date', 'timezone'])
+            ->where(['id' => $gatheringId])
+            ->first();
+        if ($gathering === null || $gathering->start_date === null) {
+            return null;
+        }
+        $zone = (new ReportPeriods())->timezone();
+        $named = (string)$gathering->timezone;
+        if ($named !== '' && in_array($named, DateTimeZone::listIdentifiers(), true)) {
+            $zone = new DateTimeZone($named);
+        }
+        $start = new Date($gathering->start_date->setTimezone($zone)->format('Y-m-d'));
+        $end = $gathering->end_date !== null
+            ? new Date($gathering->end_date->setTimezone($zone)->format('Y-m-d'))
+            : $start;
+
+        return [$start, $end < $start ? $start : $end];
     }
 
     /**

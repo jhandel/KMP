@@ -447,12 +447,12 @@ class OfficesTable extends BaseTable
         }
 
         // Get the office to check its branch_types
-        $office = $this->get($reportsToOfficeId, ['fields' => ['id', 'applicable_branch_types']]);
+        $office = $this->get($reportsToOfficeId);
 
         // If office has no branch type restrictions, use the parent branch
         if (empty($office->applicable_branch_types)) {
             $branchTable = TableRegistry::getTableLocator()->get('Branches');
-            $branch = $branchTable->get($startBranchId, ['fields' => ['id', 'parent_id']]);
+            $branch = $branchTable->get($startBranchId);
 
             return $branch->parent_id;
         }
@@ -466,7 +466,7 @@ class OfficesTable extends BaseTable
         $lastValidBranchId = $startBranchId; // Fallback to top if nothing matches
 
         while ($currentBranchId !== null) {
-            $currentBranch = $branchTable->get($currentBranchId, ['fields' => ['id', 'type', 'parent_id']]);
+            $currentBranch = $branchTable->get($currentBranchId);
 
             // Check if this branch type is compatible with the office
             if (in_array($currentBranch->type, $compatibleBranchTypes)) {

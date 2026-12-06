@@ -250,7 +250,10 @@ class FormSchemaValidator
         if (array_key_exists('scope', $field)) {
             if (!$source['scoped']) {
                 $this->error("$path.scope", $key, 'This data block always shows the report\'s own details.');
-            } elseif (!is_string($field['scope']) || !isset(ReportDataSources::SCOPES[$field['scope']])) {
+            } elseif (
+                !is_string($field['scope'])
+                || !isset(ReportDataSources::scopesFor($sourceKey)[$field['scope']])
+            ) {
                 $this->error("$path.scope", $key, 'Choose which branches the data block covers.');
             } elseif ($field['scope'] === 'region') {
                 $this->text("$path.region_type", $key, $field['region_type'] ?? null, 'Region branch type', 100, true);

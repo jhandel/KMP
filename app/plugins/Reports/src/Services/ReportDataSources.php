@@ -8,6 +8,7 @@ use App\KMP\KmpIdentityInterface;
 use App\Model\Entity\Member;
 use App\Model\Entity\WorkflowApprovalResponse;
 use App\Services\ModuleAvailability;
+use Awards\Model\Entity\Bestowal;
 use Cake\I18n\Date;
 use Cake\I18n\DateTime;
 use Cake\ORM\Locator\LocatorAwareTrait;
@@ -35,6 +36,9 @@ final class ReportDataSources
         'region' => 'The region the branch belongs to',
         'kingdom' => 'The whole kingdom',
     ];
+
+    /** Extra scope for sources about gatherings, on reports filed about one gathering. */
+    public const GATHERING_SCOPE = ['gathering' => 'The report\'s gathering'];
 
     public const PERIODS = [
         'report_period' => 'The report period',
@@ -109,6 +113,7 @@ final class ReportDataSources
             'summary' => ['count' => 'Gatherings', 'count_by:type' => 'By type'],
             'with' => ['steward', 'activities'],
             'filters' => ['gathering_type_ids', 'exclude_gathering_type_ids'],
+            'gathering' => true,
         ],
         'waivers.gathering_compliance' => [
             'label' => 'Gathering waivers',
@@ -128,6 +133,7 @@ final class ReportDataSources
             'summary' => ['count' => 'Gatherings', 'count_by:waiver_status' => 'By waiver status'],
             'with' => [],
             'filters' => ['gathering_type_ids', 'exclude_gathering_type_ids'],
+            'gathering' => true,
         ],
         'activities.authorizations' => [
             'label' => 'Current authorizations',
@@ -154,6 +160,25 @@ final class ReportDataSources
             'summary' => ['count' => 'Approved', 'count_by:activity' => 'By activity'],
             'with' => [],
             'filters' => ['activity_ids', 'approved_by_filer'],
+        ],
+        'awards.bestowals' => [
+            'label' => 'Awards given',
+            'module' => 'Awards',
+            'entity_type' => 'Awards.Bestowals',
+            'scoped' => true,
+            'periodic' => true,
+            'columns' => [
+                'member' => 'Recipient',
+                'award' => 'Award',
+                'gathering' => 'Gathering',
+                'given_on' => 'Given',
+            ],
+            'values' => ['given_on'],
+            'pii' => [],
+            'summary' => ['count' => 'Awards given', 'count_by:award' => 'By award'],
+            'with' => [],
+            'filters' => ['award_domain_ids'],
+            'gathering' => true,
         ],
         'officers.roster' => [
             'label' => 'Officers',
@@ -223,6 +248,16 @@ final class ReportDataSources
     ];
 
     /**
+     * Scopes a source offers: the branch scopes, plus the report's own gathering for gathering sources.
+     *
+     * @return array<string, string>
+     */
+    public static function scopesFor(string $key): array
+    {
+        return empty(self::SOURCES[$key]['gathering']) ? self::SCOPES : self::SCOPES + self::GATHERING_SCOPE;
+    }
+
+    /**
      * Whether a source exists.
      */
     public static function has(string $key): bool
@@ -260,6 +295,7 @@ final class ReportDataSources
             'waivers.gathering_compliance' => $this->gatherings($block, $context, $ids, true),
             'activities.authorizations' => $this->authorizations($block, $context, $ids),
             'activities.authorizations_approved' => $this->approvals($block, $context, $ids),
+            'awards.bestowals' => $this->bestowals($block, $context, $ids),
             'officers.roster' => $this->roster($block, $context, $ids),
             'officers.vacancies' => $this->vacancies($block, $context),
             'reports.child_submissions' => $this->childSubmissions($block, $context, $ids),
@@ -312,6 +348,9 @@ final class ReportDataSources
     {
         $branches = $this->fetchTable('Branches');
         $scope = (string)($block['scope'] ?? 'branch');
+        if ($scope === 'gathering') {
+            $scope = 'branch';
+        }
         if ($scope === 'kingdom') {
             return null;
         }
@@ -490,6 +529,8 @@ final class ReportDataSources
             ->orderBy(['Gatherings.start_date' => 'ASC', 'Gatherings.id' => 'ASC']);
         if ($ids !== null) {
             $query->where(['Gatherings.id IN' => $ids ?: [0]]);
+        } elseif (($block['scope'] ?? null) === 'gathering') {
+            $query->where(['Gatherings.id' => (int)($context['gathering_id'] ?? 0)]);
         } else {
             $query->where(['Gatherings.cancelled_at IS' => null]);
             $this->limitBranches($query, 'Gatherings.branch_id', $block, $context);
@@ -550,6 +591,63 @@ final class ReportDataSources
                 $cells['missing'] = implode(', ', (array)$gathering->missing_waiver_names);
             }
             $rows[] = ['entity_id' => (int)$gathering->id, 'cells' => $cells, 'values' => $values];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Awards given at gatherings in scope during the period, or at the report's gathering.
+     *
+     * @param array<string, mixed> $block
+     * @param array<string, mixed> $context
+     * @param list<int>|null $ids
+     * @return list<array{entity_id: int, cells: array<string, string>, values: array<string, mixed>, member_id: int|null}>
+     */
+    private function bestowals(array $block, array $context, ?array $ids): array
+    {
+        $query = $this->fetchTable('Awards.Bestowals')->find()
+            ->contain([
+                'Awards' => ['fields' => ['id', 'name', 'domain_id']],
+                'Gatherings' => ['fields' => ['id', 'name', 'start_date', 'branch_id']],
+            ])
+            ->orderBy(['Gatherings.start_date' => 'ASC', 'Awards.name' => 'ASC', 'Bestowals.member_sca_name' => 'ASC']);
+        if ($ids !== null) {
+            $query->where(['Bestowals.id IN' => $ids ?: [0]]);
+        } else {
+            $query->where(['Bestowals.lifecycle_status' => Bestowal::LIFECYCLE_GIVEN]);
+            if (($block['scope'] ?? null) === 'gathering') {
+                $query->where(['Bestowals.gathering_id' => (int)($context['gathering_id'] ?? 0)]);
+            } else {
+                $this->limitBranches($query, 'Gatherings.branch_id', $block, $context);
+                $range = $this->periodRange($block, $context);
+                if ($range !== null) {
+                    $query->where([
+                        'Gatherings.start_date <=' => $range[1]->format('Y-m-d') . ' 23:59:59',
+                        'Gatherings.end_date >=' => $range[0]->format('Y-m-d'),
+                    ]);
+                }
+            }
+            $domains = array_values(array_filter((array)($block['filters']['award_domain_ids'] ?? []), 'is_int'));
+            if ($domains !== []) {
+                $query->where(['Awards.domain_id IN' => $domains]);
+            }
+        }
+
+        $rows = [];
+        foreach ($query->all() as $bestowal) {
+            $given = $bestowal->bestowed_at?->format('Y-m-d') ?? $bestowal->gathering?->start_date?->format('Y-m-d');
+            $rows[] = [
+                'entity_id' => (int)$bestowal->id,
+                'member_id' => $bestowal->member_id === null ? null : (int)$bestowal->member_id,
+                'cells' => [
+                    'member' => (string)$bestowal->member_sca_name,
+                    'award' => (string)($bestowal->award->name ?? ''),
+                    'gathering' => (string)($bestowal->gathering->name ?? ''),
+                    'given_on' => self::day($given),
+                ],
+                'values' => ['given_on' => $given],
+            ];
         }
 
         return $rows;
@@ -889,6 +987,9 @@ final class ReportDataSources
                     'Submissions.obligation_id IS' => null,
                     'Submissions.obligation_id !=' => (int)$context['obligation_id'],
                 ]]);
+            }
+            if (!empty($context['submission_id'])) {
+                $query->where(['Submissions.id !=' => (int)$context['submission_id']]);
             }
             if ($context['period_start'] instanceof Date) {
                 $query->where(['OR' => [

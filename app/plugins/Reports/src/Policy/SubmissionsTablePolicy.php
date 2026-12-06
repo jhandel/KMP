@@ -24,15 +24,15 @@ class SubmissionsTablePolicy extends BasePolicy
      */
     public function scopeIndex(KmpIdentityInterface $user, $query): SelectQuery
     {
-        $visible = (new OversightScope())->conditions($user, 'Submissions');
+        $scope = new OversightScope();
+        $visible = $scope->conditions($user, 'Submissions');
         if ($visible === null) {
             return $query;
         }
 
+        $visible = array_merge($visible, $scope->ownConditions($user, 'Submissions'));
         $or = [['Submissions.submitted_by_member_id' => (int)$user->getIdentifier()]];
-        if ($visible !== []) {
-            $or[] = ['Submissions.status !=' => Submission::STATUS_DRAFT, 'OR' => $visible];
-        }
+        $or[] = ['Submissions.status !=' => Submission::STATUS_DRAFT, 'OR' => $visible];
 
         return $query->where(['OR' => $or]);
     }

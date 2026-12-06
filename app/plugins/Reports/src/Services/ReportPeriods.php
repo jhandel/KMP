@@ -170,6 +170,9 @@ final class ReportPeriods
         if ($start === null || $end === null) {
             return '';
         }
+        if ($start->format('Y-m-d') === $end->format('Y-m-d')) {
+            return $start->format('j M Y');
+        }
         $wholeMonths = (int)$start->format('j') === 1 && $end->addDays(1)->format('j') === '1';
         if ($wholeMonths && $start->format('Y-m') === $end->format('Y-m')) {
             return $start->format('F Y');

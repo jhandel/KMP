@@ -67,7 +67,37 @@ final class DataBlocks
             'due_on' => $obligation->due_at !== null ? $this->periods->localDate($obligation->due_at) : null,
             'member_id' => $memberId,
             'now' => $now ?? DateTime::now(),
+            'gathering_id' => null,
+            'submission_id' => null,
         ];
+    }
+
+    /**
+     * The context of one report: its obligation's, or for a catalog report its own. A catalog report's blocks
+     * cover the branch it is about, which may sit below the branch of the office that owns it.
+     *
+     * @return array<string, mixed>
+     */
+    public function contextFor(Submission $submission, ?int $memberId, ?DateTime $now = null): array
+    {
+        $obligation = $submission->obligation
+            ?? ($submission->obligation_id !== null
+                ? $this->fetchTable('Reports.Obligations')->get($submission->obligation_id)
+                : null);
+        if ($obligation === null) {
+            $obligation = new Obligation([
+                'form_id' => $submission->form_id,
+                'office_id' => $submission->office_id,
+                'branch_id' => $submission->anchor_branch_id ?? $submission->branch_id,
+                'period_start' => $submission->period_start,
+                'period_end' => $submission->period_end,
+            ], ['guard' => false]);
+        }
+        $context = $this->context($obligation, $memberId, $now);
+        $context['gathering_id'] = $submission->gathering_id === null ? null : (int)$submission->gathering_id;
+        $context['submission_id'] = $submission->id === null ? null : (int)$submission->id;
+
+        return $context;
     }
 
     /**
@@ -99,15 +129,8 @@ final class DataBlocks
         if ($fields === []) {
             return [];
         }
-        $obligation = $submission->obligation
-            ?? ($submission->obligation_id !== null
-                ? $this->fetchTable('Reports.Obligations')->get($submission->obligation_id)
-                : null);
-        if ($obligation === null) {
-            return [];
-        }
         $memberId = $submission->submitted_by_member_id ?? (int)$viewer->getIdentifier();
-        $context = $this->context($obligation, $memberId);
+        $context = $this->contextFor($submission, $memberId);
         $filed = $submission->submitted_at !== null;
 
         $references = [];

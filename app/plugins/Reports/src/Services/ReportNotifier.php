@@ -32,6 +32,7 @@ final class ReportNotifier
     public const SUBMITTED = 'report-submitted';
     public const RETURNED = 'report-returned';
     public const DIGEST = 'report-digest';
+    public const RECEIVED = 'report-received';
 
     /** Kingdom-local hour after which the daily digest goes out. */
     public const DIGEST_HOUR = 7;
@@ -43,6 +44,8 @@ final class ReportNotifier
     private ReportLinks $links;
 
     private ReportPeriods $periods;
+
+    private ReportRecipients $recipients;
 
     /**
      * @var array<string, bool>
@@ -73,6 +76,7 @@ final class ReportNotifier
         $this->periods = $periods ?? new ReportPeriods();
         $this->addresses = new OfficeContactAddress();
         $this->chain = new ReportingChain();
+        $this->recipients = new ReportRecipients(null, $this->addresses, $this->chain);
     }
 
     /**
@@ -137,37 +141,58 @@ final class ReportNotifier
     }
 
     /**
-     * A report was submitted: tell the filer, the office, the office directly above and, when the schedule
-     * asks for it, every office above that. Who was told is recorded.
+     * A report was submitted. The filer is told it arrived, with the form's confirmation message. The owning
+     * office, the office directly above (every office above when the schedule asks for it) and the schedule's
+     * and form's extra recipients are told it was submitted. Who was told is recorded.
+     *
+     * @param \Reports\Model\Entity\Obligation|null $obligation Null for a catalog report.
      */
-    public function submitted(Submission $submission, Obligation $obligation, Member $filer): int
+    public function submitted(Submission $submission, ?Obligation $obligation, Member $filer): int
     {
-        $vars = $this->obligationVars($obligation) + [
+        $vars = $this->submissionVars($submission, $obligation) + [
             'submitterName' => (string)$filer->sca_name,
             'submittedOn' => $submission->submitted_at !== null
                 ? $this->periods->localDate($submission->submitted_at)->format('j M Y') : '',
             'reportUrl' => $this->links->view((int)$submission->id),
         ];
-        $recipients = [$this->filerRecipient($filer)];
-        $recipients[] = $this->seatRecipient('owning', (int)$obligation->office_id, (int)$obligation->branch_id);
-        $chain = $this->chainOf((int)$obligation->office_id, (int)$obligation->branch_id);
-        $notice = $obligation->schedule->upline_notice ?? 'digest';
-        foreach ($chain as $i => $seat) {
-            if ($i > 0 && $notice !== 'immediate') {
-                break;
-            }
-            $recipients[] = $this->seatRecipient('upline', $seat['office_id'], $seat['branch_id']);
-        }
+        $form = $submission->form ?? $this->fetchTable('Reports.Forms')->get($submission->form_id);
+        $confirmation = trim((string)$form->confirmation_message);
+        $addressed = [];
+        $filerRecipients = [$this->filerRecipient($filer)];
+        $count = $this->templateActive(self::RECEIVED)
+            ? $this->deliver('submitted', self::RECEIVED, $submission, $filerRecipients, $vars + [
+                'hasConfirmation' => $confirmation !== '',
+                'confirmation' => $confirmation,
+            ], $addressed)
+            : $this->deliver('submitted', self::SUBMITTED, $submission, $filerRecipients, $vars, $addressed);
 
-        return $this->deliver('submitted', self::SUBMITTED, $submission, $recipients, $vars);
+        $schedule = $obligation?->schedule;
+        $extras = array_values(array_filter(array_merge(
+            (array)($schedule?->extra_recipients ?? []),
+            (array)($form->extra_recipients ?? []),
+        ), 'is_array'));
+        $others = $this->recipients->forReport(
+            ['office_id' => (int)$submission->office_id, 'branch_id' => (int)$submission->branch_id],
+            $schedule->upline_notice ?? 'digest',
+            $extras,
+            (array)$submission->answers,
+        );
+
+        return $count + $this->deliver('submitted', self::SUBMITTED, $submission, $others, $vars, $addressed);
     }
 
     /**
      * A report was returned: tell the filer and the office.
+     *
+     * @param \Reports\Model\Entity\Obligation|null $obligation Null for a catalog report.
      */
-    public function returned(Submission $submission, Obligation $obligation, Member $returnedBy, string $comment): int
-    {
-        $vars = $this->obligationVars($obligation) + [
+    public function returned(
+        Submission $submission,
+        ?Obligation $obligation,
+        Member $returnedBy,
+        string $comment,
+    ): int {
+        $vars = $this->submissionVars($submission, $obligation) + [
             'returnedBy' => (string)$returnedBy->sca_name,
             'comment' => $comment,
         ];
@@ -182,7 +207,7 @@ final class ReportNotifier
                 $recipients[] = $this->filerRecipient($filer);
             }
         }
-        $recipients[] = $this->seatRecipient('owning', (int)$obligation->office_id, (int)$obligation->branch_id);
+        $recipients[] = $this->seatRecipient('owning', (int)$submission->office_id, (int)$submission->branch_id);
 
         return $this->deliver('returned', self::RETURNED, $submission, $recipients, $vars);
     }
@@ -340,6 +365,35 @@ final class ReportNotifier
     }
 
     /**
+     * Template variables for a submitted or returned report. A catalog report has no due date, and its filer
+     * changes it on its own page.
+     *
+     * @return array<string, mixed>
+     */
+    private function submissionVars(Submission $submission, ?Obligation $obligation): array
+    {
+        if ($obligation !== null) {
+            return $this->obligationVars($obligation);
+        }
+        if ($submission->form === null || $submission->office === null || $submission->branch === null) {
+            $loaded = $this->fetchTable('Reports.Submissions')
+                ->get($submission->id, contain: ['Forms', 'Offices', 'Branches']);
+            $submission->form = $loaded->form;
+            $submission->office = $loaded->office;
+            $submission->branch = $loaded->branch;
+        }
+
+        return [
+            'formName' => (string)$submission->form->name,
+            'periodLabel' => ReportPeriods::label($submission->period_start, $submission->period_end),
+            'officeName' => (string)($submission->office->name ?? ''),
+            'branchName' => (string)($submission->branch->name ?? ''),
+            'dueDate' => '',
+            'reportUrl' => $this->links->fill((int)$submission->id),
+        ];
+    }
+
+    /**
      * An office seat as a recipient.
      *
      * @return array{reason: string, office_id: int, branch_id: int, address: string|null}
@@ -369,6 +423,7 @@ final class ReportNotifier
      *
      * @param list<array<string, mixed>> $recipients
      * @param array<string, mixed> $vars
+     * @param array<string, bool> $addressed Addresses already sent to for this event.
      */
     private function deliver(
         string $event,
@@ -376,9 +431,9 @@ final class ReportNotifier
         Submission $submission,
         array $recipients,
         array $vars,
+        array &$addressed = [],
     ): int {
         $table = $this->fetchTable('Reports.SubmissionRecipients');
-        $addressed = [];
         $count = 0;
         foreach ($recipients as $recipient) {
             $address = trim((string)($recipient['address'] ?? ''));
@@ -393,6 +448,7 @@ final class ReportNotifier
                 'office_id' => $recipient['office_id'] ?? null,
                 'branch_id' => $recipient['branch_id'] ?? null,
                 'member_id' => $recipient['member_id'] ?? null,
+                'fixed_address' => $recipient['fixed_address'] ?? null,
             ], ['guard' => false]);
             $table->saveOrFail($row);
             if (isset($addressed[strtolower($address)])) {

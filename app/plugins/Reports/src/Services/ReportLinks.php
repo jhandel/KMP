@@ -42,6 +42,14 @@ final class ReportLinks
     }
 
     /**
+     * Where the filer changes a catalog report.
+     */
+    public function fill(int $submissionId): string
+    {
+        return $this->origin() . Router::url('/reports/submissions/fill/' . $submissionId);
+    }
+
+    /**
      * The Reports list.
      */
     public function reports(): string

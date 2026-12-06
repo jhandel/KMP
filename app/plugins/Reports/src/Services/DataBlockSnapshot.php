@@ -40,11 +40,10 @@ final class DataBlockSnapshot
 
         $version = $this->fetchTable('Reports.FormVersions')->get($submission->form_version_id);
         $fields = DataBlocks::fieldsOf((array)$version->schema);
-        if ($fields === [] || $submission->obligation_id === null) {
+        if ($fields === []) {
             return;
         }
-        $obligation = $this->fetchTable('Reports.Obligations')->get($submission->obligation_id);
-        $context = $this->blocks->context($obligation, $submission->submitted_by_member_id);
+        $context = $this->blocks->contextFor($submission, $submission->submitted_by_member_id);
 
         foreach ($fields as $key => $field) {
             $source = (string)($field['source'] ?? '');

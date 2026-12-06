@@ -92,28 +92,89 @@ class PickerOptions
     }
 
     /**
-     * Gatherings whose name contains the search text, newest first.
+     * Gatherings whose name contains the search text, newest first. With a member, gatherings they are on the
+     * staff of come first.
      *
      * @return list<array{id: int, name: string, start: \Cake\I18n\DateTime|null}>
      */
-    public function searchGatherings(string $search, int $limit = 25): array
+    public function searchGatherings(string $search, int $limit = 25, ?int $memberId = null): array
     {
         $search = trim($search);
         if ($search === '') {
             return [];
         }
-        $rows = $this->fetchTable('Gatherings')->find()
-            ->select(['id', 'name', 'start_date'])
-            ->where(['name ILIKE' => '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%'])
-            ->orderBy(['start_date' => 'DESC'])
-            ->limit($limit)
-            ->all();
+        $query = fn() => $this->fetchTable('Gatherings')->find()
+            ->select(['Gatherings.id', 'Gatherings.name', 'Gatherings.start_date'])
+            ->where([
+                'Gatherings.name ILIKE' => '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%',
+            ])
+            ->orderBy(['Gatherings.start_date' => 'DESC', 'Gatherings.id' => 'DESC'])
+            ->limit($limit);
+        $rows = [];
+        if ($memberId !== null) {
+            $staffed = $this->fetchTable('GatheringStaff')->find()
+                ->select(['GatheringStaff.gathering_id'])
+                ->where(['GatheringStaff.member_id' => $memberId]);
+            foreach ($query()->where(['Gatherings.id IN' => $staffed])->all() as $row) {
+                $rows[(int)$row->id] = $row;
+            }
+        }
+        foreach ($query()->all() as $row) {
+            $rows[(int)$row->id] ??= $row;
+        }
         $found = [];
-        foreach ($rows as $row) {
+        foreach (array_slice($rows, 0, $limit, true) as $row) {
             $found[] = ['id' => (int)$row->id, 'name' => (string)$row->name, 'start' => $row->start_date];
         }
 
         return $found;
+    }
+
+    /**
+     * Names of the members and gatherings already picked in a report, by field key, so the form can show them
+     * again. Members show their SCA name only.
+     *
+     * @param array<string, mixed> $schema Decoded schema.
+     * @param array<string, mixed> $answers Saved answers.
+     * @return array<string, string>
+     */
+    public function selectedLabels(array $schema, array $answers): array
+    {
+        $wanted = ['member' => [], 'gathering' => []];
+        foreach (FormSchema::fields($schema) as $entry) {
+            $key = (string)($entry['field']['key'] ?? '');
+            $type = (string)($entry['field']['type'] ?? '');
+            if (isset($wanted[$type]) && is_int($answers[$key] ?? null)) {
+                $wanted[$type][$key] = $answers[$key];
+            }
+        }
+        $labels = [];
+        if ($wanted['member'] !== []) {
+            $names = $this->fetchTable('Members')->find('list', keyField: 'id', valueField: 'sca_name')
+                ->where(['id IN' => array_values(array_unique($wanted['member']))])
+                ->toArray();
+            foreach ($wanted['member'] as $key => $id) {
+                if (isset($names[$id])) {
+                    $labels[$key] = (string)$names[$id];
+                }
+            }
+        }
+        if ($wanted['gathering'] !== []) {
+            $rows = $this->fetchTable('Gatherings')->find()
+                ->select(['id', 'name', 'start_date'])
+                ->where(['id IN' => array_values(array_unique($wanted['gathering']))])
+                ->all()
+                ->indexBy('id')
+                ->toArray();
+            foreach ($wanted['gathering'] as $key => $id) {
+                if (isset($rows[$id])) {
+                    $start = $rows[$id]->start_date?->format('Y-m-d');
+                    $labels[$key] = (string)$rows[$id]->name . ($start ? ' (' . $start . ')' : '');
+                }
+            }
+        }
+
+        return $labels;
     }
 
     /**

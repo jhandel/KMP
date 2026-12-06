@@ -13,12 +13,13 @@ declare(strict_types=1);
  * @var string $capacity
  * @var \Reports\Model\Entity\SubmissionRevision|null $returned
  * @var array<string, array<int, string>> $pickerChoices
+ * @var array<string, string> $selectedLabels
  * @var array<string, array<string, mixed>> $blocks
+ * @var string $gatheringSearchUrl
  * @var \Cake\I18n\Date $dueOn
  */
 
 use Reports\Model\Entity\Submission;
-use Reports\Services\FormSchema;
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
 
@@ -51,55 +52,7 @@ $standIn = !in_array($capacity, ['officer', 'emergency_replacement'], true);
     <?php endif; ?>
 </div>
 
-<?php if ($returned !== null) : ?>
-    <div class="alert alert-warning" role="status">
-        <p class="mb-1">
-            <strong><?= __('Returned by {0}:', h($returned->actor->sca_name ?? __('an officer above you'))) ?></strong>
-        </p>
-        <p class="mb-0"><?= nl2br(h((string)$returned->comment)) ?></p>
-    </div>
-<?php endif; ?>
-
-<?php if ($errors !== []) :
-    $labels = [];
-    foreach (FormSchema::fields($schema) as $entry) {
-        $labels[(string)($entry['field']['key'] ?? '')] = (string)($entry['field']['label']
-            ?? $entry['field']['statement'] ?? $entry['field']['key'] ?? '');
-    }
-    ?>
-    <div class="alert alert-danger" role="alert" tabindex="-1" id="report-errors">
-        <p class="mb-1"><?= __('Check these questions:') ?></p>
-        <ul class="mb-0">
-            <?php foreach ($errors as $key => $messages) :
-                $label = mb_strimwidth($labels[$key] ?? $key, 0, 80, '…') . ': ' . implode(' ', $messages);
-                ?>
-                <li>
-                    <a href="#report-<?= h(str_replace('_', '-', $key)) ?>"><?= h($label) ?></a>
-                </li>
-            <?php endforeach; ?>
-        </ul>
-    </div>
-<?php endif; ?>
-
-<?= $this->Form->create(null, ['url' => ['action' => 'file', $obligation->id], 'novalidate' => false]) ?>
-<?= $this->element('Reports.form_renderer', [
-    'schema' => $schema,
-    'answers' => $answers,
-    'errors' => $errors,
-    'pickerChoices' => $pickerChoices,
-    'gatheringSearchUrl' => null,
-    'idPrefix' => 'report',
-    'blocks' => $blocks,
+<?= $this->element('Reports.filing_body', [
+    'formUrl' => ['action' => 'file', $obligation->id],
+    'draftNote' => __('Saving a draft keeps your answers without sending the report.'),
 ]) ?>
-<div class="d-flex flex-wrap gap-2 align-items-center border-top pt-3">
-    <button type="submit" name="intent" value="submit" class="btn btn-primary">
-        <?= $submission->status === Submission::STATUS_RETURNED ? __('Submit again') : __('Submit report') ?>
-    </button>
-    <button type="submit" name="intent" value="save" class="btn btn-outline-secondary" formnovalidate>
-        <?= __('Save draft') ?>
-    </button>
-    <span class="small text-body-secondary">
-        <?= __('Saving a draft keeps your answers without sending the report.') ?>
-    </span>
-</div>
-<?= $this->Form->end() ?>

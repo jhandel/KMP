@@ -69,5 +69,52 @@
                 ]
             }
         ]
+    },
+    "catalog": {
+        "catalog_enabled": true,
+        "filing_rules": [
+            {
+                "type": "any_member"
+            }
+        ],
+        "anchor": {
+            "type": "branch",
+            "field": "branch"
+        },
+        "route_to": {
+            "by": "picked_office",
+            "field": "office",
+            "target": "reports_to",
+            "branch_field": "branch",
+            "fallback_office_ids": [
+                "Kingdom Seneschal"
+            ]
+        },
+        "extra_recipients": [
+            {
+                "address": null,
+                "label": "Office Application Coordinator"
+            },
+            {
+                "office_id": "Crown",
+                "branch": "kingdom",
+                "when": {
+                    "branch_type_in": [
+                        "Kingdom",
+                        "Principality",
+                        "Region"
+                    ],
+                    "field": "branch"
+                }
+            },
+            {
+                "office_id": "Principality Coronet",
+                "branch": "ancestor_of_type",
+                "branch_type": "Principality",
+                "field": "branch"
+            }
+        ],
+        "steward_can_view": false,
+        "confirmation_message": "Thank you for applying. The officer who appoints this office will contact you about next steps. Email any supporting documents to the Office Application Coordinator. If you are applying for an Exchequer office, also email a copy of a current government photo ID, with identifying numbers covered, to the Kingdom Exchequer."
     }
 }

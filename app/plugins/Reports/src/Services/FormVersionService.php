@@ -146,6 +146,13 @@ class FormVersionService
             return [['path' => 'sections', 'key' => null, 'message' => 'A retired form can\'t be published.']];
         }
         $errors = $this->validator->validateForPublish($draft->schema, $this->publishedTypes($form));
+        foreach ((new CatalogSettings())->publishProblems($form, (array)$draft->schema) as $problem) {
+            $errors[] = [
+                'path' => 'catalog',
+                'key' => null,
+                'message' => sprintf('Who files and who receives: %s', $problem),
+            ];
+        }
         if ($errors !== []) {
             return $errors;
         }
