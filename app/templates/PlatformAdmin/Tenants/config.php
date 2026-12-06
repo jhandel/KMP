@@ -169,7 +169,7 @@ $this->assign('title', __('Tenant Config: {0}', $tenant['slug']));
     <div class="card-body">
         <h2 id="modules-config-heading" class="h5"><?= __('Modules') ?></h2>
         <p id="modules-config-help" class="text-body-secondary">
-            <?= __('Choose which modules this kingdom can use. A module that is switched off disappears from navigation and its pages and API stop responding; its data is kept. "Inherit" keeps whatever the kingdom\'s own app setting says until you decide here.') ?>
+            <?= __('Choose which modules this kingdom can use. A module that is switched off disappears from navigation and its pages and API stop responding; its data is kept. "Inherit" keeps whatever the kingdom\'s own app setting says until you decide here. Newer modules start disabled until you enable them.') ?>
         </p>
         <div class="row g-3">
             <?php foreach (ModuleAvailability::MODULES as $module) : ?>
@@ -179,7 +179,9 @@ $this->assign('title', __('Tenant Config: {0}', $tenant['slug']));
                         'type' => 'select',
                         'label' => __($module),
                         'options' => [
-                            TenantConfigSchema::MODULE_INHERIT => __('Inherit kingdom setting'),
+                            TenantConfigSchema::MODULE_INHERIT => ModuleAvailability::isDefaultOff($module)
+                                ? __('Default (disabled)')
+                                : __('Inherit kingdom setting'),
                             TenantConfigSchema::MODULE_ENABLED => __('Enabled'),
                             TenantConfigSchema::MODULE_DISABLED => __('Disabled'),
                         ],

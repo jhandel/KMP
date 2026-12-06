@@ -49,6 +49,9 @@ final class TrainingConfigCatalog
         // Waiver catalogue.
         'waivers_waiver_types',
         'waivers_gathering_activity_waivers',
+        // Report forms.
+        'reports_forms',
+        'reports_form_versions',
         // Workflows, messages, settings.
         'workflow_definitions',
         'workflow_versions',

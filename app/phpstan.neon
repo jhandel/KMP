@@ -9,6 +9,7 @@ parameters:
         - plugins/Officers/src
         - plugins/Awards/src
         - plugins/Waivers/src
+        - plugins/Reports/src
     scanFiles:
         - vendor/cakephp/cakephp/src/Core/functions_global.php
         - vendor/cakephp/cakephp/src/I18n/functions_global.php

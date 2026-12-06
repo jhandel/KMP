@@ -69,6 +69,7 @@
             "GitHubIssueSubmitter\\": "plugins/GitHubIssueSubmitter/src/",
             "Officers\\": "plugins/Officers/src/",
             "Queue\\": "plugins/Queue/src/",
+            "Reports\\": "plugins/Reports/src/",
             "Waivers\\": "plugins/Waivers/src/"
         }
     },

@@ -31761,6 +31761,21 @@ INSERT INTO "permission_policies" ("id", "permission_id", "policy_class", "polic
 (1204, 1200, 'App\Policy\BackupsTablePolicy', 'canLegacyDownload')
 ON CONFLICT DO NOTHING;
 
+-- Report form designer permission (mirrors AddManageReportFormsPermission migration)
+INSERT INTO "permissions" ("id", "name", "require_active_membership", "require_active_background_check", "require_min_age", "is_system", "is_super_user", "requires_warrant", "modified", "created", "created_by", "modified_by", "deleted", "scoping_rule") VALUES
+(1201, 'Manage Report Forms', TRUE, FALSE, 0, TRUE, FALSE, FALSE, NULL, '2026-12-05 00:00:00', 1, NULL, NULL, 'Global')
+ON CONFLICT DO NOTHING;
+INSERT INTO "permission_policies" ("id", "permission_id", "policy_class", "policy_method") VALUES
+(1205, 1201, 'Reports\Policy\FormsTablePolicy', 'canIndex'),
+(1206, 1201, 'Reports\Policy\FormsTablePolicy', 'canAdd'),
+(1207, 1201, 'Reports\Policy\FormsTablePolicy', 'canGridData'),
+(1208, 1201, 'Reports\Policy\FormPolicy', 'canView'),
+(1209, 1201, 'Reports\Policy\FormPolicy', 'canEdit'),
+(1210, 1201, 'Reports\Policy\FormPolicy', 'canPublish'),
+(1211, 1201, 'Reports\Policy\FormPolicy', 'canRetire'),
+(1212, 1201, 'Reports\Policy\FormPolicy', 'canDelete')
+ON CONFLICT DO NOTHING;
+
 -- Data for roles_permissions
 INSERT INTO "roles_permissions" ("id", "permission_id", "role_id", "created", "created_by") VALUES
 (1, 1, 1, '2024-09-29 15:47:03', 1),

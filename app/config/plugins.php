@@ -27,6 +27,7 @@ $plugins = [
     'Officers' => [],
     'Awards' => [],
     'Waivers' => [],
+    'Reports' => [],
 ];
 
 if (($_SERVER['HTTP_X_KMP_E2E'] ?? '') === '1') {

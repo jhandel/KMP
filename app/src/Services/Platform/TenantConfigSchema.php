@@ -30,6 +30,7 @@ class TenantConfigSchema
         'module_officers',
         'module_awards',
         'module_waivers',
+        'module_reports',
     ];
 
     /**

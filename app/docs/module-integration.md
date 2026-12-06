@@ -16,6 +16,7 @@ target shape, the decisions behind it, and what remains. Update it as each phase
 - A host page declares its own tabs and passes the entity it already loaded.
 - Platform admins change module choices on the tenant Config page. The general Edit form preserves those choices.
 - Queue, Bootstrap, the feedback submitter, and vendor plugins remain ordinary CakePHP plugins.
+- Reports is a fifth module, off by default (see "Adding a module").
 
 ## Decisions
 
@@ -62,6 +63,20 @@ the plan, and `TenantMigrationPlanTest` covers the guard and the frozen streams.
 - Module availability still inherits `Plugin.<Module>.Active` for a kingdom whose portal choice is "Inherit". The
   portal cannot show what the inherited value is. Once every kingdom has an explicit choice, remove
   `ModuleAvailability::inheritedSetting()` and the "Inherit" option.
+
+## Adding a module
+
+Reports was the first module added after this integration. A new module touches:
+
+- `app/plugins/<Module>` with its plugin class, `composer.json`, `AGENTS.md`, and tests under `tests/TestCase`;
+- `config/plugins.php`, the `autoload` map in `composer.json`, `phpstan.neon`, and `phpdoc.dist.xml`;
+- `ModuleAvailability::MODULES`, plus `DEFAULT_OFF` so shipping it turns it on for no kingdom, and the
+  `module_<name>` field in `TenantConfigSchema::FIELDS`;
+- `app/config/Migrations` for its tables (no module stream), avoiding database foreign keys to module tables
+  until the deploy-script follow-up above is done;
+- `TrainingConfigCatalog` for its configuration tables, and `tests/pg_seed.sql` for any permission its
+  migrations add, because the test seed reloads the permission tables after migrating;
+- `app/plugins/AGENTS.md` (child index) and this note.
 
 ## Host pages and their module tabs
 

@@ -13,7 +13,7 @@ use Cake\Cache\Cache;
 
 /**
  * The platform portal decides which modules a kingdom has; an undecided kingdom inherits its
- * earlier app setting, and every module is on by default.
+ * earlier app setting, and every module except the default-off ones is on by default.
  */
 class ModuleAvailabilityTest extends BaseTestCase
 {
@@ -40,13 +40,46 @@ class ModuleAvailabilityTest extends BaseTestCase
         Cache::clear('default');
         AppSettingsTable::clearRequestCaches();
 
-        foreach (ModuleAvailability::MODULES as $module) {
+        foreach (array_diff(ModuleAvailability::MODULES, ModuleAvailability::DEFAULT_OFF) as $module) {
             $this->assertTrue(ModuleAvailability::enabled($module), $module);
         }
         $this->assertFalse(
             $this->settings->exists(['name' => 'Plugin.Awards.Active']),
             'Checking a module must not create a settings row.',
         );
+    }
+
+    public function testReportsIsOffWhenNothingWasEverSet(): void
+    {
+        $this->settings->deleteAll(['name LIKE' => 'Plugin.%.Active']);
+        Cache::clear('default');
+        AppSettingsTable::clearRequestCaches();
+
+        $this->assertSame(['Reports'], ModuleAvailability::DEFAULT_OFF);
+        $this->assertTrue(ModuleAvailability::isModule('Reports'));
+        $this->assertTrue(ModuleAvailability::isDefaultOff('reports'));
+        $this->assertFalse(ModuleAvailability::isDefaultOff('Officers'));
+        $this->assertFalse(ModuleAvailability::enabled('Reports'));
+        $this->assertFalse(StaticHelpers::pluginEnabled('Reports'));
+        $this->assertFalse(
+            TenantContext::with($this->tenant([]), fn(): bool => ModuleAvailability::enabled('Reports')),
+            'An undecided kingdom does not get a default-off module.',
+        );
+    }
+
+    public function testDefaultOffModuleCanBeSwitchedOn(): void
+    {
+        $this->assertTrue(TenantContext::with(
+            $this->tenant(['modules' => ['reports' => true]]),
+            fn(): bool => ModuleAvailability::enabled('Reports'),
+        ));
+
+        $this->settings->setAppSetting('Plugin.Reports.Active', 'yes', null, true);
+        $this->assertTrue(ModuleAvailability::enabled('Reports'));
+        $this->assertFalse(TenantContext::with(
+            $this->tenant(['modules' => ['reports' => false]]),
+            fn(): bool => ModuleAvailability::enabled('Reports'),
+        ));
     }
 
     public function testUndecidedKingdomInheritsItsAppSetting(): void

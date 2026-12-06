@@ -140,7 +140,7 @@ files. Browser journeys still require the complete Docker stack.
 
 ## Module and plugin guidance
 
-`Activities`, `Officers`, `Awards`, and `Waivers` are first-party domain modules that every kingdom runs. They live under `app/plugins` as a folder, namespace, and route boundary only; `app/docs/module-integration.md` records the target shape, decisions, and remaining phases. `Queue`, `Bootstrap`, and `GitHubIssueSubmitter` are utility plugins.
+`Activities`, `Officers`, `Awards`, and `Waivers` are first-party domain modules that every kingdom runs; `Reports` is a first-party module that stays off for a kingdom until a platform admin enables it. They live under `app/plugins` as a folder, namespace, and route boundary only; `app/docs/module-integration.md` records the target shape, decisions, and remaining phases. `Queue`, `Bootstrap`, and `GitHubIssueSubmitter` are utility plugins.
 
 When changing module behavior:
 

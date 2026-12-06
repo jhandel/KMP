@@ -6,7 +6,7 @@ Own the folder, namespace, route, migration, asset, and test contracts for the f
 
 ## Ownership
 
-- `Activities`, `Officers`, `Awards`, and `Waivers` are domain modules of one application that every kingdom runs. Their child guides own local business rules. They are not optional and are not an extension mechanism.
+- `Activities`, `Officers`, `Awards`, and `Waivers` are domain modules of one application that every kingdom runs. `Reports` is a domain module that is off for a kingdom until a platform admin enables it. Their child guides own local business rules. They are not an extension mechanism.
 - `app/docs/module-integration.md` owns the target shape, the decisions, and the remaining integration phases. Read it before changing how a module is wired.
 - `Bootstrap`, `GitHubIssueSubmitter`, and `Queue` are utility/infrastructure plugins; use this guide plus nearby code unless a child guide is added.
 
@@ -46,3 +46,4 @@ Own the folder, namespace, route, migration, asset, and test contracts for the f
 | `app/plugins/Officers/AGENTS.md` | Officer roster, departments, offices, warrants, and officer workflow integration |
 | `app/plugins/Awards/AGENTS.md` | Award recommendations, bestowals, feedback approvals, state transitions, and award workflows |
 | `app/plugins/Waivers/AGENTS.md` | Gathering waiver types, waiver records, uploads, compliance services, and waiver workflows |
+| `app/plugins/Reports/AGENTS.md` | Officer report forms, versions, the form designer, and later schedules and submissions |

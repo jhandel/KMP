@@ -16,11 +16,16 @@ use PDOException;
  * The platform portal owns the answer: an explicit `modules.<name>` boolean in the tenant's
  * platform configuration, which arrives cached on the bound {@see \App\KMP\TenantMetadata}.
  * A kingdom the portal has not decided yet inherits its earlier `Plugin.<Name>.Active` app
- * setting, so adopting this never changes what a kingdom sees. Every module is on by default.
+ * setting, so adopting this never changes what a kingdom sees. Every module is on by default
+ * except those in {@see self::DEFAULT_OFF}, which stay off until the portal or the setting turns
+ * them on, so shipping a new module turns it on nowhere.
  */
 final class ModuleAvailability
 {
-    public const MODULES = ['Activities', 'Officers', 'Awards', 'Waivers'];
+    public const MODULES = ['Activities', 'Officers', 'Awards', 'Waivers', 'Reports'];
+
+    /** Modules that are off for a kingdom that has made no choice. */
+    public const DEFAULT_OFF = ['Reports'];
 
     /**
      * Whether `$name` is one of the domain modules, compared case-insensitively.
@@ -64,7 +69,16 @@ final class ModuleAvailability
     }
 
     /**
-     * What the kingdom's own `Plugin.<Name>.Active` app setting says; on when it was never set.
+     * Whether the module is off for a kingdom that has made no choice.
+     */
+    public static function isDefaultOff(string $name): bool
+    {
+        return in_array(self::canonicalName($name), self::DEFAULT_OFF, true);
+    }
+
+    /**
+     * What the kingdom's own `Plugin.<Name>.Active` app setting says. When it was never set, a module
+     * is on unless it is default-off.
      */
     public static function inheritedSetting(string $name): bool
     {
@@ -78,10 +92,10 @@ final class ModuleAvailability
             assert($table instanceof AppSettingsTable);
             $value = $table->getSetting('Plugin.' . $module . '.Active');
         } catch (DatabaseException | MissingConnectionException | PDOException) {
-            return true;
+            return !self::isDefaultOff($module);
         }
 
-        return $value === null || $value === 'yes';
+        return $value === null ? !self::isDefaultOff($module) : $value === 'yes';
     }
 
     /**

@@ -1,0 +1,20 @@
+{
+    "name": "kmp/reports",
+    "description": "Reports module for KMP - officer report forms, schedules and submissions",
+    "type": "cakephp-plugin",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "cakephp/cakephp": "^5.0.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "Reports\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Reports\\Test\\": "tests/"
+        }
+    }
+}

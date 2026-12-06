@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Test\TestCase\Services\Platform;
 
+use App\Services\ModuleAvailability;
 use App\Services\Platform\TenantConfigSchema;
 use Cake\TestSuite\TestCase;
 use InvalidArgumentException;
@@ -58,6 +59,24 @@ class TenantConfigSchemaModulesTest extends TestCase
 
         $this->assertSame(['awards' => false], $config['modules']);
         $this->assertSame('tenants/example', $config['documents']['blob_prefix']);
+    }
+
+    public function testEveryModuleHasAFormField(): void
+    {
+        $schema = new TenantConfigSchema();
+        $stored = ['modules' => []];
+        foreach (ModuleAvailability::MODULES as $module) {
+            $stored['modules'][ModuleAvailability::configKey($module)] = true;
+        }
+
+        $form = $schema->toFormData($stored);
+
+        $expected = $stored['modules'];
+        $actual = $schema->safeConfig($stored)['modules'];
+        ksort($expected);
+        ksort($actual);
+        $this->assertSame($expected, $actual);
+        $this->assertSame(TenantConfigSchema::MODULE_ENABLED, $form['module_reports']);
     }
 
     public function testUnknownChoiceIsRejected(): void

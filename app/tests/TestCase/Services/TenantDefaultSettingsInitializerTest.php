@@ -85,6 +85,7 @@ class TenantDefaultSettingsInitializerTest extends BaseTestCase
         foreach (['Activities', 'Officers', 'Awards', 'Waivers', 'Queue', 'GitHubIssueSubmitter'] as $plugin) {
             $this->assertTrue(StaticHelpers::pluginEnabled($plugin), $plugin . ' should be enabled by default');
         }
+        $this->assertFalse(StaticHelpers::pluginEnabled('Reports'), 'Reports stays off until switched on');
     }
 
     public function testExistingValuesAreNeverOverwritten(): void

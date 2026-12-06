@@ -26,6 +26,7 @@
                     <path>plugins/GitHubIssueSubmitter/src</path>
                     <path>plugins/Officers/src</path>
                     <path>plugins/Queue/src</path>
+                    <path>plugins/Reports/src</path>
                     <path>plugins/Waivers/src</path>
                 </source>
                 <ignore hidden="true" symlinks="true">
