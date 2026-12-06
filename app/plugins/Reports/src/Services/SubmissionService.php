@@ -5,10 +5,12 @@ namespace Reports\Services;
 
 use App\KMP\KmpIdentityInterface;
 use Cake\I18n\DateTime;
+use Cake\Log\Log;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use InvalidArgumentException;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Submission;
+use Throwable;
 
 /**
  * The only writer of submissions: drafts, submit, return, resubmit and review (design section 4).
@@ -23,14 +25,26 @@ final class SubmissionService
 
     private ?DataBlockSnapshot $snapshot;
 
+    private ?ReportTodos $todos;
+
+    private ?ReportNotifier $notifier;
+
     /**
      * @param \Reports\Services\AnswerValidator|null $validator Answer checks.
      * @param \Reports\Services\DataBlockSnapshot|null $snapshot Saves data block references and values on submit.
+     * @param \Reports\Services\ReportTodos|null $todos Completes and reopens the obligation's to-do.
+     * @param \Reports\Services\ReportNotifier|null $notifier Sends the submitted and returned emails.
      */
-    public function __construct(?AnswerValidator $validator = null, ?DataBlockSnapshot $snapshot = null)
-    {
+    public function __construct(
+        ?AnswerValidator $validator = null,
+        ?DataBlockSnapshot $snapshot = null,
+        ?ReportTodos $todos = null,
+        ?ReportNotifier $notifier = null,
+    ) {
         $this->validator = $validator ?? new AnswerValidator();
         $this->snapshot = $snapshot;
+        $this->todos = $todos;
+        $this->notifier = $notifier;
     }
 
     /**
@@ -144,6 +158,14 @@ final class SubmissionService
             }
         });
 
+        $this->afterCommit('submitted', function () use ($submission, $memberId, $user): void {
+            if ($submission->obligation_id === null) {
+                return;
+            }
+            $this->todos?->complete((int)$submission->obligation_id, $memberId);
+            $this->notifier?->submitted($submission, $this->obligationOf($submission), $user->getAsMember());
+        });
+
         return [];
     }
 
@@ -174,6 +196,14 @@ final class SubmissionService
                     ['id' => $submission->obligation_id],
                 );
             }
+        });
+
+        $this->afterCommit('returned', function () use ($submission, $user, $comment): void {
+            if ($submission->obligation_id === null) {
+                return;
+            }
+            $this->todos?->reopen((int)$submission->obligation_id, (int)$user->getIdentifier());
+            $this->notifier?->returned($submission, $this->obligationOf($submission), $user->getAsMember(), $comment);
         });
     }
 
@@ -207,6 +237,32 @@ final class SubmissionService
             ?? $this->fetchTable('Reports.FormVersions')->get($submission->form_version_id);
 
         return (array)$version->schema;
+    }
+
+    /**
+     * To-do and email follow-ups, after the change is saved. A failure here is logged and never undoes it.
+     */
+    private function afterCommit(string $event, callable $work): void
+    {
+        if ($this->todos === null && $this->notifier === null) {
+            return;
+        }
+        try {
+            $work();
+        } catch (Throwable $e) {
+            Log::error(sprintf('Reports: follow-up after report %s failed: %s', $event, $e->getMessage()));
+        }
+    }
+
+    /**
+     * The submission's obligation with what emails need.
+     */
+    private function obligationOf(Submission $submission): Obligation
+    {
+        return $this->fetchTable('Reports.Obligations')->get(
+            $submission->obligation_id,
+            contain: ['Forms', 'Offices', 'Branches', 'Schedules'],
+        );
     }
 
     /**

@@ -204,7 +204,7 @@ $tabs = [
 
         <div class="tab-pane fade" id="nav-schedules" role="tabpanel" aria-labelledby="nav-schedules-tab"
             data-detail-tabs-target="tabContent">
-            <?= $this->element('Reports.form_schedules', compact('form', 'schedules', 'canEdit')) ?>
+            <?= $this->element('Reports.form_schedules', compact('form', 'schedules', 'canEdit', 'sampleBranches')) ?>
         </div>
 
         <div class="tab-pane fade" id="nav-versions" role="tabpanel" aria-labelledby="nav-versions-tab"

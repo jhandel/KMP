@@ -36,6 +36,8 @@ final class ReportEligibilityService
 
     private OfficeReach $reach;
 
+    private ScheduleCoverage $coverage;
+
     /**
      * @var array<string, bool>
      */
@@ -49,6 +51,7 @@ final class ReportEligibilityService
     {
         $this->obligations = $obligations ?? new ObligationService();
         $this->reach = $reach ?? new OfficeReach();
+        $this->coverage = new ScheduleCoverage();
     }
 
     /**
@@ -141,8 +144,12 @@ final class ReportEligibilityService
 
         // Open the current period wherever the member can file it.
         $periods = $this->obligations->periods();
+        $today = $periods->localDate($now ?? DateTime::now());
         foreach ($pairs as [$officeId, $branchId]) {
             foreach ($schedules[$officeId] ?? [] as $schedule) {
+                if ($this->coverage->isExempt($schedule, $branchId, $today)) {
+                    continue;
+                }
                 $period = $periods->latestOpened($schedule, $now);
                 if ($period === null) {
                     continue;
@@ -160,7 +167,7 @@ final class ReportEligibilityService
                     continue;
                 }
                 $standIn = in_array($capacity, self::STAND_IN_CAPACITIES, true);
-                if ($standIn && !$this->isExpected($schedule, $branchId, $now)) {
+                if ($standIn && !$this->coverage->expects($schedule, $branchId, $today, $now)) {
                     continue;
                 }
                 $this->obligations->ensure($schedule, $branchId, $period, $now);
@@ -283,34 +290,6 @@ final class ReportEligibilityService
         return $this->vacancy[$key] ??= $this->fetchTable('Officers.Officers')->find('current', effectiveDate: $now)
             ->where(['Officers.office_id' => $officeId, 'Officers.branch_id' => $branchId])
             ->count() === 0;
-    }
-
-    /**
-     * Whether an empty office is still expected to report at a branch (design section 8): it is a required
-     * office for that kind of branch, or it was held there within the schedule's grace period.
-     */
-    private function isExpected(Schedule $schedule, int $branchId, ?DateTime $now): bool
-    {
-        /** @var \Officers\Model\Entity\Office $office */
-        $office = $this->fetchTable('Officers.Offices')->get($schedule->office_id);
-        if ($office->required_office) {
-            $branch = $this->fetchTable('Branches')->find()
-                ->select(['type'])
-                ->where(['id' => $branchId])
-                ->enableHydration(false)
-                ->first();
-            $types = $office->branch_types;
-            if ($types === [] || in_array($branch['type'] ?? null, $types, true)) {
-                return true;
-            }
-        }
-        $grace = max(0, (int)($schedule->vacancy_grace_months ?? 12));
-
-        return $this->fetchTable('Officers.Officers')->exists([
-            'Officers.office_id' => $schedule->office_id,
-            'Officers.branch_id' => $branchId,
-            'Officers.expires_on >=' => ($now ?? DateTime::now())->subMonths($grace),
-        ]);
     }
 
     /**

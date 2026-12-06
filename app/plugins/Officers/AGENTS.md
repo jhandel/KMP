@@ -34,6 +34,12 @@ Own officer assignment management, department and office hierarchy, roster APIs,
   workflows keep working. An ER hire conflicts only with ER rows; a primary hire conflicts with all rows. Use
   "ER" or "Emergency Replacement" only, and label ER holders with `Officer::labelOfficeName()` wherever an
   office holder is shown. See `docs/5.1-officers-plugin.md`.
+- `ReportingChain` is the one place that works out who an office reports to: a deputy reports to the office it
+  deputises for at the same branch, otherwise `reports_to_id` at the compatible branch above, climbing to a filled
+  branch when `can_skip_report` is set. Hiring (`DefaultOfficerManager`, `OfficerWorkflowActions`) and the Reports
+  module both use it, and it works for vacant offices. `OfficeContactAddress` gives an office's address at a
+  branch: the assignment's `email_address`, else `default_contact_address` at the branch or department domain,
+  else the holder's own email.
 - Navigation and branch API data stay registered through the module's providers; tabs on member and branch pages come from `OfficersViewCellProvider`, composed by `App\Services\ModuleTabs`.
 - Settings use `Officer.*` and `Plugin.Officers.*` keys through `StaticHelpers`.
 - Hiring lookup options must distinguish same-name accounts with textual membership verification,

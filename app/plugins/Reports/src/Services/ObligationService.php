@@ -10,15 +10,20 @@ use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Schedule;
 
 /**
- * Creates and finds obligations. Phase 3 creates the current period's obligation when someone who can
- * file it opens their reports; the hourly generator will later create the same rows ahead of time.
- * Both rely on the unique (schedule, branch, period) index, so creating twice returns the same row.
+ * Creates and finds obligations. The hourly generator creates them at every expected branch, and My Reports
+ * creates the current period's obligation when someone who can file it gets there first. Both rely on the
+ * unique (schedule, branch, period) index, so creating twice returns the same row.
  */
 final class ObligationService
 {
     use LocatorAwareTrait;
 
     private ReportPeriods $periods;
+
+    /**
+     * Whether the last `ensure` call inserted a row.
+     */
+    private bool $created = false;
 
     /**
      * @param \Reports\Services\ReportPeriods|null $periods Period calculator.
@@ -53,10 +58,11 @@ final class ObligationService
     /**
      * The obligation for one period of a schedule at a branch, created if missing.
      *
-     * @param array{period_start: \Cake\I18n\Date, period_end: \Cake\I18n\Date, opens_at: \Cake\I18n\DateTime, due_at: \Cake\I18n\DateTime} $period Period dates.
+     * @param array{period_start: \Cake\I18n\Date, period_end: \Cake\I18n\Date, opens_at: \Cake\I18n\DateTime, due_at: \Cake\I18n\DateTime, warrant_period_id?: int|null} $period Period dates.
      */
     public function ensure(Schedule $schedule, int $branchId, array $period, ?DateTime $now = null): Obligation
     {
+        $this->created = false;
         $existing = $this->find((int)$schedule->id, $branchId, $period);
         if ($existing !== null) {
             return $existing;
@@ -69,6 +75,7 @@ final class ObligationService
             'schedule_id' => $schedule->id,
             'office_id' => $schedule->office_id,
             'branch_id' => $branchId,
+            'warrant_period_id' => $period['warrant_period_id'] ?? null,
             'period_start' => $period['period_start'],
             'period_end' => $period['period_end'],
             'opens_at' => $period['opens_at'],
@@ -87,8 +94,17 @@ final class ObligationService
 
             return $existing;
         }
+        $this->created = true;
 
         return $obligation;
+    }
+
+    /**
+     * Whether the last `ensure` call created the obligation.
+     */
+    public function lastCreated(): bool
+    {
+        return $this->created;
     }
 
     /**

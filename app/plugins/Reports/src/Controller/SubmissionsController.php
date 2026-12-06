@@ -15,7 +15,9 @@ use Reports\Services\DataBlocks;
 use Reports\Services\DataBlockSnapshot;
 use Reports\Services\PickerOptions;
 use Reports\Services\ReportEligibilityService;
+use Reports\Services\ReportNotifier;
 use Reports\Services\ReportPeriods;
+use Reports\Services\ReportTodos;
 use Reports\Services\SubmissionAnswers;
 use Reports\Services\SubmissionService;
 
@@ -86,7 +88,7 @@ class SubmissionsController extends AppController
         if ($capacity === null) {
             throw new ForbiddenException(__('You can\'t file this report.'));
         }
-        $service = new SubmissionService(null, new DataBlockSnapshot());
+        $service = new SubmissionService(null, new DataBlockSnapshot(), new ReportTodos(), new ReportNotifier());
         $submission = $service->forObligation($obligation);
         if (!$submission->isEditable()) {
             return $this->redirect(['action' => 'view', $submission->id]);
@@ -187,7 +189,7 @@ class SubmissionsController extends AppController
         $submission = $this->loadSubmission($id);
         $this->Authorization->authorize($submission, 'return');
         try {
-            (new SubmissionService())->returnToFiler(
+            (new SubmissionService(null, null, new ReportTodos(), new ReportNotifier()))->returnToFiler(
                 $submission,
                 $this->identity(),
                 (string)$this->request->getData('comment'),

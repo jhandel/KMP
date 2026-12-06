@@ -53,5 +53,7 @@ class ObligationsTable extends BaseTable
             'className' => 'Reports.Submissions',
             'foreignKey' => 'submission_id',
         ]);
+
+        $this->setJsonColumnTypesIfPresent(['reminders_sent']);
     }
 }

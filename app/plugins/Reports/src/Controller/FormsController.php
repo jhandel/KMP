@@ -16,6 +16,7 @@ use JsonException;
 use Reports\KMP\GridColumns\FormsGridColumns;
 use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Obligation;
+use Reports\Model\Entity\Schedule;
 use Reports\Policy\FormPolicy;
 use Reports\Services\DataBlocks;
 use Reports\Services\FormSchema;
@@ -24,6 +25,7 @@ use Reports\Services\FormVersionService;
 use Reports\Services\PickerOptions;
 use Reports\Services\ReportDataSources;
 use Reports\Services\ReportPeriods;
+use Reports\Services\ScheduleCoverage;
 
 /**
  * Report form designer: the forms list, form details and the designer tabs (Fields, Logic,
@@ -515,14 +517,31 @@ class FormsController extends AppController
     private function scheduleRows(Form $form): array
     {
         $periods = new ReportPeriods();
+        $coverage = new ScheduleCoverage();
+        $today = $periods->localDate(DateTime::now());
         $rows = [];
         $schedules = $this->fetchTable('Reports.Schedules')->find()
-            ->contain(['Offices'])
+            ->contain(['Offices', 'Exemptions' => ['Branches', 'sort' => ['Branches.name' => 'ASC']]])
             ->where(['Schedules.form_id' => $form->id])
             ->orderBy(['Offices.name' => 'ASC'])
             ->all();
         foreach ($schedules as $schedule) {
-            $rows[] = ['schedule' => $schedule, 'current' => $periods->latestOpened($schedule)];
+            $upcoming = $periods->upcoming($schedule, 6);
+            $branchIds = $coverage->branches($schedule, $today);
+            $branchNames = $branchIds === [] ? [] : $this->fetchTable('Branches')->find('list')
+                ->where(['id IN' => $branchIds])
+                ->orderBy(['name' => 'ASC'])
+                ->toArray();
+            $lastEnd = $upcoming === [] ? null : end($upcoming)['period_end'];
+            $rows[] = [
+                'schedule' => $schedule,
+                'current' => $periods->latestOpened($schedule),
+                'upcoming' => $upcoming,
+                'branches' => array_values($branchNames),
+                // Warrant periods are entered by hand; warn when none reaches about a year ahead.
+                'warrantGap' => $schedule->cadence === Schedule::PER_WARRANT_PERIOD
+                    && ($lastEnd === null || $lastEnd < $today->addMonths(12)),
+            ];
         }
 
         return $rows;

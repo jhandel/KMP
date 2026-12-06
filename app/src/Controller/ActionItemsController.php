@@ -14,6 +14,8 @@ use Awards\Services\BestowalCourtSlotService;
 use Cake\Http\Response;
 use Cake\ORM\Query\SelectQuery;
 use Cake\Routing\Router;
+use Reports\Services\ReportTodoDescriptors;
+use Reports\Services\ReportTodos;
 use Throwable;
 
 /**
@@ -563,7 +565,14 @@ class ActionItemsController extends AppController
         $descriptors = [];
         foreach ($idsByType as $type => $idMap) {
             $ids = array_keys($idMap);
-            $batch = $type === 'Awards.Bestowals' ? $this->loadBestowalDescriptors($ids) : [];
+            $batch = match ($type) {
+                'Awards.Bestowals' => $this->loadBestowalDescriptors($ids),
+                ReportTodos::ENTITY_TYPE => (new ReportTodoDescriptors())->forIds(
+                    $ids,
+                    $this->request->getAttribute('identity'),
+                ),
+                default => [],
+            };
             foreach ($ids as $id) {
                 $descriptors[$type . ':' . $id] = $batch[$id]
                     ?? $this->genericOwnerDescriptor($type, $id);

@@ -321,7 +321,8 @@ A schedule binds one form to one office. It applies at the branches where that o
 
 **The generator**
 
-- A `reports generate` command runs hourly. It creates upcoming obligations for schedules and triggers, opens them, sends reminders and overdue notices, and builds digests. It is idempotent, so running it more often changes nothing.
+- The `reports_generate` command runs hourly. It creates each schedule's obligations once their period opens (a run that was missed is caught up for up to 35 days), gives open obligations their to-do, sends the open, reminder and overdue notices, and builds digests. It is idempotent, so running it more often changes nothing.
+- Open notices go only for reports that opened in the last 7 days. When several reminder days passed while the job was down, only the latest reminder is sent, and one more than a day old is only marked sent.
 - It is added to the platform schedule allowlist and seeded as one `platform_schedules` row. That row runs for every active kingdom on a UTC clock, which is why the command runs hourly and applies each kingdom's time zone itself.
 - The command exits straight away for a kingdom where the Reports module is off. The dispatcher builds commands without dependency injection, so the command constructs its own services.
 
@@ -337,7 +338,7 @@ An upline or admin can also exempt a branch from a schedule, with a reason and a
 **Other rules**
 
 - **Mid-period changes:** the obligation belongs to the office, so whoever holds it when it opens gets the to-do. Someone who held the office during the period can still file that period's report (section 9).
-- **Excusing:** an upline or admin can excuse a single obligation with a reason.
+- **Excusing:** an upline or admin can excuse a single obligation with a reason. The screen for it comes in phase 5 with the compliance view; excusing cancels the to-do.
 - **Schedule edits:** changing a schedule affects obligations that have not opened yet. Open and submitted ones keep their dates.
 
 ## 9. Who can submit
@@ -709,6 +710,7 @@ Decided on 2026-12-05:
 | 19 | Reports about a person | No access for the person a report is about, or a minor's guardian, unless they filed it or qualify another way |
 | 20 | Data retention | Retention policies per form and per section of a form (section 11). No default period, so nothing is removed until a kingdom sets one. |
 | 21 | Schedules in phase 3 | Decided 2026-12-06. Phase 3 ships the schedules table and a basic editor. Until the phase 4 generator exists, an obligation for the current period is created when someone who can file it opens My Reports. Uplines therefore see a vacant office's report only after the generator creates it. |
+| 22 | Phase 4 scope | Decided 2026-12-06. The command is `reports_generate`, matching the other scheduler commands. It creates obligations when their period opens rather than ahead of time, so the designer's calendar preview, not upcoming rows, shows what is coming. Extra recipients, conditional recipients, the routing tester and the recipient list before submitting are deferred: phase 4 notifies the filer, the office and the reporting chain. The excusing screen moves to phase 5. The upline digest goes out once a day after 07:00 kingdom time. Email links use the kingdom's primary host. On-demand creation from My Reports stays as a fallback. |
 
 Open:
 

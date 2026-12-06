@@ -180,62 +180,7 @@ class OfficerWorkflowActions
      */
     private function calculateReportingFields(object $office, object $officer): array
     {
-        $result = [
-            'reports_to_office_id' => null,
-            'reports_to_branch_id' => null,
-            'deputy_to_office_id' => null,
-            'deputy_to_branch_id' => null,
-        ];
-
-        if ($office->deputy_to_id != null) {
-            $result['deputy_to_branch_id'] = $officer->branch_id;
-            $result['deputy_to_office_id'] = $office->deputy_to_id;
-            $result['reports_to_branch_id'] = $officer->branch_id;
-            $result['reports_to_office_id'] = $office->deputy_to_id;
-        } else {
-            $result['reports_to_office_id'] = $office->reports_to_id;
-            $branchTable = TableRegistry::getTableLocator()->get('Branches');
-            $branch = $branchTable->get($officer->branch_id);
-
-            if ($branch->parent_id != null) {
-                $officesTable = TableRegistry::getTableLocator()->get('Officers.Offices');
-
-                if (!$office->can_skip_report) {
-                    $result['reports_to_branch_id'] = $officesTable->findCompatibleBranchForOffice(
-                        $branch->parent_id,
-                        $office->reports_to_id,
-                    );
-                } else {
-                    $officerTable = TableRegistry::getTableLocator()->get('Officers.Officers');
-                    $currentBranchId = $branch->parent_id;
-                    $previousBranchId = $officer->branch_id;
-                    $found = false;
-
-                    while ($currentBranchId != null) {
-                        $count = $officerTable->find('Current')
-                            ->where(['branch_id' => $currentBranchId, 'office_id' => $office->reports_to_id])
-                            ->count();
-                        if ($count > 0) {
-                            $result['reports_to_branch_id'] = $currentBranchId;
-                            $found = true;
-                            break;
-                        }
-                        $previousBranchId = $currentBranchId;
-                        $currentBranch = $branchTable->get($currentBranchId);
-                        $currentBranchId = $currentBranch->parent_id;
-                    }
-
-                    if (!$found) {
-                        $result['reports_to_branch_id'] = $officesTable->findCompatibleBranchForOffice(
-                            $previousBranchId,
-                            $office->reports_to_id,
-                        );
-                    }
-                }
-            }
-        }
-
-        return $result;
+        return (new ReportingChain())->reportingFields($office, (int)$officer->branch_id);
     }
 
     /**

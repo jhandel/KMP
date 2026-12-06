@@ -6,7 +6,8 @@ namespace Reports\Model\Entity;
 use App\Model\Entity\BaseEntity;
 
 /**
- * A report form due for an office on a cadence. Phase 3 fills obligations on demand; the generator later creates them ahead.
+ * A report form due for an office on a cadence. The hourly generator creates its obligations at the branches where
+ * the office is expected; My Reports also creates the current one on demand.
  *
  * @property int $id
  * @property int $form_id
@@ -30,11 +31,21 @@ use App\Model\Entity\BaseEntity;
  */
 class Schedule extends BaseEntity
 {
+    /** Periods follow the kingdom's warrant periods instead of the calendar. */
+    public const PER_WARRANT_PERIOD = 'per_warrant_period';
+
     public const CADENCES = [
         'monthly' => 'Monthly',
         'quarterly' => 'Quarterly',
         'half_yearly' => 'Half-yearly',
         'annual' => 'Annual',
+        self::PER_WARRANT_PERIOD => 'Per warrant period',
+    ];
+
+    public const UPLINE_NOTICES = [
+        'digest' => 'In a daily summary',
+        'immediate' => 'Straight away',
+        'none' => 'No email',
     ];
 
     /** Months in one period of each cadence. */
@@ -62,6 +73,11 @@ class Schedule extends BaseEntity
         'allow_deputies' => true,
         'stand_in_policy' => true,
         'stand_in_config' => true,
+        'reminder_days' => true,
+        'vacancy_grace_months' => true,
+        'upline_notice' => true,
+        'starts_on' => true,
+        'ends_on' => true,
         'active' => true,
     ];
 }

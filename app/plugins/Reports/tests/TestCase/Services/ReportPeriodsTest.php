@@ -89,4 +89,71 @@ class ReportPeriodsTest extends TestCase
         $this->assertNull($periods->latestOpened($monthly, new DateTime('2026-12-06 12:00:00')));
         $this->assertNotNull($periods->latestOpened($monthly, new DateTime('2026-12-28 12:00:00')));
     }
+
+    public function testTheKingdomTimeZoneDecidesWhenAReportOpens(): void
+    {
+        $monthly = $this->schedule('monthly');
+        // December's report opens at midnight on 27 December, kingdom time.
+        $instant = new DateTime('2026-12-26 12:00:00');
+
+        $auckland = (new ReportPeriods('Pacific/Auckland'))->latestOpened($monthly, $instant);
+        $chicago = (new ReportPeriods('America/Chicago'))->latestOpened($monthly, $instant);
+
+        $this->assertSame('2026-12-01', $auckland['period_start']->format('Y-m-d'));
+        $this->assertSame('2026-11-01', $chicago['period_start']->format('Y-m-d'));
+        $this->assertSame('2026-12-26 11:00:00', $auckland['opens_at']->format('Y-m-d H:i:s'));
+    }
+
+    public function testOpenedSinceListsNewestFirstAndStopsAtTheCutOff(): void
+    {
+        $periods = new ReportPeriods('UTC');
+        $quarterly = $this->schedule('quarterly', 1, 15, 30);
+
+        $opened = $periods->openedSince(
+            $quarterly,
+            new DateTime('2026-03-01 00:00:00'),
+            new DateTime('2026-12-06 12:00:00'),
+        );
+
+        // Quarters are due 15 days after they end and open 30 days before that.
+        $this->assertSame(
+            ['2026-07-01', '2026-04-01', '2026-01-01'],
+            array_map(fn($p) => $p['period_start']->format('Y-m-d'), $opened),
+        );
+        $this->assertSame('2026-09-15 00:00:00', $opened[0]['opens_at']->format('Y-m-d H:i:s'));
+        $this->assertCount(1, $periods->openedSince(
+            $quarterly,
+            new DateTime('2026-03-01 00:00:00'),
+            new DateTime('2026-12-06 12:00:00'),
+            1,
+        ));
+    }
+
+    public function testUpcomingStartsAtTheOpenPeriodAndHonoursTheEndDate(): void
+    {
+        $periods = new ReportPeriods('UTC');
+        $monthly = $this->schedule('monthly');
+        $now = new DateTime('2026-12-06 12:00:00');
+
+        $upcoming = $periods->upcoming($monthly, 3, $now);
+        $this->assertSame(
+            ['2026-11-01', '2026-12-01', '2027-01-01'],
+            array_map(fn($p) => $p['period_start']->format('Y-m-d'), $upcoming),
+        );
+
+        $monthly->ends_on = new Date('2026-12-15');
+        $this->assertCount(2, $periods->upcoming($monthly, 6, $now));
+    }
+
+    public function testLabelsNameMonthsQuartersAndOddRanges(): void
+    {
+        $this->assertSame('November 2026', ReportPeriods::label(new Date('2026-11-01'), new Date('2026-11-30')));
+        $this->assertSame('Jan–Mar 2026', ReportPeriods::label(new Date('2026-01-01'), new Date('2026-03-31')));
+        $this->assertSame('Dec 2026 – Feb 2027', ReportPeriods::label(new Date('2026-12-01'), new Date('2027-02-28')));
+        $this->assertSame(
+            '19 Jul 2025 – 31 Dec 2025',
+            ReportPeriods::label(new Date('2025-07-19'), new Date('2025-12-31')),
+        );
+        $this->assertSame('', ReportPeriods::label(null, null));
+    }
 }

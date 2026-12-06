@@ -70,76 +70,8 @@ class DefaultOfficerManager implements OfficerManagerInterface
      */
     private function _calculateOfficerReportingFields($office, $officer): array
     {
-        $result = [
-            'reports_to_office_id' => null,
-            'reports_to_branch_id' => null,
-            'deputy_to_office_id' => null,
-            'deputy_to_branch_id' => null,
-            'deputy_description' => $officer->deputy_description ?? null,
-        ];
-
-        if ($office->deputy_to_id != null) {
-            // Deputy assignment - reports to the same office they're deputy to
-            $result['deputy_to_branch_id'] = $officer->branch_id;
-            $result['deputy_to_office_id'] = $office->deputy_to_id;
-            $result['reports_to_branch_id'] = $officer->branch_id;
-            $result['reports_to_office_id'] = $office->deputy_to_id;
-        } else {
-            // Regular reporting assignment
-            $result['reports_to_office_id'] = $office->reports_to_id;
-            $branchTable = TableRegistry::getTableLocator()->get('Branches');
-            $branch = $branchTable->get($officer->branch_id);
-
-            if ($branch->parent_id != null) {
-                // Use the new compatibility checking method to find the right branch
-                // This ensures the reports_to_office can actually exist in the reports_to_branch
-                $officesTable = TableRegistry::getTableLocator()->get('Officers.Offices');
-
-                if (!$office->can_skip_report) {
-                    // For offices that can't skip reporting, find the compatible parent branch
-                    // starting from the immediate parent
-                    $compatibleBranchId = $officesTable->findCompatibleBranchForOffice(
-                        $branch->parent_id,
-                        $office->reports_to_id,
-                    );
-                    $result['reports_to_branch_id'] = $compatibleBranchId;
-                } else {
-                    // For offices that can skip reporting, first try to find a branch
-                    // where this office is actually filled
-                    $officerTable = TableRegistry::getTableLocator()->get('Officers.Officers');
-                    $currentBranchId = $branch->parent_id;
-                    $previousBranchId = $officer->branch_id;
-                    $setReportsToBranch = false;
-
-                    while ($currentBranchId != null) {
-                        $officersCount = $officerTable->find('Current')
-                            ->where(['branch_id' => $currentBranchId, 'office_id' => $office->reports_to_id])
-                            ->count();
-                        if ($officersCount > 0) {
-                            $result['reports_to_branch_id'] = $currentBranchId;
-                            $setReportsToBranch = true;
-                            break;
-                        }
-                        $previousBranchId = $currentBranchId;
-                        $currentBranch = $branchTable->get($currentBranchId);
-                        $currentBranchId = $currentBranch->parent_id;
-                    }
-
-                    // If no filled office found, use compatibility checking
-                    if (!$setReportsToBranch) {
-                        $compatibleBranchId = $officesTable->findCompatibleBranchForOffice(
-                            $previousBranchId,
-                            $office->reports_to_id,
-                        );
-                        $result['reports_to_branch_id'] = $compatibleBranchId;
-                    }
-                }
-            } else {
-                $result['reports_to_branch_id'] = null;
-            }
-        }
-
-        return $result;
+        return (new ReportingChain())->reportingFields($office, (int)$officer->branch_id)
+            + ['deputy_description' => $officer->deputy_description ?? null];
     }
 
     /**

@@ -21,6 +21,7 @@ use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOutput;
 use Cake\Log\Log;
 use InvalidArgumentException;
+use Reports\Command\GenerateCommand;
 use RuntimeException;
 
 class AllowlistedPlatformScheduleDispatcher implements PlatformScheduleDispatcherInterface
@@ -53,6 +54,7 @@ class AllowlistedPlatformScheduleDispatcher implements PlatformScheduleDispatche
         'platform_backups_prune' => PlatformBackupsPruneCommand::class,
         'platform_jobs_prune' => PlatformJobsPruneCommand::class,
         'platform_metrics_prune' => PlatformMetricsPruneCommand::class,
+        'reports_generate' => GenerateCommand::class,
     ];
 
     /**
@@ -203,6 +205,10 @@ class AllowlistedPlatformScheduleDispatcher implements PlatformScheduleDispatche
 
         if ($command instanceof GridSubscriptionsEnqueueCommand) {
             return $command->lastQueued();
+        }
+
+        if ($command instanceof GenerateCommand) {
+            return $command->lastWork();
         }
 
         return 1;

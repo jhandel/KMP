@@ -188,6 +188,56 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $this->assertRecordNotExists('reports_schedules', ['id' => $added->id]);
     }
 
+    public function testWhenItsDueTabShowsPeriodsBranchesAndExcusedBranches(): void
+    {
+        $schedules = $this->getTableLocator()->get('Reports.Schedules');
+        $this->schedule->reminder_days = [7];
+        $schedules->saveOrFail($this->schedule);
+        $this->authenticateAsSuperUser();
+
+        $this->post('/reports/schedules/exempt/' . $this->schedule->id, [
+            'branch_id' => self::ELFSEA,
+            'reason' => 'Group is in abeyance',
+            'until' => '',
+        ]);
+        $this->assertRedirectContains('/reports/forms/view/' . $this->formId);
+        $exemption = $this->getTableLocator()->get('Reports.ScheduleExemptions')->find()
+            ->where(['schedule_id' => $this->schedule->id, 'branch_id' => self::ELFSEA])
+            ->firstOrFail();
+        $this->assertNull($exemption->until);
+
+        $this->get('/reports/forms/view/' . $this->formId);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Next periods');
+        $this->assertResponseContains('Open now');
+        $this->assertResponseContains('Expected from');
+        $this->assertResponseContains('Barony of Stargate');
+        $this->assertResponseContains('Group is in abeyance');
+        $this->assertResponseContains('for="exempt-' . $this->schedule->id . '-reason"');
+
+        $this->post(
+            ['plugin' => 'Reports', 'controller' => 'Schedules', 'action' => 'removeExemption', $exemption->id],
+        );
+        $this->assertRedirectContains('/reports/forms/view/' . $this->formId);
+        $this->assertRecordNotExists('reports_schedule_exemptions', ['id' => $exemption->id]);
+
+        $this->post('/reports/schedules/exempt/' . $this->schedule->id, ['branch_id' => self::ELFSEA, 'reason' => '']);
+        $this->assertRecordNotExists('reports_schedule_exemptions', ['schedule_id' => $this->schedule->id]);
+    }
+
+    public function testMembersWhoCannotEditTheFormCannotExcuseBranches(): void
+    {
+        $this->authenticateAsMember(self::FILER);
+
+        $this->post('/reports/schedules/exempt/' . $this->schedule->id, [
+            'branch_id' => self::ELFSEA,
+            'reason' => 'Skip us',
+        ]);
+
+        $this->assertRedirectContains('/pages/unauthorized');
+        $this->assertRecordNotExists('reports_schedule_exemptions', ['schedule_id' => $this->schedule->id]);
+    }
+
     public function testMembersWhoCannotEditTheFormCannotSchedule(): void
     {
         $this->authenticateAsMember(self::FILER);

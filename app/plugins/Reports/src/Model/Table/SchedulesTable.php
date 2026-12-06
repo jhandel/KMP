@@ -46,6 +46,11 @@ class SchedulesTable extends BaseTable
             'className' => 'Reports.Obligations',
             'foreignKey' => 'schedule_id',
         ]);
+        $this->hasMany('Exemptions', [
+            'className' => 'Reports.ScheduleExemptions',
+            'foreignKey' => 'schedule_id',
+            'dependent' => true,
+        ]);
 
         $this->setJsonColumnTypesIfPresent(['reminder_days', 'stand_in_config', 'extra_recipients']);
     }
@@ -72,6 +77,40 @@ class SchedulesTable extends BaseTable
                 array_keys(Schedule::STAND_IN_POLICIES),
                 __('Choose who else may file when the office can\'t.'),
             )
+            ->integer('vacancy_grace_months')
+            ->range('vacancy_grace_months', [0, 60], __('Use 0 to 60 months.'))
+            ->inList(
+                'upline_notice',
+                array_keys(Schedule::UPLINE_NOTICES),
+                __('Choose how higher offices hear about it.'),
+            )
+            ->date('starts_on', ['ymd'], __('Enter a date.'))
+            ->allowEmptyDate('starts_on')
+            ->date('ends_on', ['ymd'], __('Enter a date.'))
+            ->allowEmptyDate('ends_on')
+            ->add('ends_on', 'afterStart', [
+                'rule' => fn($value, $context) => empty($value) || empty($context['data']['starts_on'])
+                    || (string)$value >= (string)$context['data']['starts_on'],
+                'message' => __('The end date must be on or after the start date.'),
+            ])
+            ->add('reminder_days', 'days', [
+                'rule' => function ($value): bool {
+                    if ($value === null) {
+                        return true;
+                    }
+                    if (!is_array($value) || !array_is_list($value) || count($value) > 10) {
+                        return false;
+                    }
+                    foreach ($value as $day) {
+                        if (!is_int($day) || $day < -60 || $day > 120) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                },
+                'message' => __('List up to 10 whole numbers of days from -60 to 120, separated by commas.'),
+            ])
             ->boolean('active');
 
         return $validator;

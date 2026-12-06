@@ -90,6 +90,11 @@ class SubmissionsTable extends BaseTable
             'foreignKey' => 'submission_id',
             'dependent' => true,
         ]);
+        $this->hasMany('SubmissionRecipients', [
+            'className' => 'Reports.SubmissionRecipients',
+            'foreignKey' => 'submission_id',
+            'dependent' => true,
+        ]);
 
         $this->setJsonColumnTypesIfPresent(['answers']);
     }

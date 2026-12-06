@@ -3,14 +3,16 @@ declare(strict_types=1);
 
 namespace Reports;
 
+use App\Services\ActionItems\ActionItemCompletionFormRegistry;
 use App\Services\NavigationRegistry;
 use Cake\Core\BasePlugin;
 use Cake\Core\PluginApplicationInterface;
 use Cake\Routing\RouteBuilder;
 use Reports\Services\ReportsNavigationProvider;
+use Reports\Services\ReportTodoCompletionProvider;
 
 /**
- * Reports module: report forms, and later schedules, obligations and submissions.
+ * Reports module: report forms, schedules, obligations, submissions and their to-dos.
  *
  * Off for every kingdom until a platform admin switches it on (see `ModuleAvailability::DEFAULT_OFF`).
  */
@@ -28,6 +30,7 @@ class ReportsPlugin extends BasePlugin
             [],
             fn($user, $params) => ReportsNavigationProvider::getNavigationItems($user, $params),
         );
+        ActionItemCompletionFormRegistry::register('Reports', new ReportTodoCompletionProvider());
     }
 
     /**

@@ -26,6 +26,10 @@ use Cake\I18n\DateTime;
  * @property int|null $submission_id
  * @property int|null $excused_by
  * @property string|null $excused_reason
+ * @property \Cake\I18n\DateTime|null $excused_at
+ * @property \Cake\I18n\DateTime|null $opened_notice_at
+ * @property list<int>|null $reminders_sent
+ * @property \Cake\I18n\DateTime|null $overdue_notice_at
  * @property \Reports\Model\Entity\Form $form
  * @property \Reports\Model\Entity\Schedule|null $schedule
  * @property \Officers\Model\Entity\Office $office

@@ -10,6 +10,7 @@ declare(strict_types=1);
  * @var array<int, string> $offices
  * @var array<string, string> $cadences
  * @var array<string, string> $standInPolicies
+ * @var array<string, string> $uplineNotices
  */
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -55,7 +56,8 @@ for ($m = 1; $m <= 12; $m++) {
                     'type' => 'select',
                     'options' => $months,
                     'help' => __('For quarterly, half-yearly and annual reports. '
-                        . 'Quarters starting in December run Dec–Feb, Mar–May and so on.'),
+                        . 'Quarters starting in December run Dec–Feb, Mar–May and so on. '
+                        . 'Per warrant period follows the kingdom\'s warrant periods.'),
                 ]) ?>
             </div>
         </div>
@@ -75,6 +77,51 @@ for ($m = 1; $m <= 12; $m++) {
                     'type' => 'number',
                     'min' => 0,
                     'max' => 120,
+                ]) ?>
+            </div>
+        </div>
+
+        <?= $this->Form->control('reminder_days_text', [
+            'label' => __('Extra reminders (days before the due date)'),
+            'type' => 'text',
+            'value' => $this->request->getData('reminder_days_text')
+                ?? implode(', ', array_map('strval', (array)($schedule->reminder_days ?? []))),
+            'error' => $schedule->getError('reminder_days') ? implode(' ', $schedule->getError('reminder_days')) : null,
+            'help' => __('Separate with commas. 3 is three days before, 0 is the due date, -7 is a week late. '
+                . 'Everyone also gets an email when the report opens and when it becomes overdue.'),
+        ]) ?>
+
+        <div class="row">
+            <div class="col-md-6">
+                <?= $this->Form->control('upline_notice', [
+                    'label' => __('Offices above the next one hear about submitted reports'),
+                    'type' => 'select',
+                    'options' => $uplineNotices,
+                    'help' => __('The office directly above always gets an email straight away.'),
+                ]) ?>
+            </div>
+            <div class="col-md-6">
+                <?= $this->Form->control('vacancy_grace_months', [
+                    'label' => __('Keep expecting it from an empty office for this many months'),
+                    'type' => 'number',
+                    'min' => 0,
+                    'max' => 60,
+                    'help' => __('Required offices are always expected. Applies only when someone else may file.'),
+                ]) ?>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6">
+                <?= $this->Form->control('starts_on', [
+                    'label' => __('First period on or after (optional)'),
+                    'type' => 'date',
+                ]) ?>
+            </div>
+            <div class="col-md-6">
+                <?= $this->Form->control('ends_on', [
+                    'label' => __('Last period on or before (optional)'),
+                    'type' => 'date',
                 ]) ?>
             </div>
         </div>
