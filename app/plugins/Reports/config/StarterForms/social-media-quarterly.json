@@ -1,0 +1,79 @@
+{
+    "slug": "social-media-quarterly",
+    "name": "Social Media Quarterly Report",
+    "department": "Seneschallate",
+    "category": "Quarterly report",
+    "description": "Quarterly report from a branch social media officer on platforms, successes and plans.",
+    "replaces": [
+        "SMO Quarterly Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "platforms",
+                "title": "Platforms",
+                "fields": [
+                    {
+                        "key": "facebook_groups",
+                        "type": "textarea",
+                        "label": "Facebook groups (public and private)",
+                        "required": true,
+                        "help": "Current number of members in each group."
+                    },
+                    {
+                        "key": "facebook_page",
+                        "type": "textarea",
+                        "label": "Facebook page",
+                        "required": true,
+                        "help": "Current likes and followers, and links to any posts that did well."
+                    },
+                    {
+                        "key": "new_pages",
+                        "type": "textarea",
+                        "label": "New Facebook pages or groups created",
+                        "help": "Names and links."
+                    },
+                    {
+                        "key": "other_platforms",
+                        "type": "textarea",
+                        "label": "Other platforms",
+                        "help": "Names and links, including new accounts created."
+                    }
+                ]
+            },
+            {
+                "key": "quarter",
+                "title": "This quarter",
+                "fields": [
+                    {
+                        "key": "successes",
+                        "type": "textarea",
+                        "label": "Successes or other business to share",
+                        "required": true
+                    },
+                    {
+                        "key": "problems",
+                        "type": "textarea",
+                        "label": "Problems or concerns"
+                    },
+                    {
+                        "key": "plans",
+                        "type": "textarea",
+                        "label": "Plans for next quarter",
+                        "required": true
+                    },
+                    {
+                        "key": "comments",
+                        "type": "textarea",
+                        "label": "Other comments or information"
+                    },
+                    {
+                        "key": "questions",
+                        "type": "textarea",
+                        "label": "Questions for the Kingdom Social Media Officer"
+                    }
+                ]
+            }
+        ]
+    }
+}

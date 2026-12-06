@@ -1,0 +1,49 @@
+{
+    "slug": "seneschal-end-of-reign",
+    "name": "Seneschal End of Reign Report",
+    "department": "Seneschallate",
+    "category": "Half-year report",
+    "description": "Six-monthly report from a branch seneschal on guilds and the state of the group.",
+    "replaces": [
+        "Seneschal End of Reign Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "guilds",
+                "title": "Guilds",
+                "fields": [
+                    {
+                        "key": "active_guilds",
+                        "type": "number",
+                        "label": "How many guilds are active?",
+                        "min": 0,
+                        "integer": true
+                    },
+                    {
+                        "key": "guild_names",
+                        "type": "textarea",
+                        "label": "Names of the active guilds",
+                        "show_if": {
+                            "field": "active_guilds",
+                            "not_empty": true
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "group",
+                "title": "Your group",
+                "fields": [
+                    {
+                        "key": "group_comments",
+                        "type": "textarea",
+                        "label": "Tell us about your group",
+                        "required": true,
+                        "help": "What is distinctive about your group? What has improved in the last 12 months? Any major changes in size, activity or officer turnover? What problems might your group face?"
+                    }
+                ]
+            }
+        ]
+    }
+}

@@ -1,0 +1,126 @@
+{
+    "slug": "local-chatelaine",
+    "name": "Local Chatelaine Report",
+    "department": "Chatelaine",
+    "category": "Monthly report",
+    "description": "Monthly report from a local chatelaine on newcomers, upcoming demos and plans.",
+    "replaces": [
+        "Local Chatelaine Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "newcomer_activity",
+                "title": "Newcomers",
+                "fields": [
+                    {
+                        "key": "newcomers",
+                        "type": "number",
+                        "label": "About how many newcomers came this month?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "newcomer_classes",
+                        "type": "number",
+                        "label": "How many newcomer classes were held this month?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "retained_newcomers",
+                        "type": "number",
+                        "label": "About how many newcomers are 6 to 12 months into the game?",
+                        "min": 0,
+                        "integer": true,
+                        "help": "This tracks retention."
+                    },
+                    {
+                        "key": "interests",
+                        "type": "checklist",
+                        "label": "What have recent newcomers been most interested in?",
+                        "options": [
+                            "Community",
+                            "History",
+                            "A&S",
+                            "Chivalric combat",
+                            "Rapier and cut-and-thrust combat",
+                            "Archery",
+                            "Thrown weapons",
+                            "Siege",
+                            "Equestrian",
+                            "Service",
+                            "Camping",
+                            "Persona play",
+                            "Heraldry"
+                        ]
+                    }
+                ]
+            },
+            {
+                "key": "upcoming",
+                "title": "Coming up",
+                "fields": [
+                    {
+                        "key": "demo_soon",
+                        "type": "yes_no",
+                        "label": "Does your group have a demo or kingdom-level event in the next 3 to 6 months?",
+                        "required": true
+                    },
+                    {
+                        "key": "demo_ready",
+                        "type": "checklist",
+                        "label": "Which of these are ready?",
+                        "options": [
+                            "Event website created and up to date",
+                            "Kingdom calendar updated with the details",
+                            "Kingdom Facebook event created by the Kingdom Social Media Officer",
+                            "Newcomer plan created and Gold Key arranged"
+                        ],
+                        "show_if": {
+                            "field": "demo_soon",
+                            "equals": true
+                        }
+                    },
+                    {
+                        "key": "demo_help",
+                        "type": "textarea",
+                        "label": "More details, or help you need with any of these",
+                        "show_if": {
+                            "field": "demo_soon",
+                            "equals": true
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "month",
+                "title": "This month",
+                "fields": [
+                    {
+                        "key": "summary",
+                        "type": "textarea",
+                        "label": "Summary of the month and successes",
+                        "required": true,
+                        "help": "Demos, newcomer activities, and people who have helped."
+                    },
+                    {
+                        "key": "problems",
+                        "type": "textarea",
+                        "label": "Problem areas",
+                        "required": true,
+                        "help": "Roadblocks, or things you would like help with from your upline officers."
+                    },
+                    {
+                        "key": "plans",
+                        "type": "textarea",
+                        "label": "Plans for next month and overall goals",
+                        "required": true
+                    }
+                ]
+            }
+        ]
+    }
+}

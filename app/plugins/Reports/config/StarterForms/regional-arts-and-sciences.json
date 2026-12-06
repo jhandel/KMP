@@ -1,0 +1,92 @@
+{
+    "slug": "regional-arts-and-sciences",
+    "name": "Regional A&S Report",
+    "department": "Arts & Sciences",
+    "category": "Monthly report",
+    "description": "Monthly report from a regional Minister of Arts and Sciences, with a health rating for each group.",
+    "replaces": [
+        "Regional A&S Report Form"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "office",
+                "title": "State of the office",
+                "fields": [
+                    {
+                        "key": "state_of_office",
+                        "type": "radio",
+                        "label": "How is the office going?",
+                        "options": [
+                            "Everything is going great",
+                            "Things are going well overall, but I would like to talk to you when I see you next",
+                            "Things could be better. Call me when you can"
+                        ],
+                        "required": true
+                    },
+                    {
+                        "key": "projects",
+                        "type": "textarea",
+                        "label": "Notable projects in your region and who is working on them"
+                    }
+                ]
+            },
+            {
+                "key": "group_health",
+                "title": "Group health",
+                "fields": [
+                    {
+                        "key": "rating_guide",
+                        "type": "display_text",
+                        "text": "Rate each group's A&S health from 0 to 5.\n0: no report or activity, and no A&S minister\n1: individual activity only\n2: individual activity and a group project\n3: individual activity and a one-time A&S gathering outside a group project, such as sewing for a war or making site tokens\n4: individual activity and one or two recurring A&S meetups, such as guilds, craft nights, art before or after populace, or A&S at fighter practice\n5: individual activity and more than two recurring A&S meetups\nWe aim for baronies at 4 or more and smaller groups at 3 or more."
+                    },
+                    {
+                        "key": "group_ratings",
+                        "type": "table",
+                        "label": "Group health ratings",
+                        "columns": [
+                            {
+                                "key": "group",
+                                "type": "text",
+                                "label": "Group",
+                                "required": true
+                            },
+                            {
+                                "key": "rating",
+                                "type": "select",
+                                "label": "Rating",
+                                "options": [
+                                    "0",
+                                    "1",
+                                    "2",
+                                    "3",
+                                    "4",
+                                    "5"
+                                ],
+                                "required": true
+                            },
+                            {
+                                "key": "notes",
+                                "type": "text",
+                                "label": "Notes"
+                            }
+                        ],
+                        "min_rows": 1,
+                        "help": "Add a row for each group in your region."
+                    }
+                ]
+            },
+            {
+                "key": "final",
+                "title": "Final comments",
+                "fields": [
+                    {
+                        "key": "issues",
+                        "type": "textarea",
+                        "label": "Issues, needs or suggestions"
+                    }
+                ]
+            }
+        ]
+    }
+}

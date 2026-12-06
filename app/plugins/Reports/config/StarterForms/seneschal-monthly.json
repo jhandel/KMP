@@ -1,0 +1,118 @@
+{
+    "slug": "seneschal-monthly",
+    "name": "Seneschal Monthly Report",
+    "department": "Seneschallate",
+    "category": "Monthly report",
+    "description": "Monthly report from a branch seneschal on meetings, practices, media coverage and how the group is doing.",
+    "replaces": [
+        "Seneschal Monthly Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "officers",
+                "title": "Officers",
+                "fields": [
+                    {
+                        "key": "officer_changes",
+                        "type": "textarea",
+                        "label": "Officer changes or vacancies not yet recorded in KMP"
+                    }
+                ]
+            },
+            {
+                "key": "meetings",
+                "title": "Meetings",
+                "fields": [
+                    {
+                        "key": "populace_meetings",
+                        "type": "text",
+                        "label": "When does your group hold populace meetings?",
+                        "required": true,
+                        "help": "For example \"1st Monday\"."
+                    },
+                    {
+                        "key": "officer_meetings",
+                        "type": "text",
+                        "label": "When does your group hold officer meetings?",
+                        "required": true
+                    }
+                ]
+            },
+            {
+                "key": "combat_practices",
+                "title": "Practices",
+                "fields": [
+                    {
+                        "key": "held_practices",
+                        "type": "yes_no",
+                        "label": "Did your group hold combat, combat archery or equestrian practices this month?",
+                        "required": true
+                    },
+                    {
+                        "key": "practices",
+                        "type": "table",
+                        "label": "Practices held",
+                        "columns": [
+                            {
+                                "key": "practice_type",
+                                "type": "text",
+                                "label": "Type of practice",
+                                "required": true
+                            },
+                            {
+                                "key": "dates",
+                                "type": "text",
+                                "label": "Dates held",
+                                "required": true
+                            },
+                            {
+                                "key": "waivers_signed",
+                                "type": "yes_no",
+                                "label": "Waivers signed?",
+                                "required": true
+                            },
+                            {
+                                "key": "waiver_note",
+                                "type": "text",
+                                "label": "If not, why not?"
+                            }
+                        ],
+                        "min_rows": 1,
+                        "required": true,
+                        "show_if": {
+                            "field": "held_practices",
+                            "equals": true
+                        },
+                        "help": "Include adult and youth combat, combat archery and equestrian practices."
+                    }
+                ]
+            },
+            {
+                "key": "media",
+                "title": "Media coverage",
+                "fields": [
+                    {
+                        "key": "media_coverage",
+                        "type": "textarea",
+                        "label": "Media coverage this month",
+                        "help": "TV, radio, newspapers and so on."
+                    }
+                ]
+            },
+            {
+                "key": "feedback",
+                "title": "Feedback",
+                "fields": [
+                    {
+                        "key": "how_is_group",
+                        "type": "textarea",
+                        "label": "How is your group doing?",
+                        "required": true,
+                        "help": "Any problems or questions from you, other officers or the populace? Describe local projects, plans and guild activity."
+                    }
+                ]
+            }
+        ]
+    }
+}

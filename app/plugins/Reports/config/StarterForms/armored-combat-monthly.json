@@ -1,0 +1,70 @@
+{
+    "slug": "armored-combat-monthly",
+    "name": "Armored Combat Monthly Report",
+    "department": "Marshallate",
+    "category": "Monthly report",
+    "description": "Monthly report from a branch armored combat marshal on practices and injuries.",
+    "replaces": [
+        "Armored Combat Reports (Monthly Activity)"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "activity",
+                "title": "Activity this month",
+                "fields": [
+                    {
+                        "key": "branch_activity",
+                        "type": "table",
+                        "label": "Practices and other activities",
+                        "columns": [
+                            {
+                                "key": "date",
+                                "type": "date",
+                                "label": "Date",
+                                "required": true
+                            },
+                            {
+                                "key": "attendance",
+                                "type": "number",
+                                "label": "Attendance"
+                            },
+                            {
+                                "key": "comments",
+                                "type": "text",
+                                "label": "Comments"
+                            }
+                        ]
+                    },
+                    {
+                        "key": "injuries",
+                        "type": "yes_no",
+                        "label": "Were there any injuries this month?",
+                        "required": true
+                    },
+                    {
+                        "key": "injury_notice",
+                        "type": "display_text",
+                        "text": "Notify your regional marshal within 48 hours, and file a Martial Injury Report within 30 days of the incident.",
+                        "show_if": {
+                            "field": "injuries",
+                            "equals": true
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "closing",
+                "title": "Summary",
+                "fields": [
+                    {
+                        "key": "summary",
+                        "type": "textarea",
+                        "label": "Report summary",
+                        "help": "Activities, winners, comments and anything else to report."
+                    }
+                ]
+            }
+        ]
+    }
+}

@@ -1,0 +1,167 @@
+{
+    "slug": "martial-injury",
+    "name": "Martial Injury Report",
+    "department": "Marshallate",
+    "category": "Incident report",
+    "description": "Report an injury at any martial activity. Replaces the separate armored, rapier, missile and equestrian injury reports.",
+    "replaces": [
+        "Armored Combat Reports (Injury)",
+        "Rapier Combat Forms (Injury)",
+        "Missile Weapons Injury Report",
+        "Equestrian Injury Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "incident_details",
+                "title": "The incident",
+                "fields": [
+                    {
+                        "key": "deadline",
+                        "type": "display_text",
+                        "text": "Notify your regional marshal within 48 hours of an injury, and file this report within 30 days."
+                    },
+                    {
+                        "key": "activity",
+                        "type": "activity",
+                        "label": "Martial activity",
+                        "required": true
+                    },
+                    {
+                        "key": "event",
+                        "type": "gathering",
+                        "label": "Event",
+                        "help": "Leave this blank for a practice that is not on the calendar."
+                    },
+                    {
+                        "key": "injury_date",
+                        "type": "date",
+                        "label": "Date of the injury",
+                        "required": true
+                    },
+                    {
+                        "key": "site",
+                        "type": "text",
+                        "label": "Where exactly did the injury happen?",
+                        "required": true
+                    },
+                    {
+                        "key": "occurred_during",
+                        "type": "radio",
+                        "label": "The injury happened during",
+                        "options": [
+                            "Practice",
+                            "Demo or exhibition",
+                            "Tournament or event",
+                            "Other"
+                        ],
+                        "required": true
+                    },
+                    {
+                        "key": "occurred_during_other",
+                        "type": "text",
+                        "label": "What was happening?",
+                        "required": true,
+                        "show_if": {
+                            "field": "occurred_during",
+                            "equals": "Other"
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "injured",
+                "title": "Who was injured",
+                "fields": [
+                    {
+                        "key": "injured_participants",
+                        "type": "table",
+                        "label": "Injured participants",
+                        "columns": [
+                            {
+                                "key": "member",
+                                "type": "member",
+                                "label": "Member"
+                            },
+                            {
+                                "key": "name",
+                                "type": "text",
+                                "label": "Name, if they are not in KMP"
+                            },
+                            {
+                                "key": "comments",
+                                "type": "text",
+                                "label": "Comments"
+                            }
+                        ],
+                        "min_rows": 1,
+                        "required": true
+                    }
+                ]
+            },
+            {
+                "key": "what_happened",
+                "title": "What happened",
+                "fields": [
+                    {
+                        "key": "injury",
+                        "type": "textarea",
+                        "label": "Describe the injury",
+                        "required": true,
+                        "sensitive": true
+                    },
+                    {
+                        "key": "incident",
+                        "type": "textarea",
+                        "label": "Describe what led to the injury",
+                        "required": true
+                    },
+                    {
+                        "key": "causes",
+                        "type": "checklist",
+                        "label": "In your opinion, the injury was caused by",
+                        "options": [
+                            "Equipment failure",
+                            "Inadequate equipment",
+                            "Inadequate marshaling",
+                            "Inadequate training",
+                            "Lack of participant experience",
+                            "Lack of marshal experience",
+                            "Environmental conditions",
+                            "Animal behavior",
+                            "Other"
+                        ],
+                        "required": true,
+                        "help": "Choose all that apply."
+                    },
+                    {
+                        "key": "cause",
+                        "type": "textarea",
+                        "label": "Describe the cause",
+                        "required": true
+                    },
+                    {
+                        "key": "medical_care",
+                        "type": "textarea",
+                        "label": "Medical care and follow-up",
+                        "required": true,
+                        "sensitive": true,
+                        "help": "Describe the aid given and any follow-up. Do not include protected medical information."
+                    },
+                    {
+                        "key": "prevention",
+                        "type": "textarea",
+                        "label": "How could this have been prevented?",
+                        "required": true,
+                        "help": "And how will similar injuries be prevented in future?"
+                    },
+                    {
+                        "key": "other_comments",
+                        "type": "textarea",
+                        "label": "Other comments"
+                    }
+                ]
+            }
+        ]
+    }
+}

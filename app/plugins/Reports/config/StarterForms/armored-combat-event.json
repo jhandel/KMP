@@ -1,0 +1,114 @@
+{
+    "slug": "armored-combat-event",
+    "name": "Armored Combat Event Report",
+    "department": "Marshallate",
+    "category": "Event report",
+    "description": "Report from the armored combat marshal in charge at an event.",
+    "replaces": [
+        "Armored Combat Reports (Event)"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "event_details",
+                "title": "Event",
+                "fields": [
+                    {
+                        "key": "event",
+                        "type": "gathering",
+                        "label": "Event",
+                        "required": true
+                    }
+                ]
+            },
+            {
+                "key": "activities",
+                "title": "Activities",
+                "fields": [
+                    {
+                        "key": "tournament",
+                        "type": "yes_no",
+                        "label": "Were there tournament activities?",
+                        "required": true
+                    },
+                    {
+                        "key": "tournament_participants",
+                        "type": "number",
+                        "label": "How many fought in tournaments?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true,
+                        "show_if": {
+                            "field": "tournament",
+                            "equals": true
+                        }
+                    },
+                    {
+                        "key": "melee",
+                        "type": "yes_no",
+                        "label": "Were there melee activities?",
+                        "required": true
+                    },
+                    {
+                        "key": "melee_participants",
+                        "type": "number",
+                        "label": "How many fought in melees?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true,
+                        "show_if": {
+                            "field": "melee",
+                            "equals": true
+                        }
+                    },
+                    {
+                        "key": "injuries",
+                        "type": "yes_no",
+                        "label": "Were there any injuries at the event?",
+                        "required": true
+                    },
+                    {
+                        "key": "injury_notice",
+                        "type": "display_text",
+                        "text": "Notify your regional marshal within 48 hours, and file a Martial Injury Report within 30 days of the incident.",
+                        "show_if": {
+                            "field": "injuries",
+                            "equals": true
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "marshals",
+                "title": "Marshals",
+                "fields": [
+                    {
+                        "key": "assisting_marshals",
+                        "type": "table",
+                        "label": "Assisting marshals",
+                        "columns": [
+                            {
+                                "key": "marshal",
+                                "type": "member",
+                                "label": "Marshal",
+                                "required": true
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "key": "closing",
+                "title": "Summary",
+                "fields": [
+                    {
+                        "key": "summary",
+                        "type": "textarea",
+                        "label": "Report summary",
+                        "help": "Activities, winners, comments and anything else to report."
+                    }
+                ]
+            }
+        ]
+    }
+}

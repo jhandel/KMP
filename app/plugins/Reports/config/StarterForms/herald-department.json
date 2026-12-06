@@ -1,0 +1,31 @@
+{
+    "slug": "herald-department",
+    "name": "Herald Department Report",
+    "department": "College of Heralds",
+    "category": "Department report",
+    "description": "Report from a regional herald or a deputy of the College of Heralds.",
+    "replaces": [
+        "Department Form"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "report",
+                "title": "Report",
+                "fields": [
+                    {
+                        "key": "activity",
+                        "type": "textarea",
+                        "label": "What has happened in your office?",
+                        "required": true
+                    },
+                    {
+                        "key": "details",
+                        "type": "textarea",
+                        "label": "More details"
+                    }
+                ]
+            }
+        ]
+    }
+}

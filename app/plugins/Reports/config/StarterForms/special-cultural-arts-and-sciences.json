@@ -1,0 +1,182 @@
+{
+    "slug": "special-cultural-arts-and-sciences",
+    "name": "Special or Cultural A&S Report",
+    "department": "Arts & Sciences",
+    "category": "Monthly report",
+    "description": "Monthly report from a special-interest or cultural A&S representative.",
+    "replaces": [
+        "Special or Cultural Report Form"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "representing",
+                "title": "Area",
+                "fields": [
+                    {
+                        "key": "area",
+                        "type": "select",
+                        "label": "Area you represent",
+                        "options": [
+                            "Africa",
+                            "Dance",
+                            "Far East",
+                            "Farm, Field and Forestry",
+                            "Historical Combat and Military Studies",
+                            "LGBTQIA+",
+                            "Indigenous",
+                            "Jewish",
+                            "Middle Eastern",
+                            "Music",
+                            "Performance",
+                            "Romani"
+                        ],
+                        "required": true
+                    }
+                ]
+            },
+            {
+                "key": "activity",
+                "title": "Activity this month",
+                "fields": [
+                    {
+                        "key": "champions",
+                        "type": "textarea",
+                        "label": "Current champions",
+                        "required": true,
+                        "help": "For champions such as Bardic or Middle Eastern Dance, give the name, when they won and how many entered."
+                    },
+                    {
+                        "key": "meetups",
+                        "type": "textarea",
+                        "label": "Meetups",
+                        "required": true,
+                        "help": "List any meetups at an event or online."
+                    },
+                    {
+                        "key": "classes",
+                        "type": "textarea",
+                        "label": "A&S classes held",
+                        "required": true,
+                        "help": "Give the name, attendance and teacher of each class in your subject, whether local, regional or kingdom."
+                    },
+                    {
+                        "key": "group_projects",
+                        "type": "textarea",
+                        "label": "Whole-group projects",
+                        "required": true,
+                        "help": "For example a camp at an event or an information initiative."
+                    },
+                    {
+                        "key": "projects",
+                        "type": "textarea",
+                        "label": "Notable projects and who is working on them",
+                        "required": true
+                    },
+                    {
+                        "key": "social_media",
+                        "type": "textarea",
+                        "label": "Social media",
+                        "required": true,
+                        "help": "How healthy is your discussion group, and on what platform? What did you post to the kingdom social media this month?"
+                    },
+                    {
+                        "key": "reachouts",
+                        "type": "textarea",
+                        "label": "Requests for help",
+                        "required": true,
+                        "help": "Did a baron and baroness, seneschal, event steward, the Crown or anyone else ask you for help with an event? Include any requests for advice on event themes."
+                    }
+                ]
+            },
+            {
+                "key": "awards",
+                "title": "Awards",
+                "fields": [
+                    {
+                        "key": "awards_given",
+                        "type": "textarea",
+                        "label": "A&S awards given this month in your area",
+                        "required": true,
+                        "help": "For example: Namron, 1 Thistle (costuming), 1 Sable Fleur."
+                    },
+                    {
+                        "key": "award_candidates",
+                        "type": "textarea",
+                        "label": "Does anyone in your area deserve an award?",
+                        "help": "Give the person and the award."
+                    },
+                    {
+                        "key": "recommendation_submitted",
+                        "type": "radio",
+                        "label": "Have you submitted the recommendation?",
+                        "options": [
+                            "Yes",
+                            "No",
+                            "I am doing it now",
+                            "I asked a baron and baroness or a Laurel to do it"
+                        ],
+                        "required": true,
+                        "show_if": {
+                            "field": "award_candidates",
+                            "not_empty": true
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "program",
+                "title": "Program health",
+                "fields": [
+                    {
+                        "key": "health_score",
+                        "type": "select",
+                        "label": "How healthy is your program?",
+                        "options": [
+                            "1",
+                            "2",
+                            "3",
+                            "4",
+                            "5"
+                        ],
+                        "help": "5 is very active."
+                    },
+                    {
+                        "key": "health_reason",
+                        "type": "textarea",
+                        "label": "Why did you give it that score?",
+                        "help": "As a special group, the minimum is a monthly post to your social media and a small meeting or group project once a quarter. Doing just that is a 3."
+                    }
+                ]
+            },
+            {
+                "key": "office",
+                "title": "State of the office",
+                "fields": [
+                    {
+                        "key": "news",
+                        "type": "textarea",
+                        "label": "Anything else new and exciting in your group"
+                    },
+                    {
+                        "key": "state_of_office",
+                        "type": "radio",
+                        "label": "How is the office going?",
+                        "options": [
+                            "Everything is going great",
+                            "Things are going well overall, but I would like to talk to you when I see you next",
+                            "Things could be better. Call me when you can"
+                        ],
+                        "required": true
+                    },
+                    {
+                        "key": "issues",
+                        "type": "textarea",
+                        "label": "Issues, needs or suggestions",
+                        "required": true
+                    }
+                ]
+            }
+        ]
+    }
+}

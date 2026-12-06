@@ -1,0 +1,82 @@
+{
+    "slug": "local-arts-and-sciences",
+    "name": "Local A&S Report",
+    "department": "Arts & Sciences",
+    "category": "Monthly report",
+    "description": "Monthly report from a local Minister of Arts and Sciences on champions, classes and projects.",
+    "replaces": [
+        "Local A&S Report Form"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "group_health",
+                "title": "Group health",
+                "fields": [
+                    {
+                        "key": "has_as_champion",
+                        "type": "yes_no",
+                        "label": "Does your group have a current A&S Champion?"
+                    },
+                    {
+                        "key": "has_performance_champion",
+                        "type": "yes_no",
+                        "label": "Does your group have a current Performance Champion?"
+                    },
+                    {
+                        "key": "other_champions",
+                        "type": "textarea",
+                        "label": "Other A&S-related champions",
+                        "help": "Give the skill for each, for example embroidery, cooking, dance or drumming."
+                    },
+                    {
+                        "key": "competitions",
+                        "type": "textarea",
+                        "label": "Competitions held this month",
+                        "help": "For each, give the champion, when they won and how many entered."
+                    },
+                    {
+                        "key": "classes",
+                        "type": "textarea",
+                        "label": "Local A&S classes held",
+                        "required": true,
+                        "help": "Not guilds, but include crafting days and other special projects."
+                    },
+                    {
+                        "key": "projects",
+                        "type": "textarea",
+                        "label": "Notable projects and who is working on them",
+                        "help": "Include any interesting projects your members are doing."
+                    },
+                    {
+                        "key": "news",
+                        "type": "textarea",
+                        "label": "Anything else new and exciting in your group"
+                    }
+                ]
+            },
+            {
+                "key": "office",
+                "title": "State of the office",
+                "fields": [
+                    {
+                        "key": "state_of_office",
+                        "type": "radio",
+                        "label": "How is the office going?",
+                        "options": [
+                            "Everything is going great",
+                            "Things are going well overall, but I would like to talk to you when I see you next",
+                            "Things could be better. Call me when you can"
+                        ],
+                        "required": true
+                    },
+                    {
+                        "key": "issues",
+                        "type": "textarea",
+                        "label": "Issues, needs or suggestions"
+                    }
+                ]
+            }
+        ]
+    }
+}

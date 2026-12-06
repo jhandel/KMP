@@ -1,0 +1,126 @@
+{
+    "slug": "equestrian-event",
+    "name": "Equestrian Event Report",
+    "department": "Marshallate",
+    "category": "Event report",
+    "description": "Report from the equestrian marshal in charge at an event.",
+    "replaces": [
+        "Equestrian Event Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "event_details",
+                "title": "Event",
+                "fields": [
+                    {
+                        "key": "event",
+                        "type": "gathering",
+                        "label": "Event",
+                        "required": true
+                    },
+                    {
+                        "key": "gate_count",
+                        "type": "number",
+                        "label": "Gate count, if known",
+                        "min": 0,
+                        "integer": true
+                    }
+                ]
+            },
+            {
+                "key": "participation",
+                "title": "Participation",
+                "fields": [
+                    {
+                        "key": "horses",
+                        "type": "number",
+                        "label": "Number of horses",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "adult_riders",
+                        "type": "number",
+                        "label": "Number of adult riders",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "youth_riders",
+                        "type": "number",
+                        "label": "Number of youth riders",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "ground_crew",
+                        "type": "number",
+                        "label": "Number of ground crew",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    }
+                ]
+            },
+            {
+                "key": "injury_report",
+                "title": "Incidents and injuries",
+                "fields": [
+                    {
+                        "key": "injuries",
+                        "type": "yes_no",
+                        "label": "Were there any incidents or injuries?",
+                        "required": true
+                    },
+                    {
+                        "key": "injury_details",
+                        "type": "textarea",
+                        "label": "Incidents or injuries",
+                        "required": true,
+                        "sensitive": true,
+                        "show_if": {
+                            "field": "injuries",
+                            "equals": true
+                        },
+                        "help": "File a Martial Injury Report for each injury, and contact the Kingdom Equestrian Marshal within 48 hours."
+                    }
+                ]
+            },
+            {
+                "key": "marshals",
+                "title": "Marshals",
+                "fields": [
+                    {
+                        "key": "marshals_in_training",
+                        "type": "table",
+                        "label": "Marshals in training",
+                        "columns": [
+                            {
+                                "key": "marshal",
+                                "type": "member",
+                                "label": "Marshal in training",
+                                "required": true
+                            }
+                        ],
+                        "help": "Also send a marshal-in-training form to the Kingdom Equestrian Marshal."
+                    }
+                ]
+            },
+            {
+                "key": "closing",
+                "title": "Summary",
+                "fields": [
+                    {
+                        "key": "details",
+                        "type": "textarea",
+                        "label": "Details, announcements, awards and other comments"
+                    }
+                ]
+            }
+        ]
+    }
+}

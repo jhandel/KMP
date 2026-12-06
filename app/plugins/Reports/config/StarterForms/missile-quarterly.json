@@ -1,0 +1,226 @@
+{
+    "slug": "missile-quarterly",
+    "name": "Missile Weapons Quarterly Report",
+    "department": "Marshallate",
+    "category": "Quarterly report",
+    "description": "Quarterly report from branch and discipline missile marshals.",
+    "replaces": [
+        "Missile Weapons Quarterly Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "reporting",
+                "title": "What you are reporting on",
+                "fields": [
+                    {
+                        "key": "reporting_on",
+                        "type": "checklist",
+                        "label": "What are you reporting on?",
+                        "options": [
+                            "Branch missile marshal",
+                            "Target archery",
+                            "Thrown weapons",
+                            "Combat archery",
+                            "Siege weapons"
+                        ],
+                        "required": true
+                    }
+                ]
+            },
+            {
+                "key": "branch",
+                "title": "Branch report",
+                "show_if": {
+                    "field": "reporting_on",
+                    "includes": "Branch missile marshal"
+                },
+                "fields": [
+                    {
+                        "key": "target_archers",
+                        "type": "number",
+                        "label": "Number of target archers",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "combat_archers",
+                        "type": "number",
+                        "label": "Number of combat archers",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "thrown_participants",
+                        "type": "number",
+                        "label": "Number of thrown weapons participants",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "siege_engineers",
+                        "type": "number",
+                        "label": "Number of siege engineers",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "branch_events",
+                        "type": "table",
+                        "label": "Missile events and practices your branch held this quarter",
+                        "columns": [
+                            {
+                                "key": "name",
+                                "type": "text",
+                                "label": "Event or practice",
+                                "required": true
+                            },
+                            {
+                                "key": "date",
+                                "type": "date",
+                                "label": "Date",
+                                "required": true
+                            },
+                            {
+                                "key": "participants",
+                                "type": "number",
+                                "label": "Participants"
+                            },
+                            {
+                                "key": "royal_rounds",
+                                "type": "yes_no",
+                                "label": "Royal Rounds?"
+                            },
+                            {
+                                "key": "ikac",
+                                "type": "yes_no",
+                                "label": "IKAC?"
+                            },
+                            {
+                                "key": "ikcac",
+                                "type": "yes_no",
+                                "label": "IKCAC?"
+                            },
+                            {
+                                "key": "thrown",
+                                "type": "yes_no",
+                                "label": "Thrown weapons?"
+                            },
+                            {
+                                "key": "combat_archery",
+                                "type": "yes_no",
+                                "label": "Combat archery?"
+                            },
+                            {
+                                "key": "siege",
+                                "type": "yes_no",
+                                "label": "Siege?"
+                            }
+                        ]
+                    },
+                    {
+                        "key": "injuries",
+                        "type": "yes_no",
+                        "label": "Were there any injuries this quarter?",
+                        "required": true,
+                        "help": "Each injury needs its own Martial Injury Report, and the regional marshal should have been called straight away."
+                    },
+                    {
+                        "key": "branch_activities",
+                        "type": "textarea",
+                        "label": "Description of activities, winners and anything else worth reporting"
+                    },
+                    {
+                        "key": "branch_comments",
+                        "type": "textarea",
+                        "label": "Reporting marshal comments"
+                    }
+                ]
+            },
+            {
+                "key": "target_archery",
+                "title": "Target archery",
+                "show_if": {
+                    "field": "reporting_on",
+                    "includes": "Target archery"
+                },
+                "fields": [
+                    {
+                        "key": "target_archery_comments",
+                        "type": "textarea",
+                        "label": "Your target archery activities and comments this quarter"
+                    },
+                    {
+                        "key": "target_archery_note",
+                        "type": "display_text",
+                        "text": "If you were marshal in charge at a kingdom calendar event, file an event report within 30 days of that event."
+                    }
+                ]
+            },
+            {
+                "key": "thrown_weapons",
+                "title": "Thrown weapons",
+                "show_if": {
+                    "field": "reporting_on",
+                    "includes": "Thrown weapons"
+                },
+                "fields": [
+                    {
+                        "key": "thrown_weapons_comments",
+                        "type": "textarea",
+                        "label": "Your thrown weapons activities and comments this quarter"
+                    },
+                    {
+                        "key": "thrown_weapons_note",
+                        "type": "display_text",
+                        "text": "If you were marshal in charge at a kingdom calendar event, file an event report within 30 days of that event."
+                    }
+                ]
+            },
+            {
+                "key": "combat_archery",
+                "title": "Combat archery",
+                "show_if": {
+                    "field": "reporting_on",
+                    "includes": "Combat archery"
+                },
+                "fields": [
+                    {
+                        "key": "combat_archery_comments",
+                        "type": "textarea",
+                        "label": "Your combat archery activities and comments this quarter"
+                    },
+                    {
+                        "key": "combat_archery_note",
+                        "type": "display_text",
+                        "text": "If you were marshal in charge at a kingdom calendar event, file an event report within 30 days of that event."
+                    }
+                ]
+            },
+            {
+                "key": "siege_weapons",
+                "title": "Siege weapons",
+                "show_if": {
+                    "field": "reporting_on",
+                    "includes": "Siege weapons"
+                },
+                "fields": [
+                    {
+                        "key": "siege_weapons_comments",
+                        "type": "textarea",
+                        "label": "Your siege weapons activities and comments this quarter"
+                    },
+                    {
+                        "key": "siege_weapons_note",
+                        "type": "display_text",
+                        "text": "If you were marshal in charge at a kingdom calendar event, file an event report within 30 days of that event."
+                    }
+                ]
+            }
+        ]
+    }
+}

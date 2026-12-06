@@ -1,0 +1,26 @@
+{
+    "slug": "regional-chatelaine",
+    "name": "Regional Chatelaine Report",
+    "department": "Chatelaine",
+    "category": "Quarterly report",
+    "description": "Quarterly report from a regional chatelaine.",
+    "replaces": [
+        "Regional Chatelaine Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "quarter",
+                "title": "This quarter",
+                "fields": [
+                    {
+                        "key": "problems",
+                        "type": "textarea",
+                        "label": "Problems or concerns this quarter",
+                        "required": true
+                    }
+                ]
+            }
+        ]
+    }
+}

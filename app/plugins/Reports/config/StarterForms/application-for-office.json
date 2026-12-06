@@ -1,0 +1,73 @@
+{
+    "slug": "application-for-office",
+    "name": "Application for Office",
+    "department": "Seneschallate",
+    "category": "Application",
+    "description": "Apply for a local, regional or kingdom office. Any member can file it.",
+    "replaces": [
+        "Application for Office"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "before",
+                "title": "Before you apply",
+                "fields": [
+                    {
+                        "key": "requirements",
+                        "type": "display_text",
+                        "text": "Your KMP profile must show you as warrantable.\nIf you are applying for an Exchequer office, email a copy of a current government photo ID, with identifying numbers covered, to the Kingdom Exchequer."
+                    }
+                ]
+            },
+            {
+                "key": "position",
+                "title": "The office",
+                "fields": [
+                    {
+                        "key": "office",
+                        "type": "office",
+                        "label": "Office you are applying for",
+                        "required": true
+                    },
+                    {
+                        "key": "branch",
+                        "type": "branch",
+                        "label": "Branch of the office",
+                        "required": true,
+                        "help": "The kingdom, region or local group the office serves."
+                    }
+                ]
+            },
+            {
+                "key": "experience",
+                "title": "Your experience",
+                "fields": [
+                    {
+                        "key": "previous_offices",
+                        "type": "textarea",
+                        "label": "Offices you have held before"
+                    },
+                    {
+                        "key": "qualifications",
+                        "type": "textarea",
+                        "label": "Qualifications",
+                        "help": "Any qualifications or skills that suit you to this office. You can send a resume to the Office Application Coordinator instead."
+                    }
+                ]
+            },
+            {
+                "key": "confirm",
+                "title": "Confirm",
+                "fields": [
+                    {
+                        "key": "accurate",
+                        "type": "attestation",
+                        "statement": "I confirm that this application is accurate.",
+                        "required": true
+                    }
+                ]
+            }
+        ]
+    }
+}

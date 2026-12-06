@@ -1,0 +1,134 @@
+{
+    "slug": "local-herald",
+    "name": "Local Herald Report",
+    "department": "College of Heralds",
+    "category": "Monthly report",
+    "description": "Monthly report from a local herald on events, consultations, submissions and the group's precedence.",
+    "replaces": [
+        "N_Local Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "activity",
+                "title": "Heraldic activity",
+                "fields": [
+                    {
+                        "key": "events_attended",
+                        "type": "textarea",
+                        "label": "Events you attended this month"
+                    },
+                    {
+                        "key": "local_event",
+                        "type": "yes_no",
+                        "label": "Did your group have an event this month?",
+                        "required": true
+                    },
+                    {
+                        "key": "event_duties",
+                        "type": "textarea",
+                        "label": "What heraldry did your group offer at the event?",
+                        "required": true,
+                        "show_if": {
+                            "field": "local_event",
+                            "equals": true
+                        },
+                        "help": "For example a consultation table, a herald's point for voice and site heralds, classes, and any heraldic duties you performed."
+                    },
+                    {
+                        "key": "office_hours",
+                        "type": "yes_no",
+                        "label": "Did you hold open office hours for heraldic consultation?",
+                        "required": true,
+                        "help": "At populace meetings, online, fighter practice or any other gathering."
+                    },
+                    {
+                        "key": "asterisk_submissions",
+                        "type": "number",
+                        "label": "How many submissions were made to the Asterisk this month?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true
+                    },
+                    {
+                        "key": "decision_meeting",
+                        "type": "yes_no",
+                        "label": "Did you attend the decision meeting or commentary for this month's internal letter of intent?",
+                        "required": true
+                    }
+                ]
+            },
+            {
+                "key": "precedence",
+                "title": "Order of precedence",
+                "fields": [
+                    {
+                        "key": "has_precedence",
+                        "type": "yes_no",
+                        "label": "Do you keep an order of precedence record for your group's local awards?",
+                        "required": true
+                    },
+                    {
+                        "key": "precedence_current",
+                        "type": "yes_no",
+                        "label": "Is it up to date?",
+                        "required": true,
+                        "show_if": {
+                            "field": "has_precedence",
+                            "equals": true
+                        }
+                    },
+                    {
+                        "key": "precedence_help",
+                        "type": "yes_no",
+                        "label": "Do you need help bringing it up to date?",
+                        "required": true,
+                        "show_if": {
+                            "field": "precedence_current",
+                            "equals": false
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "support",
+                "title": "Support",
+                "fields": [
+                    {
+                        "key": "needs_support",
+                        "type": "yes_no",
+                        "label": "Would ideas, training or support help you be a better herald for your group?",
+                        "required": true
+                    },
+                    {
+                        "key": "support_details",
+                        "type": "textarea",
+                        "label": "What would help?",
+                        "required": true,
+                        "show_if": {
+                            "field": "needs_support",
+                            "equals": true
+                        }
+                    },
+                    {
+                        "key": "upline_help",
+                        "type": "textarea",
+                        "label": "How can your upline better support you in this office?"
+                    },
+                    {
+                        "key": "problems",
+                        "type": "textarea",
+                        "label": "Are you having any problems you need help with?"
+                    },
+                    {
+                        "key": "heralds_list",
+                        "type": "yes_no",
+                        "label": "Are you signed up for email from the heralds list?",
+                        "required": true,
+                        "help": "If not, ask the Treasure Herald how to join."
+                    }
+                ]
+            }
+        ]
+    }
+}

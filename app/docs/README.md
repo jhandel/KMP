@@ -39,6 +39,7 @@ local setup, deployment, and the complete documentation map.
 | Document | Purpose |
 | --- | --- |
 | [`officer-reports-design.md`](officer-reports-design.md) | Configurable scheduled, triggered and ad hoc officer reports with attached system data (draft) |
+| [`officer-reports-starter-forms.md`](officer-reports-starter-forms.md) | Starter report forms converted from FormCraft, how to load them, and the data blocks they still need |
 
 ## Historical decision records
 

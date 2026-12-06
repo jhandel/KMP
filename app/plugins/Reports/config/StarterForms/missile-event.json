@@ -1,0 +1,181 @@
+{
+    "slug": "missile-event",
+    "name": "Missile Weapons Event Report",
+    "department": "Marshallate",
+    "category": "Event report",
+    "description": "Report from the missile marshal in charge at an event.",
+    "replaces": [
+        "Missile Weapons Event Report"
+    ],
+    "schema": {
+        "sections": [
+            {
+                "key": "event_details",
+                "title": "Event",
+                "fields": [
+                    {
+                        "key": "event",
+                        "type": "gathering",
+                        "label": "Event",
+                        "required": true
+                    },
+                    {
+                        "key": "gate_count",
+                        "type": "number",
+                        "label": "Gate count, if known",
+                        "min": 0,
+                        "integer": true
+                    }
+                ]
+            },
+            {
+                "key": "activities_provided",
+                "title": "Activities",
+                "fields": [
+                    {
+                        "key": "activities",
+                        "type": "checklist",
+                        "label": "Activities provided",
+                        "options": [
+                            "Target archery",
+                            "Combat archery",
+                            "Thrown weapons",
+                            "Siege"
+                        ],
+                        "required": true
+                    },
+                    {
+                        "key": "ranked_events",
+                        "type": "checklist",
+                        "label": "Ranked events provided",
+                        "options": [
+                            "Royal Rounds",
+                            "IKAC",
+                            "IKCAC",
+                            "SSAC",
+                            "Prize tournament",
+                            "Local group championship",
+                            "Kingdom championship",
+                            "Other"
+                        ]
+                    },
+                    {
+                        "key": "target_archers",
+                        "type": "number",
+                        "label": "How many target archers took part?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true,
+                        "show_if": {
+                            "field": "activities",
+                            "includes": "Target archery"
+                        }
+                    },
+                    {
+                        "key": "combat_archers",
+                        "type": "number",
+                        "label": "How many combat archers took part?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true,
+                        "show_if": {
+                            "field": "activities",
+                            "includes": "Combat archery"
+                        }
+                    },
+                    {
+                        "key": "thrown_participants",
+                        "type": "number",
+                        "label": "How many took part in thrown weapons?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true,
+                        "show_if": {
+                            "field": "activities",
+                            "includes": "Thrown weapons"
+                        }
+                    },
+                    {
+                        "key": "siege_participants",
+                        "type": "number",
+                        "label": "How many took part in siege?",
+                        "min": 0,
+                        "integer": true,
+                        "required": true,
+                        "show_if": {
+                            "field": "activities",
+                            "includes": "Siege"
+                        }
+                    }
+                ]
+            },
+            {
+                "key": "injury_report",
+                "title": "Injuries",
+                "fields": [
+                    {
+                        "key": "injuries",
+                        "type": "yes_no",
+                        "label": "Were there any injuries?",
+                        "required": true
+                    },
+                    {
+                        "key": "injury_details",
+                        "type": "textarea",
+                        "label": "Incidents or injuries",
+                        "required": true,
+                        "sensitive": true,
+                        "show_if": {
+                            "field": "injuries",
+                            "equals": true
+                        },
+                        "help": "File a Martial Injury Report for each injury, and contact the Kingdom Missile Marshal within 48 hours."
+                    }
+                ]
+            },
+            {
+                "key": "marshals",
+                "title": "Marshals",
+                "fields": [
+                    {
+                        "key": "assisting_marshals",
+                        "type": "table",
+                        "label": "Other marshals assisting",
+                        "columns": [
+                            {
+                                "key": "marshal",
+                                "type": "member",
+                                "label": "Marshal",
+                                "required": true
+                            }
+                        ]
+                    },
+                    {
+                        "key": "marshals_in_training",
+                        "type": "table",
+                        "label": "Marshals in training",
+                        "columns": [
+                            {
+                                "key": "marshal",
+                                "type": "member",
+                                "label": "Marshal in training",
+                                "required": true
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "key": "closing",
+                "title": "Summary",
+                "fields": [
+                    {
+                        "key": "summary",
+                        "type": "textarea",
+                        "label": "Description of activities, winners and comments"
+                    }
+                ]
+            }
+        ]
+    }
+}

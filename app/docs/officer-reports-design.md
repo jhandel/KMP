@@ -231,7 +231,7 @@ The server refuses to publish with an error summary that links to each problem. 
 - **Export:** a form version exports as JSON, with its schema, data block settings and, optionally, its schedule, trigger and filing-rule settings. Fixed email addresses are left out. Offices, departments, activities, gathering types and gathering activities are exported **by name**, because database ids only mean something inside one kingdom.
 - **Import:** importing matches those names to the kingdom's own records. A mapping step handles anything that isn't found, and imported forms land as drafts.
 - **Template library:** platform admins publish starter forms to `report_form_templates`, and designers see a **Start from a template** list. A copied form remembers its template and version, so the designer can show "the template has a newer version". A kingdom's form never changes automatically.
-- **Seeding the library:** Ansteorra's converted forms are the first templates (phase 9).
+- **Seeding the library:** Ansteorra's converted forms are the first templates (phase 9). Until then they ship with the module as starter forms that `load_starter_forms` creates as drafts ([`officer-reports-starter-forms.md`](officer-reports-starter-forms.md)).
 - **Curation:** only platform admins publish templates. A kingdom can submit one of its forms for consideration, and a platform admin reviews and publishes it.
 
 ### Accessibility
