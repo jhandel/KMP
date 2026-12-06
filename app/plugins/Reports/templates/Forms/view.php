@@ -1,0 +1,182 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Report form designer: Fields, Logic, Preview and Versions tabs.
+ *
+ * @var \App\View\AppView $this
+ * @var \Reports\Model\Entity\Form $form
+ * @var \Reports\Model\Entity\FormVersion|null $draft
+ * @var array<string, mixed> $schema
+ * @var list<string> $lockedKeys
+ * @var list<\Reports\Model\Entity\FormVersion> $versionList
+ * @var bool $canEdit
+ * @var bool $canPublish
+ * @var bool $canRetire
+ * @var bool $canDelete
+ * @var array<string, string> $typeLabels
+ * @var array<string, mixed> $designerChoices Departments, branch types and activity groups for picker limits.
+ */
+
+$this->extend('/layout/TwitterBootstrap/dashboard');
+
+echo $this->KMP->startBlock('title');
+echo $this->KMP->getAppSetting('KMP.ShortSiteTitle') . ': ' . __('Report Form') . ' - ' . h($form->name);
+$this->KMP->endBlock();
+
+$jsonAttr = fn(mixed $value): string => h((string)json_encode($value, JSON_UNESCAPED_UNICODE));
+$pairs = fn(array $list): array => array_map(null, array_keys($list), array_values($list));
+$choices = [
+    'departments' => $pairs($designerChoices['departments']),
+    'branch_types' => $designerChoices['branch_types'],
+    'activity_groups' => $pairs($designerChoices['activity_groups']),
+];
+$tabs = [
+    'fields' => __('Fields'),
+    'logic' => __('Logic'),
+    'preview' => __('Preview'),
+    'versions' => __('Versions'),
+];
+?>
+
+<div class="row align-items-start mb-2">
+    <div class="col">
+        <h3><?= $this->element('backButton') ?> <?= h($form->name) ?></h3>
+        <p class="mb-1 text-body-secondary">
+            <?= h($form->department?->name ?? __('No owning department')) ?>
+            <?php if ($form->category) :
+                ?> · <?= h($form->category) ?><?php
+            endif; ?>
+            · <span class="badge <?= $form->isRetired() ? 'text-bg-secondary' : ($form->hasPublishedVersion()
+                ? 'text-bg-success' : 'text-bg-warning') ?>"><?= h($form->status_label) ?></span>
+            <?php if ($draft !== null && $form->hasPublishedVersion()) : ?>
+                <span class="badge text-bg-info"><?= __('Unpublished changes') ?></span>
+            <?php endif; ?>
+        </p>
+        <?php if ($form->description) : ?>
+            <p class="mb-0"><?= nl2br(h($form->description)) ?></p>
+        <?php endif; ?>
+    </div>
+    <div class="col-auto text-end">
+        <?php if ($canEdit) : ?>
+            <?= $this->Html->link(__('Edit details'), ['action' => 'edit', $form->id], [
+                'class' => 'btn btn-outline-secondary btn-sm',
+            ]) ?>
+        <?php endif; ?>
+    </div>
+</div>
+
+<?php if ($form->isRetired()) : ?>
+    <div class="alert alert-secondary" role="status">
+        <?= __('This form is retired: no new reports can be started and it can\'t be edited. '
+            . 'Its versions and history are kept. Restore it on the Versions tab.') ?>
+    </div>
+<?php elseif (!$canEdit) : ?>
+    <div class="alert alert-info" role="status">
+        <?= __('You can view this form but not change it: it belongs to a department you don\'t head.') ?>
+    </div>
+<?php endif; ?>
+
+<div data-controller="detail-tabs reports-form-designer"
+    data-reports-form-designer-schema-value="<?= $jsonAttr($schema) ?>"
+    data-reports-form-designer-locked-keys-value="<?= $jsonAttr($lockedKeys) ?>"
+    data-reports-form-designer-type-labels-value="<?= $jsonAttr($typeLabels) ?>"
+    data-reports-form-designer-choices-value="<?= $jsonAttr($choices) ?>"
+    data-reports-form-designer-editable-value="<?= $canEdit ? 'true' : 'false' ?>"
+    data-reports-form-designer-save-url-value="<?= h($this->Url->build(['action' => 'saveDraft', $form->id])) ?>"
+    data-reports-form-designer-publish-url-value="<?= h($this->Url->build(['action' => 'publish', $form->id])) ?>"
+    data-reports-form-designer-preview-url-value="<?= h($this->Url->build(['action' => 'preview', $form->id])) ?>">
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <?php if ($canEdit) : ?>
+            <button type="button" class="btn btn-primary btn-sm" data-action="reports-form-designer#save"
+                data-reports-form-designer-target="saveButton"><?= __('Save draft') ?></button>
+        <?php endif; ?>
+        <?php if ($canPublish && $canEdit) : ?>
+            <button type="button" class="btn btn-outline-primary btn-sm"
+                data-action="reports-form-designer#startPublish"><?= __('Publish…') ?></button>
+        <?php endif; ?>
+        <span class="small text-body-secondary" role="status" aria-live="polite"
+            data-reports-form-designer-target="status"><?= $draft !== null
+                ? __('Draft version {0}.', $draft->version) : __('No draft: changes start a new one.') ?></span>
+    </div>
+
+    <div class="alert alert-danger" role="alert" tabindex="-1" hidden
+        data-reports-form-designer-target="errors"></div>
+
+    <nav>
+        <div class="nav nav-tabs" role="tablist">
+            <?php $order = 1;
+            foreach ($tabs as $tabId => $tabLabel) : ?>
+                <button class="nav-link<?= $order === 1 ? ' active' : '' ?>" id="nav-<?= $tabId ?>-tab"
+                    data-bs-toggle="tab" data-bs-target="#nav-<?= $tabId ?>" type="button" role="tab"
+                    aria-controls="nav-<?= $tabId ?>" aria-selected="<?= $order === 1 ? 'true' : 'false' ?>"
+                    data-tab-order="<?= $order ?>" style="order: <?= $order ?>;"
+                    data-detail-tabs-target="tabBtn"
+                    data-reports-form-designer-target="<?= $tabId ?>Tab"
+                    <?= $tabId === 'preview' ? 'data-action="shown.bs.tab->reports-form-designer#loadPreview"' : '' ?>
+                    <?= $tabId === 'logic' ? 'data-action="shown.bs.tab->reports-form-designer#renderLogic"' : '' ?>>
+                    <?= h($tabLabel) ?>
+                </button>
+                <?php $order++;
+            endforeach; ?>
+        </div>
+    </nav>
+
+    <div class="tab-content pt-3">
+        <div class="tab-pane fade show active" id="nav-fields" role="tabpanel" aria-labelledby="nav-fields-tab"
+            data-detail-tabs-target="tabContent">
+            <div class="row g-4">
+                <div class="col-lg-5">
+                    <h2 class="h5"><?= __('Sections and questions') ?></h2>
+                    <div data-reports-form-designer-target="outline"></div>
+                </div>
+                <div class="col-lg-7">
+                    <h2 class="h5"><?= __('Properties') ?></h2>
+                    <div data-reports-form-designer-target="properties"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="nav-logic" role="tabpanel" aria-labelledby="nav-logic-tab"
+            data-detail-tabs-target="tabContent">
+            <h2 class="h5"><?= __('Show rules') ?></h2>
+            <p class="text-body-secondary">
+                <?= __('Questions and sections are always shown unless they have a rule. A rule can only use '
+                    . 'questions that come before it. Hidden questions are not checked or saved.') ?>
+            </p>
+            <div data-reports-form-designer-target="logic"></div>
+        </div>
+
+        <div class="tab-pane fade" id="nav-preview" role="tabpanel" aria-labelledby="nav-preview-tab"
+            data-detail-tabs-target="tabContent">
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="reports-preview-phone"
+                        data-action="reports-form-designer#togglePhoneWidth">
+                    <label class="form-check-label" for="reports-preview-phone"><?= __('Phone width') ?></label>
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                    data-action="reports-form-designer#loadPreview"><?= __('Refresh preview') ?></button>
+                <span class="small text-body-secondary">
+                    <?= __('The preview shows unsaved changes. Nothing you enter here is saved or sent.') ?>
+                </span>
+            </div>
+            <div class="reports-preview border rounded p-3" data-reports-form-designer-target="preview"
+                aria-busy="false"></div>
+        </div>
+
+        <div class="tab-pane fade" id="nav-versions" role="tabpanel" aria-labelledby="nav-versions-tab"
+            data-detail-tabs-target="tabContent">
+            <?= $this->element('Reports.form_versions', compact(
+                'form',
+                'draft',
+                'versionList',
+                'canEdit',
+                'canPublish',
+                'canRetire',
+                'canDelete',
+            )) ?>
+        </div>
+    </div>
+</div>

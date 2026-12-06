@@ -21,6 +21,7 @@ use App\Model\Entity\BaseEntity;
  * @property \Officers\Model\Entity\Department|null $department
  * @property \Reports\Model\Entity\FormVersion|null $current_version
  * @property \Reports\Model\Entity\FormVersion[] $form_versions
+ * @property-read string $status_label
  */
 class Form extends BaseEntity
 {
@@ -50,5 +51,21 @@ class Form extends BaseEntity
     public function hasPublishedVersion(): bool
     {
         return $this->current_version_id !== null;
+    }
+
+    /**
+     * Status shown in lists: Retired, Published (with the current version number) or a draft.
+     */
+    protected function _getStatusLabel(): string
+    {
+        if ($this->isRetired()) {
+            return __('Retired');
+        }
+        $current = $this->get('current_version');
+        if ($current instanceof FormVersion) {
+            return __('Published (version {0})', $current->version);
+        }
+
+        return $this->hasPublishedVersion() ? __('Published') : __('Draft, not published');
     }
 }

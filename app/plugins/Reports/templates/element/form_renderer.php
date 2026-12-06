@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Render the questions of a report form version.
+ *
+ * Outputs fields only; the caller supplies the surrounding <form>. Answers post as
+ * `answers[<key>]`. The `reports-form` Stimulus controller applies show rules (hidden questions are
+ * disabled, so they are neither validated nor sent) and adds and removes table rows.
+ *
+ * @var \App\View\AppView $this
+ * @var array<string, mixed> $schema Decoded version schema.
+ * @var array<string, mixed>|null $answers Answers by field key, to fill the form again.
+ * @var array<string, list<string>>|null $errors Messages by field key.
+ * @var array<string, array<int, string>>|null $pickerChoices Branch, office and activity choices by key.
+ * @var string|null $gatheringSearchUrl Search endpoint for gathering pickers.
+ * @var string|null $idPrefix Prefix that keeps control ids unique on the page.
+ */
+
+$answers ??= [];
+$errors ??= [];
+$pickerChoices ??= [];
+$gatheringSearchUrl ??= null;
+$idPrefix ??= 'report';
+$sections = array_values(array_filter((array)($schema['sections'] ?? []), 'is_array'));
+?>
+<div class="reports-form"
+    data-controller="reports-form"
+    data-action="input->reports-form#refresh change->reports-form#refresh">
+    <?php foreach ($sections as $section) :
+        $sectionKey = (string)($section['key'] ?? '');
+        $headingId = $idPrefix . '-section-' . $sectionKey;
+        $showIf = $section['show_if'] ?? null;
+        ?>
+        <section class="mb-4" aria-labelledby="<?= h($headingId) ?>">
+            <?php if ($showIf !== null) : ?>
+            <fieldset role="none" class="reports-conditional" data-reports-form-target="conditional"
+                data-show-if="<?= h(json_encode($showIf)) ?>">
+            <?php endif; ?>
+            <h2 class="h4" id="<?= h($headingId) ?>"><?= h($section['title'] ?? '') ?></h2>
+            <?php if (!empty($section['description'])) : ?>
+                <p class="text-body-secondary"><?= nl2br(h((string)$section['description'])) ?></p>
+            <?php endif; ?>
+            <?php foreach (array_values(array_filter((array)($section['fields'] ?? []), 'is_array')) as $field) :
+                $key = (string)($field['key'] ?? '');
+                $fieldHtml = $this->element('Reports.form_field', [
+                    'field' => $field,
+                    'value' => $answers[$key] ?? null,
+                    'messages' => $errors[$key] ?? [],
+                    'choices' => $pickerChoices[$key] ?? [],
+                    'gatheringSearchUrl' => $gatheringSearchUrl,
+                    'idPrefix' => $idPrefix,
+                ]);
+                if (isset($field['show_if'])) : ?>
+                    <fieldset role="none" class="reports-conditional" data-reports-form-target="conditional"
+                        data-show-if="<?= h(json_encode($field['show_if'])) ?>"><?= $fieldHtml ?></fieldset>
+                <?php else : ?>
+                    <?= $fieldHtml ?>
+                <?php endif; ?>
+            <?php endforeach; ?>
+            <?php if ($showIf !== null) : ?>
+            </fieldset>
+            <?php endif; ?>
+        </section>
+    <?php endforeach; ?>
+    <div class="visually-hidden" role="status" aria-live="polite" data-reports-form-target="status"></div>
+</div>

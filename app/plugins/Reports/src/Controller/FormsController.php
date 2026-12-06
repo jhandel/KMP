@@ -1,0 +1,549 @@
+<?php
+declare(strict_types=1);
+
+namespace Reports\Controller;
+
+use App\Controller\DataverseGridTrait;
+use App\KMP\KmpIdentityInterface;
+use App\Services\CsvExportService;
+use Cake\Http\Exception\BadRequestException;
+use Cake\Http\Response;
+use Cake\Routing\Router;
+use InvalidArgumentException;
+use JsonException;
+use Reports\KMP\GridColumns\FormsGridColumns;
+use Reports\Model\Entity\Form;
+use Reports\Policy\FormPolicy;
+use Reports\Services\FormSchema;
+use Reports\Services\FormSchemaValidator;
+use Reports\Services\FormVersionService;
+use Reports\Services\PickerOptions;
+
+/**
+ * Report form designer: the forms list, form details and the designer tabs (Fields, Logic,
+ * Preview, Versions). Answers and filing arrive in a later phase.
+ *
+ * @property \Reports\Model\Table\FormsTable $Forms
+ */
+class FormsController extends AppController
+{
+    use DataverseGridTrait;
+
+    private const GRID_KEY = 'Reports.Forms.index.main';
+
+    private ?FormVersionService $versionService = null;
+
+    /**
+     * @inheritDoc
+     */
+    public function initialize(): void
+    {
+        parent::initialize();
+        $this->Authorization->authorizeModel('index', 'add', 'gridData');
+    }
+
+    /**
+     * Forms list.
+     */
+    public function index(): void
+    {
+        $this->set('user', $this->request->getAttribute('identity'));
+    }
+
+    /**
+     * Forms grid rows.
+     *
+     * @param \App\Services\CsvExportService $csvExportService CSV export.
+     * @return \Cake\Http\Response|null|void
+     */
+    public function gridData(CsvExportService $csvExportService)
+    {
+        $result = $this->processDataverseGrid([
+            'gridKey' => self::GRID_KEY,
+            'gridColumnsClass' => FormsGridColumns::class,
+            'baseQuery' => $this->Forms->find()->contain(['Departments', 'CurrentVersions']),
+            'tableName' => 'Forms',
+            'defaultSort' => ['Forms.name' => 'asc'],
+            'defaultPageSize' => 25,
+            'showAllTab' => false,
+            'canAddViews' => false,
+            'canFilter' => true,
+            'canExportCsv' => false,
+        ]);
+        if (!empty($result['isCsvExport'])) {
+            return $this->handleCsvExport($result, $csvExportService, 'report-forms');
+        }
+
+        $this->set([
+            'data' => $result['data'],
+            'gridState' => $result['gridState'],
+            'columns' => $result['columnsMetadata'],
+            'visibleColumns' => $result['visibleColumns'],
+            'searchableColumns' => FormsGridColumns::getSearchableColumns(),
+            'dropdownFilterColumns' => $result['dropdownFilterColumns'],
+            'filterOptions' => $result['filterOptions'],
+            'currentFilters' => $result['currentFilters'],
+            'currentSearch' => $result['currentSearch'],
+            'currentView' => $result['currentView'],
+            'availableViews' => $result['availableViews'],
+            'gridKey' => $result['gridKey'],
+            'currentSort' => $result['currentSort'],
+            'currentMember' => $result['currentMember'],
+        ]);
+
+        $this->viewBuilder()->setPlugin(null);
+        $this->viewBuilder()->disableAutoLayout();
+        $this->viewBuilder()->setTemplatePath('element');
+        if ($this->request->getHeaderLine('Turbo-Frame') === 'report-forms-grid-table') {
+            $this->set('tableFrameId', 'report-forms-grid-table');
+            $this->viewBuilder()->setTemplate('dv_grid_table');
+        } else {
+            $this->set('frameId', 'report-forms-grid');
+            $this->viewBuilder()->setTemplate('dv_grid_content');
+        }
+    }
+
+    /**
+     * Create a form with an empty draft.
+     *
+     * @return \Cake\Http\Response|null|void
+     */
+    public function add()
+    {
+        $versions = $this->versionService();
+        $form = $this->Forms->newEmptyEntity();
+        $user = $this->identity();
+        $departments = $this->departmentOptions($user, 'canAdd');
+
+        if ($this->request->is('post')) {
+            $data = $this->detailsData();
+            if (!$this->mayUseDepartment($user, $data['department_id'], 'canAdd')) {
+                $form = $this->Forms->patchEntity($form, $data);
+                $form->setError('department_id', [__('Choose a department whose forms you manage.')]);
+            } else {
+                $form = $versions->create($data);
+                if (!$form->hasErrors() && !$form->isNew()) {
+                    $this->Flash->success(__('The form was created. Add its questions on the Fields tab.'));
+
+                    return $this->redirect(['action' => 'view', $form->id]);
+                }
+            }
+            $this->Flash->error(__('The form could not be created. Check the highlighted fields.'));
+        }
+
+        $this->set(compact('form', 'departments'));
+    }
+
+    /**
+     * Designer for one form.
+     *
+     * @param string|null $id Form id.
+     */
+    public function view(?string $id = null): void
+    {
+        $versions = $this->versionService();
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form);
+
+        $draft = $versions->draft($form);
+        $current = $form->current_version;
+        $schema = $draft?->schema ?? $current?->schema ?? FormVersionService::starterSchema();
+        $canEdit = !$form->isRetired() && $this->Authorization->can($form, 'edit');
+
+        $this->set([
+            'form' => $form,
+            'draft' => $draft,
+            'schema' => $schema,
+            'lockedKeys' => array_keys($versions->publishedTypes($form)),
+            'versionList' => $versions->versions($form),
+            'canEdit' => $canEdit,
+            'canPublish' => !$form->isRetired() && $this->Authorization->can($form, 'publish'),
+            'canRetire' => $form->hasPublishedVersion() && $this->Authorization->can($form, 'retire'),
+            'canDelete' => !$form->hasPublishedVersion() && $this->Authorization->can($form, 'delete'),
+            'typeLabels' => FormSchema::TYPE_LABELS,
+            'designerChoices' => (new PickerOptions())->designerChoices(),
+        ]);
+    }
+
+    /**
+     * Change the form's name, description, category or department.
+     *
+     * @param string|null $id Form id.
+     * @return \Cake\Http\Response|null|void
+     */
+    public function edit(?string $id = null)
+    {
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form);
+        $user = $this->identity();
+        $departments = $this->departmentOptions($user, 'canEdit');
+        if ($form->department_id !== null && !isset($departments[$form->department_id])) {
+            $departments[$form->department_id] = (string)$form->department?->name;
+        }
+
+        if ($this->request->is(['post', 'put', 'patch'])) {
+            $data = $this->detailsData();
+            $form = $this->Forms->patchEntity($form, $data);
+            $departmentChanged = $form->isDirty('department_id');
+            if ($departmentChanged && !$this->mayUseDepartment($user, $data['department_id'], 'canEdit')) {
+                $form->setError('department_id', [__('Choose a department whose forms you manage.')]);
+            } elseif ($this->Forms->save($form)) {
+                $this->Flash->success(__('The form details were saved.'));
+
+                return $this->redirect(['action' => 'view', $form->id]);
+            }
+            $this->Flash->error(__('The form details could not be saved. Check the highlighted fields.'));
+        }
+
+        $this->set(compact('form', 'departments'));
+    }
+
+    /**
+     * Save the draft schema (JSON).
+     *
+     * @param string|null $id Form id.
+     */
+    public function saveDraft(?string $id = null): Response
+    {
+        $versions = $this->versionService();
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'edit');
+        if ($form->isRetired()) {
+            return $this->json(['errors' => [$this->problem(__('A retired form can\'t be edited.'))]], 422);
+        }
+
+        $errors = $versions->saveDraft($form, $this->schemaFromRequest());
+        if ($errors !== []) {
+            return $this->json(['errors' => $errors], 422);
+        }
+
+        return $this->json(['saved' => true, 'message' => __('Draft saved.')]);
+    }
+
+    /**
+     * Save the draft when a schema is sent, then publish it (JSON).
+     *
+     * @param string|null $id Form id.
+     */
+    public function publish(?string $id = null): Response
+    {
+        $versions = $this->versionService();
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'publish');
+        $this->Authorization->authorize($form, 'edit');
+
+        if ($this->request->getData('schema') !== null) {
+            if ($form->isRetired()) {
+                return $this->json(['errors' => [$this->problem(__('A retired form can\'t be published.'))]], 422);
+            }
+            $errors = $versions->saveDraft($form, $this->schemaFromRequest());
+            if ($errors !== []) {
+                return $this->json(['errors' => $errors], 422);
+            }
+        }
+
+        $summary = $this->request->getData('change_summary');
+        $errors = $versions->publish(
+            $form,
+            is_string($summary) ? mb_substr($summary, 0, 2000) : null,
+            (int)$this->identity()->getIdentifier(),
+        );
+        if ($errors !== []) {
+            return $this->json(['errors' => $errors], 422);
+        }
+        $this->Flash->success(__('The form was published.'));
+
+        return $this->json([
+            'published' => true,
+            'redirect' => $this->viewUrl($form, 'versions'),
+        ]);
+    }
+
+    /**
+     * Throw away the draft of a published form.
+     *
+     * @param string|null $id Form id.
+     */
+    public function discardDraft(?string $id = null): ?Response
+    {
+        $versions = $this->versionService();
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'edit');
+        if ($versions->discardDraft($form)) {
+            $this->Flash->success(__('The draft was discarded.'));
+        } else {
+            $this->Flash->error(__('There is no draft to discard, or the form has never been published.'));
+        }
+
+        return $this->redirect($this->viewUrl($form, 'versions'));
+    }
+
+    /**
+     * Stop new reports on this form. Its versions and history are kept.
+     *
+     * @param string|null $id Form id.
+     */
+    public function retire(?string $id = null): ?Response
+    {
+        $versions = $this->versionService();
+
+        return $this->changeRetirement($versions, $id, true);
+    }
+
+    /**
+     * Allow new reports on a retired form again.
+     *
+     * @param string|null $id Form id.
+     */
+    public function restore(?string $id = null): ?Response
+    {
+        $versions = $this->versionService();
+
+        return $this->changeRetirement($versions, $id, false);
+    }
+
+    /**
+     * Delete a form that has never been published.
+     *
+     * @param string|null $id Form id.
+     */
+    public function delete(?string $id = null): ?Response
+    {
+        $versions = $this->versionService();
+        $this->request->allowMethod(['post', 'delete']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form);
+        if ($versions->deleteUnpublished($form)) {
+            $this->Flash->success(__('The form was deleted.'));
+
+            return $this->redirect(['action' => 'index']);
+        }
+        $this->Flash->error(__('A published form can\'t be deleted. Retire it instead.'));
+
+        return $this->redirect($this->viewUrl($form, 'versions'));
+    }
+
+    /**
+     * Render the posted schema as a filer would see it. Nothing is saved.
+     *
+     * @param string|null $id Form id.
+     */
+    public function preview(?string $id = null): void
+    {
+        $pickers = new PickerOptions();
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'view');
+        $schema = $this->schemaFromRequest();
+        $errors = (new FormSchemaValidator())->validate($schema);
+
+        $this->viewBuilder()->disableAutoLayout();
+        $this->set([
+            'form' => $form,
+            'schema' => $schema,
+            'problems' => $errors,
+            'pickerChoices' => $errors === [] ? $pickers->forSchema($schema) : [],
+        ]);
+    }
+
+    /**
+     * Field-by-field changes between two versions.
+     *
+     * @param string|null $id Form id.
+     */
+    public function compare(?string $id = null): void
+    {
+        $versions = $this->versionService();
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'view');
+        $byNumber = [];
+        foreach ($versions->versions($form) as $version) {
+            $byNumber[$version->version] = $version;
+        }
+        $to = (int)$this->request->getQuery('to', (string)max(array_keys($byNumber) ?: [0]));
+        $from = (int)$this->request->getQuery('from', (string)($to - 1));
+        $older = $byNumber[$from] ?? null;
+        $newer = $byNumber[$to] ?? null;
+        $changes = $newer === null
+            ? []
+            : FormVersionService::compare((array)($older?->schema ?? ['sections' => []]), (array)$newer->schema);
+
+        $this->set(compact('form', 'older', 'newer', 'changes', 'byNumber'));
+    }
+
+    /**
+     * Gathering search for gathering pickers in the preview.
+     *
+     * @param string|null $id Form id.
+     */
+    public function gatherings(?string $id = null): void
+    {
+        $pickers = new PickerOptions();
+        $this->request->allowMethod(['get']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'view');
+        $this->viewBuilder()->setClassName('Ajax');
+        $this->set('gatherings', $pickers->searchGatherings((string)$this->request->getQuery('q', '')));
+    }
+
+    /**
+     * Retire or restore.
+     */
+    private function changeRetirement(FormVersionService $versions, ?string $id, bool $retire): ?Response
+    {
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'retire');
+        if (!$form->hasPublishedVersion()) {
+            $this->Flash->error(__('Only a published form can be retired. Delete an unpublished form instead.'));
+        } else {
+            $versions->setRetired($form, $retire);
+            $this->Flash->success($retire
+                ? __('The form was retired. Its reports and versions are kept.')
+                : __('The form was restored.'));
+        }
+
+        return $this->redirect($this->viewUrl($form, 'versions'));
+    }
+
+    /**
+     * Load a form with its department and current version.
+     */
+    private function loadForm(?string $id): Form
+    {
+        if ($id === null || !ctype_digit($id)) {
+            throw new BadRequestException();
+        }
+
+        return $this->Forms->get((int)$id, contain: ['Departments', 'CurrentVersions']);
+    }
+
+    /**
+     * The decoded schema in the request body.
+     *
+     * @return array<string, mixed>
+     */
+    private function schemaFromRequest(): array
+    {
+        $schema = $this->request->getData('schema');
+        if (is_string($schema)) {
+            try {
+                $schema = json_decode($schema, true, 64, JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                throw new BadRequestException(__('The form could not be read.'));
+            }
+        }
+        if (!is_array($schema)) {
+            throw new BadRequestException(__('The form could not be read.'));
+        }
+
+        return $schema;
+    }
+
+    /**
+     * Details fields from the request, with the department as an id or null.
+     *
+     * @return array{name: mixed, description: mixed, category: mixed, department_id: int|null}
+     */
+    private function detailsData(): array
+    {
+        $department = $this->request->getData('department_id');
+
+        return [
+            'name' => $this->request->getData('name'),
+            'description' => $this->request->getData('description'),
+            'category' => $this->request->getData('category'),
+            'department_id' => is_numeric($department) ? (int)$department : null,
+        ];
+    }
+
+    /**
+     * Departments the member may give a form, by id.
+     *
+     * @return array<int, string>
+     */
+    private function departmentOptions(KmpIdentityInterface $user, string $method): array
+    {
+        $policy = new FormPolicy();
+        $options = [];
+        $departments = $this->fetchTable('Officers.Departments')->find()
+            ->select(['id', 'name'])
+            ->orderBy(['name' => 'ASC'])
+            ->all();
+        foreach ($departments as $department) {
+            if ($policy->canUseDepartment($user, (int)$department->id, $method)) {
+                $options[(int)$department->id] = (string)$department->name;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * Whether the member may give a form this department.
+     */
+    private function mayUseDepartment(KmpIdentityInterface $user, ?int $departmentId, string $method): bool
+    {
+        return (new FormPolicy())->canUseDepartment($user, $departmentId, $method);
+    }
+
+    /**
+     * The signed-in member.
+     */
+    private function identity(): KmpIdentityInterface
+    {
+        $identity = $this->request->getAttribute('identity');
+        if (!$identity instanceof KmpIdentityInterface) {
+            throw new InvalidArgumentException('A signed-in member is required.');
+        }
+
+        return $identity;
+    }
+
+    /**
+     * Designer URL, optionally opening a tab.
+     */
+    private function viewUrl(Form $form, ?string $tab = null): string
+    {
+        $url = ['action' => 'view', $form->id];
+        if ($tab !== null) {
+            $url['?'] = ['tab' => $tab];
+        }
+
+        return Router::url($url);
+    }
+
+    /**
+     * One problem in the validator's shape.
+     *
+     * @return array{path: string, key: null, message: string}
+     */
+    private function problem(string $message): array
+    {
+        return ['path' => 'sections', 'key' => null, 'message' => $message];
+    }
+
+    /**
+     * Version workflow for this request.
+     */
+    private function versionService(): FormVersionService
+    {
+        return $this->versionService ??= new FormVersionService();
+    }
+
+    /**
+     * JSON response.
+     *
+     * @param array<string, mixed> $body Response body.
+     */
+    private function json(array $body, int $status = 200): Response
+    {
+        return $this->response
+            ->withStatus($status)
+            ->withType('application/json')
+            ->withStringBody((string)json_encode($body));
+    }
+}

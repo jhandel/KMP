@@ -39,6 +39,7 @@ class ReportsPlugin extends BasePlugin
             'Reports',
             ['path' => '/reports'],
             function (RouteBuilder $builder): void {
+                $builder->connect('/', ['controller' => 'Forms', 'action' => 'index']);
                 $builder->fallbacks();
             },
         );

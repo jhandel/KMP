@@ -64,7 +64,7 @@ class FormVersionService
                 return false;
             }
             $draft = $this->versions->newEmptyEntity();
-            $draft->set(
+            $draft->patch(
                 ['form_id' => $form->id, 'version' => 1, 'schema' => self::starterSchema()],
                 ['guard' => false],
             );
@@ -102,7 +102,7 @@ class FormVersionService
 
         $latest = $this->latestPublished($form);
         $draft = $this->versions->newEmptyEntity();
-        $draft->set([
+        $draft->patch([
             'form_id' => $form->id,
             'version' => $this->nextVersionNumber($form),
             'schema' => $latest?->schema ?? self::starterSchema(),
@@ -152,7 +152,7 @@ class FormVersionService
 
         $summary = trim((string)$changeSummary);
         $this->forms->getConnection()->transactional(function () use ($form, $draft, $summary, $memberId): void {
-            $draft->set([
+            $draft->patch([
                 'published_at' => DateTime::now(),
                 'published_by' => $memberId,
                 'change_summary' => $summary !== '' ? $summary : null,
