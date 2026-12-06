@@ -32,12 +32,13 @@ Each catalog form decides who can file it: holders of certain offices, authorize
 
 - A general public form builder (anonymous forms, payments, file-upload-heavy forms).
 - Importing FormCraft submission history.
-- "Application for Office": it is in the export bundle, but it is a hiring workflow, not a report.
+- Starting the Officers hire workflow from an accepted Application for Office. The application itself is just a catalog form (section 12); the hand-off is a later follow-up.
+- Collecting government photo ID (currently asked of Exchequer applicants). KMP only tells applicants where to send it.
 - Analytics beyond a compliance view and CSV export.
 
 ## 2. What the FormCraft exports tell us
 
-There are 17 report forms (plus Application for Office). Between them they have about 435 input fields across 9 input types: one-line text, email, textarea, dropdown, checkbox/radio, date, repeating table, display text and heading. Only the Missile Weapons Quarterly Report uses multiple pages. Conditional show/hide is used heavily, with up to 40 rules on one form.
+There are 17 report forms, plus Application for Office (an application, analysed separately). Between them they have about 435 input fields across 9 input types: one-line text, email, textarea, dropdown, checkbox/radio, date, repeating table, display text and heading. Only the Missile Weapons Quarterly Report uses multiple pages. Conditional show/hide is used heavily, with up to 40 rules on one form.
 
 Most of what officers type today is already in KMP:
 
@@ -144,6 +145,8 @@ A version's `schema` is an ordered list of sections, each with fields:
 ```
 
 - **Input types:** text, textarea, email, number, date, select, multi-select checklist, yes/no, radio, table (repeating rows of scalar types), and display text/heading. These cover everything in the exports.
+- **Record pickers:** `member`, `branch`, `office`, `gathering` and `activity` fields search KMP records and store the record's id, never its name. They replace free-text and dropdown copies of KMP lists, which is how today's forms drift: Application for Office asks for the group twice (free text and a dropdown that is missing Myrgenfeld and Marata), and takes the position as free text plus a "Reporting Chain" dropdown. A picker can be limited, for example to offices of a chosen department or to branches of a type. Picked records feed routing (section 12) and data blocks.
+- **Attestation:** a required checkbox with a statement set in the designer ("I confirm this report is accurate"). It replaces typed-name signature and date fields: the submission already records who submitted and when.
 - **Data block type:** `data_block` places configured system data at that position in the form (section 7).
 - **Conditional logic:** `show_if` supports equals, in, and not-empty against another field in the same version. Hidden fields are neither validated nor stored. This covers every FormCraft rule except email routing, which moves into recipients (section 10).
 - **Sensitive flag:** a field can be marked `sensitive`, for example injury details or medical follow-up. Sensitive answers are shown only to viewers who hold an additional permission (section 11).
@@ -170,6 +173,7 @@ Each kingdom has its own database, so its forms, versions, schedules, triggers, 
 | **Preview** | Fill in the form as a chosen office, branch and period with real data blocks. It shows both the filing view and the submitted-report view, including a phone-width preview. Previews never save or send mail. |
 | **When it's due** | Schedules (office, cadence, anchor month, due offset, to-do lead time, reminders, vacant offices, deputies, proxies) and triggers. A calendar preview shows the next obligations, for example "next four Local Chatelaine reports for the Barony of X". |
 | **Who files and who receives** | Filing rules, anchor, `route_to`, extra recipients and conditional recipients. A routing tester takes a branch and sample answers and shows the owning office and the full recipient list as they resolve today. |
+| **Confirmation** | The message shown after submitting and included in the filer's email, for example "email any supporting documents to the Office Application Coordinator". It replaces FormCraft's per-form autoresponder text. |
 | **Versions** | Draft and published versions, a change summary on publish, a field-by-field comparison between versions, how many open reports will move to the new version, and retiring a form. Retiring stops new obligations but keeps its history. |
 
 ### Checks on publish
@@ -231,7 +235,7 @@ The catalogue stays because form versions store its keys. That puts it in the "l
 
 | Key | Rows | Replaces or feeds |
 | --- | --- | --- |
-| `core.submitter` | The filer: identity and membership | Name, legal name, membership fields on every form |
+| `core.submitter` | The filer: identity, membership, and warrantable status with what is missing (`Member::warrantableReview`) | Name, legal name, membership fields on every form; Application for Office's "make sure you are Warrantable" notice |
 | `core.report_context` | Office, branch, region, period, due date, term end, warrant expiration | Group, region, period, term and warrant fields |
 | `core.gatherings` | Gatherings in scope and period, with type, dates, location, steward and activities | SEN-M and SEN-E events and demos tables |
 | `waivers.gathering_compliance` | Gatherings in scope with waiver counts (required, collected, missing) and status | "Waivers signed?" columns; seneschal waiver checks |
@@ -312,9 +316,14 @@ Proxy and upline submissions are flagged in the UI and in the notification email
 | Returned | Submitter and office address |
 
 - **Extra recipients:** this replaces FormCraft's per-branch rules. Each entry is one of:
-  - an office plus a branch resolution (`same_branch`, `nearest_filled_ancestor`, `kingdom`), which reproduces "Baron and Baroness of the branch or of the parent barony";
+  - an office plus a branch resolution, which reproduces "Baron and Baroness of the branch or of the parent barony" and "Prince and Princess when the branch is in Vindheim":
+    - `same_branch`
+    - `nearest_filled_ancestor`
+    - `ancestor_of_type` (nearest branch above of a chosen type, such as Principality; skipped when there is none)
+    - `kingdom`
   - a fixed address, such as a waivers mailbox;
-  - a conditional entry ("when field `injuries` = yes, notify the Crown offices").
+  - a conditional entry. Conditions can test an answer ("when `injuries` = yes, notify the Crown offices"), the owning office's branch type ("when the owning office is regional or kingdom level, notify the Crown"), or whether the branch is under a given branch ("when in Vindheim").
+- **Show recipients before submitting:** the form lists who will receive it, resolved live from the current answers with the same logic as the designer's routing tester. Fixed addresses show their office name. This keeps FormCraft's "this will be sent to" lines without hand-maintained text.
 - **Recipient snapshot:** the recipient list is frozen on the submission for audit purposes.
 - **Mail delivery:** all mail goes through `QueuedMailerAwareTrait` with new DB email templates (`officer-report-open`, `-reminder`, `-overdue`, `-submitted`, `-returned`). Submission emails link to the report in KMP rather than carrying the full answers. Sensitive fields are never sent by email.
 
@@ -362,6 +371,7 @@ Catalog reports are often filed by someone without an office, so each form says 
   - `branch`: the filer picks a branch, defaulting to their home branch, for example an incident outside a gathering.
   - `office`: the filer files as an office they hold. Scheduled reports always use this anchor.
 - **`route_to`:** names the owning office, resolved at the anchor branch. When that office is vacant there, it falls back to the nearest ancestor branch where the office is filled, the same rule as `can_skip_report`. The owning office can also be chosen by an answer: a "Discipline" field maps Armored → Armored Marshal, Rapier → Rapier Marshal, Missile → Missile Marshal. This lets one injury form serve every discipline, instead of the current ARM, RAP, MIS-I and EQ-I copies.
+- **Owning office from a picked office:** `route_to` can also follow an `office` picker answer, either to that office itself or to the office it reports to, at the picked or anchor branch. Application for Office uses this: the applicant picks the office and branch, and the application goes to the upline that appoints that office. That replaces its 60 "will send to" text blocks and 27 branch rules.
 - **Result:** once the owning office and branch are set, routing, notifications, extra recipients (including the Crown copy for injuries) and visibility work exactly as they do for scheduled reports.
 
 ### Triggers
@@ -381,6 +391,20 @@ Catalog reports are often filed by someone without an office, so each form says 
 ### Linked reports on gatherings
 
 Reports anchored to a gathering are listed in a Reports tab that the gathering page declares through `ModuleTabs::forGathering()`, using the gathering it already loaded. Only viewers who may see each report under section 11 see it listed.
+
+### Application for Office
+
+Application for Office becomes an ad hoc catalog form:
+
+- `any_member` can file it, anchored to a picked branch.
+- The owning office follows the picked office (see above), so it goes to the appointing office's upline.
+- A fixed Office Application Coordinator recipient is added.
+- Crown copies for regional and kingdom positions, and Principality royalty copies, come from conditional extra recipients.
+- `core.submitter` shows warrantable status.
+- An attestation replaces the signature and date fields.
+- A confirmation message gives the next steps.
+
+Turning an accepted application into an Officers hire is a later follow-up (open question 15).
 
 ### Injured person versus filer
 
@@ -422,15 +446,15 @@ This work builds on `claude/plugin-integration`, which ends the plugin architect
 | Phase | Delivers | Exit check |
 | --- | --- | --- |
 | 0 | This design agreed; open questions answered | Sign-off |
-| 1 | Module skeleton (folder, routes, `ModuleAvailability` entry off by default, core-stream migrations, `AGENTS.md`); forms and versions; schema validator; form renderer with logic and tables; designer **Fields**, **Logic**, **Preview** and **Versions** tabs; `Manage Report Forms` permission with department ownership | PHPUnit for the validator and publish checks; Jest for the renderer and designer; keyboard-only designer walkthrough |
+| 1 | Module skeleton (folder, routes, `ModuleAvailability` entry off by default, core-stream migrations, `AGENTS.md`); forms and versions; schema validator; form renderer with logic, tables, record pickers and attestation; designer **Fields**, **Logic**, **Preview** and **Versions** tabs; `Manage Report Forms` permission with department ownership | PHPUnit for the validator and publish checks; Jest for the renderer and designer; keyboard-only designer walkthrough |
 | 2 | Data blocks: `ReportDataSources` with scope, period, filters, `with` and display settings; core and Officers sources; designer **Data blocks** tab; freeze on submit with size limits; submit, draft and view for current officers | One real form (Local Chatelaine) end to end; source tests over branch and branch-and-children scopes |
 | 3 | Schedules; obligation generator command and platform schedule; to-dos via ActionItems; office email notifications; designer **When it's due** tab with calendar preview | Command tests over month, quarter and anchor edge cases; mail templates |
 | 4 | Eligibility: deputies, proxies, uplines; vacant-office obligations | Rapier proxy scenario test |
 | 5 | Visibility policy and scope; submissions grid; compliance view (open, late, excused by branch and office); CSV export; return for revision; `reports.child_submissions` and `reports.previous_submission` sources | Policy tests over a three-level tree and two tenants; regional rollup test |
-| 6 | Catalog: filing rules, File a report page, gathering and branch anchors, `route_to` with fallback and answer-based offices; conditional recipients; sensitive fields; Activities, Waivers and Awards sources; designer **Who files and who receives** tab with the routing tester | Self-reported injury → Rapier Marshal and Crown test; visiting MIC → host branch test |
+| 6 | Catalog: filing rules, File a report page, gathering and branch anchors, `route_to` with fallback, answer-based and picked-office routing; conditional recipients with `ancestor_of_type` and branch-type conditions; recipient preview for filers; designer **Confirmation** tab; sensitive fields; Activities, Waivers and Awards sources; designer **Who files and who receives** tab with the routing tester | Self-reported injury → Rapier Marshal and Crown test; visiting MIC → host branch test |
 | 7 | Triggers: `gathering_with_activity` with MIC assignees and sync on gathering changes; linked reports on gathering pages; `submission_answer` | Gathering lifecycle tests (cancel, activity removed, MIC changed) |
 | 8 | Sharing: export and import by name with a mapping step; platform `report_form_templates` with portal screens; Start from a template; "newer template version" notice | Round trip between two tenants with different office names |
-| 9 | Build Ansteorra's forms in the designer (data, not code) using the net-new list; publish them as the first templates; training tenant; published docs; pilot with one department | Department sign-off; then merge |
+| 9 | Build Ansteorra's forms in the designer (data, not code) using the net-new list, including Application for Office; publish them as the first templates; training tenant; published docs; pilot with one department | Department sign-off; then merge |
 
 ## 15. Open questions
 
@@ -448,3 +472,4 @@ This work builds on `claude/plugin-integration`, which ends the plugin architect
 12. **Gathering stewards.** Should stewards (autocrats) see the reports anchored to their gathering, or only the owning office chain and the filer?
 13. **Template library.** Do only platform admins curate starter templates, or can a kingdom offer its own forms to the library for others to copy?
 14. **Data block defaults.** Is the proposed default for frozen block rows (exact counts, plus rows up to a limit, for example 500) acceptable? Are legal names and contact details really excluded from blocks unless the block is marked sensitive?
+15. **Application to hire.** Should an accepted Application for Office open the Officers hire workflow, prefilled with the applicant, office and branch, and record the application on the officer record? This is proposed as a follow-up after the first merge.
