@@ -963,6 +963,18 @@ class OfficersController extends AppController
                     },
                 ]);
             }
+            if (
+                ($type === 'current' || $type === 'upcoming')
+                && ($queryContext === null || $queryContext->loadsColumn('emergency_replacement'))
+            ) {
+                $query->contain([
+                    'EmergencyReplacements' => fn($q) => $q
+                        ->contain(['Members' => fn($q) => $q->select(['id', 'sca_name'])])
+                        ->select([
+                            'id', 'office_id', 'branch_id', 'member_id', 'email_address', 'status', 'start_on',
+                        ]),
+                ]);
+            }
 
             return $query;
         };
@@ -1268,17 +1280,18 @@ class OfficersController extends AppController
             ]);
             $contain = [
                 'Members' => fn($q) => $q->select(['id', 'sca_name']),
-                'Offices' => fn($q) => $q->select(['id', 'name', 'requires_warrant', 'deputy_to_id']),
+                'Offices' => fn($q) => $q->select([
+                    'id', 'name', 'requires_warrant', 'deputy_to_id', 'allows_emergency_replacement',
+                ]),
                 'Offices.Departments' => fn($q) => $q->select(['id', 'name']),
                 'TermNotes' => fn($q) => $q
                     ->select(['id', 'author_id', 'entity_id', 'subject', 'body', 'created'])
                     ->contain([
                         'Authors' => fn($q) => $q->select(['id', 'sca_name']),
                     ]),
+                // The branch name labels the Appoint ER modal in every context.
+                'Branches' => fn($q) => $q->select(['id', 'name']),
             ];
-            if ($queryContext->loadsColumn('branch_name')) {
-                $contain['Branches'] = fn($q) => $q->select(['id', 'name']);
-            }
             if (
                 $queryContext->loadsColumn('warrant_state')
                 || $queryContext->loadsColumn('member_warrant_summary')

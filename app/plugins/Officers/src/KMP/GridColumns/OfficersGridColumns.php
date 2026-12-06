@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Officers\KMP\GridColumns;
 
 use App\KMP\GridColumns\BaseGridColumns;
+use App\KMP\TimezoneHelper;
 use App\Model\Entity\ActiveWindowBaseEntity;
 use Officers\Model\Entity\Officer;
 
@@ -431,6 +432,48 @@ class OfficersGridColumns extends BaseGridColumns
                 'description' => 'Current officer assignment status',
             ],
 
+            'emergency_replacement' => [
+                'key' => 'emergency_replacement',
+                'label' => 'Emergency Replacement',
+                'type' => 'html',
+                'sortable' => false,
+                'filterable' => false,
+                'defaultVisible' => false,
+                'width' => '200px',
+                'alignment' => 'left',
+                'description' => "The office's current or upcoming Emergency Replacement (ER), on the primary's row",
+                'cellRenderer' => function ($value, $row, $view) {
+                    if (!empty($row->is_emergency_replacement) || empty($row->office->allows_emergency_replacement)) {
+                        return '<span class="text-muted">—</span>';
+                    }
+                    $entries = [];
+                    foreach ($row->emergency_replacements ?? [] as $er) {
+                        $name = h($er->member->sca_name ?? '');
+                        if (!empty($er->email_address)) {
+                            $name = '<a href="mailto:' . h($er->email_address) . '">' . $name . '</a>';
+                        }
+                        if ($er->status === Officer::UPCOMING_STATUS) {
+                            $name .= ' ' . h(__('(starts {0})', TimezoneHelper::formatDate($er->start_on)));
+                        }
+                        $entries[] = $name;
+                    }
+
+                    return $entries === []
+                        ? '<span class="text-muted">' . h(__('None appointed')) . '</span>'
+                        : implode(', ', $entries);
+                },
+                'exportValue' => function ($entity, $columnKey, $columnMeta) {
+                    if (!empty($entity->is_emergency_replacement)) {
+                        return '';
+                    }
+
+                    return implode(', ', array_map(
+                        fn($er) => (string)($er->member->sca_name ?? ''),
+                        $entity->emergency_replacements ?? [],
+                    ));
+                },
+            ],
+
             'reports_to_list' => [
                 'key' => 'reports_to_list',
                 'label' => 'Reports To',
@@ -471,7 +514,7 @@ class OfficersGridColumns extends BaseGridColumns
         $currentUpcomingColumns = match ($context) {
             'member' => [
                 'office_name', 'branch_name', 'email_address', 'member_warrant_summary',
-                'start_on', 'expires_on', 'reports_to_list',
+                'start_on', 'expires_on', 'emergency_replacement', 'reports_to_list',
             ],
             'branch' => [
                 'member_sca_name', 'office_name', 'email_address', 'warrant_state',

@@ -36,6 +36,7 @@ use Officers\Model\Entity\Officer;
  * @property \App\Model\Table\NotesTable&\Cake\ORM\Association\HasMany $TermNotes
  * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $ReportsToCurrently
  * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $DeputyToCurrently
+ * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $EmergencyReplacements
  * @method \Officers\Model\Entity\Officer newEmptyEntity()
  * @method \Officers\Model\Entity\Officer newEntity(array $data, array $options = [])
  * @method \Officers\Model\Entity\Officer get(mixed $primaryKey, array|string $finder = 'all', \Psr\SimpleCache\CacheInterface|string|null $cache = null, \Closure|string|null $cacheKey = null, mixed ...$args)
@@ -170,6 +171,18 @@ class OfficersTable extends BaseTable
                 'DeputyToCurrently.expires_on >=' => $now,
                 'DeputyToCurrently.status' => Officer::CURRENT_STATUS,
             ],
+        ]);
+        // The office's current or upcoming Emergency Replacement (ER) at the same branch.
+        $this->hasMany('EmergencyReplacements', [
+            'className' => 'Officers.Officers',
+            'foreignKey' => ['office_id', 'branch_id'],
+            'bindingKey' => ['office_id', 'branch_id'],
+            'strategy' => 'select',
+            'conditions' => [
+                'EmergencyReplacements.is_emergency_replacement' => true,
+                'EmergencyReplacements.status IN' => [Officer::CURRENT_STATUS, Officer::UPCOMING_STATUS],
+            ],
+            'sort' => ['EmergencyReplacements.start_on' => 'ASC'],
         ]);
 
         $this->addBehavior('Timestamp');

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Officers\Test\TestCase\Controller;
 
+use App\KMP\TimezoneHelper;
 use App\Services\ServiceResult;
 use App\Services\WorkflowEngine\TriggerDispatcher;
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
@@ -188,6 +189,44 @@ class EmergencyReplacementControllerTest extends HttpIntegrationTestCase
         $this->assertNotNull($primary->id);
     }
 
+    public function testPrimarySeesTheirErOnTheirOfficersView(): void
+    {
+        $this->createOfficer(self::TEST_MEMBER_AGATHA_ID, false);
+        $er = $this->createOfficer(self::TEST_MEMBER_BRYCE_ID, true);
+        $er->email_address = 'er@example.test';
+        TableRegistry::getTableLocator()->get('Officers.Officers')->saveOrFail($er);
+        $bryce = TableRegistry::getTableLocator()->get('Members')->get(self::TEST_MEMBER_BRYCE_ID);
+
+        $this->getMemberGrid(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('Emergency Replacement');
+        $this->assertResponseContains('<a href="mailto:er@example.test">' . h($bryce->sca_name) . '</a>');
+    }
+
+    public function testPrimarySeesAnUpcomingErWithItsStartDate(): void
+    {
+        $this->createOfficer(self::TEST_MEMBER_AGATHA_ID, false);
+        $officers = TableRegistry::getTableLocator()->get('Officers.Officers');
+        $er = $this->createOfficer(self::TEST_MEMBER_BRYCE_ID, true);
+        $er->status = Officer::UPCOMING_STATUS;
+        $er->start_on = DateTime::now()->addDays(10);
+        $officers->saveOrFail($er);
+
+        $this->getMemberGrid(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->assertResponseContains(h('(starts ' . TimezoneHelper::formatDate($er->start_on) . ')'));
+    }
+
+    public function testPrimaryWithoutAnErSeesNoneAppointed(): void
+    {
+        $this->createOfficer(self::TEST_MEMBER_AGATHA_ID, false);
+
+        $this->getMemberGrid(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->assertResponseContains('None appointed');
+    }
+
     public function testCsvExportLabelsTheEr(): void
     {
         $this->createOfficer(self::TEST_MEMBER_BRYCE_ID, true);
@@ -197,6 +236,15 @@ class EmergencyReplacementControllerTest extends HttpIntegrationTestCase
 
         $this->assertResponseOk();
         $this->assertResponseContains($office->name . ' (ER)');
+    }
+
+    /**
+     * Request a member's current officers grid, as on their profile.
+     */
+    private function getMemberGrid(int $memberId): void
+    {
+        $this->configRequest(['headers' => ['Turbo-Frame' => 'member-officers-grid-table']]);
+        $this->get(sprintf('/officers/officers/grid-data?member_id=%d&view_id=sys-officers-current', $memberId));
     }
 
     /**
