@@ -1,6 +1,6 @@
 # Officer reports: design
 
-Status: **draft for review**. Branch: `feature/officer-reports`, based on `claude/plugin-integration` (see section 12). Target: several 1.5.x releases before merge.
+Status: **draft for review**. Branch: `feature/officer-reports`, based on `claude/plugin-integration` (see section 13). Target: several 1.5.x releases before merge.
 
 This document plans a feature that replaces the kingdom's FormCraft officer report forms. Officers would fill in only the information KMP does not already have, and the rest would be attached automatically.
 
@@ -16,16 +16,17 @@ Each catalog form decides who can file it: holders of certain offices, authorize
 
 **Goals**
 
-1. Kingdom admins configure report forms without code: fields, sections, conditional display and repeating rows.
-2. Any value already in KMP is **attached, not asked**: identity, membership, office, branch, region, term, warrant, deputies, events, authorizations and waivers.
-3. Reports are scheduled **per office** (monthly, quarterly, half-year, per warrant period) and create one obligation for each branch where the office exists.
-4. The current officer, their deputies, and configured proxies such as a warranted officer or an authorized marshal can submit for the office.
-5. Obligations appear in **My To-Dos** a configurable number of days before they are due.
-6. Office email addresses get notified when a report opens, when it is due soon, and when it is overdue.
-7. A submitted report is visible to the office that owns it (including successors in that office), to every office above it in the reporting chain, and to the person who filed it.
-8. **Triggered reports:** KMP creates an expected report when an event happens. The first trigger is a gathering with martial activities, other than practices, which needs an activity report from the Martial in Charge.
-9. **Ad hoc catalog:** members see a "File a report" catalog listing only the forms they may file, based on office held, authorization, gathering staff role, or "any member". This covers self-reported injuries, and a visiting Martial in Charge who is not an officer.
-10. Ad hoc and triggered reports use the same forms, attached data, routing and visibility as scheduled ones.
+1. **Each kingdom designs its own reports** in a form designer, without code: fields, sections, show/hide logic, repeating rows and data blocks. The same designer sets when each report is due, who files it and who receives it. Different kingdoms can run different reports under different rules.
+2. Any value already in KMP is **attached, not asked**. Configurable data blocks pull in identity, membership, office, term, warrant, gatherings with waiver status, authorization counts, officer rosters, awards given, and reports filed by groups below the office.
+3. Kingdoms can **share forms**: export and import between kingdoms, plus a platform library of starter templates.
+4. Reports are scheduled **per office** (monthly, quarterly, half-year, per warrant period) and create one obligation for each branch where the office exists.
+5. The current officer, their deputies, and configured proxies such as a warranted officer or an authorized marshal can submit for the office.
+6. Obligations appear in **My To-Dos** a configurable number of days before they are due.
+7. Office email addresses get notified when a report opens, when it is due soon, and when it is overdue.
+8. A submitted report is visible to the office that owns it (including successors in that office), to every office above it in the reporting chain, and to the person who filed it.
+9. **Triggered reports:** KMP creates an expected report when an event happens. The first trigger is a gathering with martial activities, other than practices, which needs an activity report from the Martial in Charge.
+10. **Ad hoc catalog:** members see a "File a report" catalog listing only the forms they may file, based on office held, authorization, gathering staff role, or "any member". This covers self-reported injuries, and a visiting Martial in Charge who is not an officer.
+11. Ad hoc and triggered reports use the same forms, attached data, routing and visibility as scheduled ones.
 
 **Non-goals for the first merge**
 
@@ -67,7 +68,9 @@ The structural problems listed in the analysis go away, because nothing is match
 | --- | --- |
 | **Report form** | A configurable form definition, for example "Local Chatelaine Report". Has versions. |
 | **Form version** | An immutable, published snapshot of a form's fields and logic. Submissions point to the version they were filled against. |
-| **Attached data** | A value KMP supplies from its own records, shown read-only on the form and frozen into the submission. |
+| **Data block** | A configured part of a form that KMP fills from its own records (gatherings, waivers, authorizations, officers, other reports). Read-only to the filer and frozen into the submission. Also called attached data. |
+| **Designer** | The kingdom's screens for building forms and setting when they are due, who files them and who receives them (section 6). |
+| **Template** | A platform-level starter form that any kingdom can copy and adapt. |
 | **Form kind** | `scheduled`, `triggered` or `ad_hoc`. One form can be both triggered and ad hoc; an activity report is expected after a gathering but can also be filed unprompted. |
 | **Schedule** | Binds a form to an office with a cadence, a due offset and a to-do lead time. |
 | **Trigger** | Binds a form to an event type (for example "gathering with these activities ended") that creates obligations. |
@@ -80,7 +83,8 @@ The structural problems listed in the analysis go away, because nothing is match
 ## 4. Data model (Reports module, core migration stream, prefix `reports_`)
 
 ```
-report_forms            id, name, slug, description, category, current_version_id,
+report_forms            id, name, slug, description, category, department_id (owner, for edit rights),
+                        current_version_id, source_template_id, source_template_version, retired_at,
                         catalog_enabled (ad hoc filing allowed), filing_rules (jsonb),
                         anchor (office|gathering|branch), route_to (jsonb),
                         extra_recipients (jsonb), active, timestamps/audit
@@ -112,10 +116,11 @@ report_submissions      id, report_form_id, report_form_version_id,
 
 - The `schema`, `answers` and `attached` columns use jsonb. Answers are keyed by stable field keys, not labels.
 - One obligation exists per (schedule, branch, period) or per (trigger, source). Unique indexes make generation idempotent.
-- Scheduled forms put `route_to` on the schedule's office. Catalog forms put it on the form (section 11).
+- Scheduled forms put `route_to` on the schedule's office. Catalog forms put it on the form (section 12).
 - Drafts are saved server-side so an officer can come back to a long report.
 - `returned` lets an upline send a report back with a comment. The officer resubmits the same submission, and history is kept in the audit log.
 - Form, version and schedule tables are configuration, so they get added to `TrainingConfigCatalog`.
+- **Platform database:** `report_form_templates` (id, name, description, category, schema, defaults jsonb, version, published_by, published_at) lives in the platform database through `config/PlatformMigrations`. It holds the shared starter library (section 6).
 
 ## 5. Form schema
 
@@ -131,47 +136,123 @@ A version's `schema` is an ordered list of sections, each with fields:
         "show_if": { "field": "demo_soon", "equals": true } },
       { "key": "practices", "type": "table", "label": "Practices",
         "columns": [ { "key": "date", "type": "date" }, { "key": "attendance", "type": "number" } ] },
-      { "key": "attached_events", "type": "attached", "source": "core.branch_gatherings_in_period" }
+      { "key": "branch_events", "type": "data_block", "source": "core.gatherings",
+        "scope": "branch", "period": "report_period", "display": { "mode": "table" } }
     ]}
   ]
 }
 ```
 
 - **Input types:** text, textarea, email, number, date, select, multi-select checklist, yes/no, radio, table (repeating rows of scalar types), and display text/heading. These cover everything in the exports.
-- **Attached type:** `attached` places a data source's output in the form at that position.
-- **Conditional logic:** `show_if` supports equals, in, and not-empty against another field in the same version. Hidden fields are neither validated nor stored. This covers every FormCraft rule except email routing, which moves into recipients (section 9).
-- **Sensitive flag:** a field can be marked `sensitive`, for example injury details or medical follow-up. Sensitive answers are shown only to viewers who hold an additional permission (section 10).
+- **Data block type:** `data_block` places configured system data at that position in the form (section 7).
+- **Conditional logic:** `show_if` supports equals, in, and not-empty against another field in the same version. Hidden fields are neither validated nor stored. This covers every FormCraft rule except email routing, which moves into recipients (section 10).
+- **Sensitive flag:** a field can be marked `sensitive`, for example injury details or medical follow-up. Sensitive answers are shown only to viewers who hold an additional permission (section 11).
 - **Validation:** the PHP service validates every answer server-side against the version schema. A Stimulus controller handles show/hide and table rows client-side, with accessible add and remove row buttons, live announcements and labelled controls (WCAG 2.2 AA).
 - **Versioning:** publishing freezes a version. Editing a published form creates a new draft version, and open obligations pick up the new version only if they have no draft yet.
 
-## 6. Attached data sources
+## 6. Form designer and per-kingdom configuration
 
-`ReportDataSources` in the Reports module is a fixed catalogue that maps each attachable key to a resolver. Resolvers call core, Officers, Activities and Waivers services and tables **directly**, as `app/docs/module-integration.md` allows. Nothing registers into it at bootstrap.
+Each kingdom has its own database, so its forms, versions, schedules, triggers, filing rules and recipients are its own data. Two kingdoms can run completely different reports, due on different calendars, with different rules about who files them. The designer is where a kingdom keeps all of that up to date without code.
 
-The catalogue itself stays because form versions store its keys (`core.branch_gatherings_in_period`). That puts it in the "lookup keyed by strings stored in tenant data" group that module integration keeps on purpose. Keys are therefore persisted identifiers and are never renamed. A source whose module is turned off for the kingdom (`ModuleAvailability`) resolves to "not available" instead of failing.
+### Who can design
 
-Each source declares a key, a label, an output shape (scalar, record or list of rows), and a resolver that takes the report context (member, office, branch, officer assignment, period). It also declares a renderer for display, so the same attached data looks identical on the form, on the submitted report and in the email.
+- A new `Manage Report Forms` permission controls the designer.
+- Each form has an owning department. With a Global grant, a member can edit every form. Otherwise they can edit only forms owned by a department where they hold a current kingdom-level office. For example, the Kingdom Earl Marshal edits martial forms and the Kingdom Chatelaine edits chatelaine forms. (Open question 5.)
+- Every save and publish is audited.
 
-**First sources**
+### Designer tabs for one form
 
-| Key | Supplies |
+| Tab | What the designer does there |
 | --- | --- |
-| `core.submitter_identity` | SCA name, legal name, email, phone, address |
-| `core.membership` | Membership number and expiration |
-| `core.branch` | Branch, plus nearest ancestors by type (region, principality) |
-| `core.period` | Period label, start, end and due date |
-| `core.branch_gatherings_in_period` | Gatherings hosted by the branch: name, dates, steward |
-| `officers.assignment` | Office, start and end of term, current warrant expiration |
-| `officers.deputies` | Current deputies of the office at the branch, with membership status |
-| `activities.authorized_in_branch` | Members of the branch with current authorizations for configured activities, with counts |
-| `activities.authorized_by_submitter_in_period` | Authorizations the submitter approved during the period ("Marshals I authorized") |
-| `waivers.gathering_compliance_in_period` | Branch gatherings with waiver status |
+| **Fields** | Add, edit and reorder sections and fields. A properties panel sets the label, help text, required, options, limits, table columns and the `sensitive` flag. Field keys are generated from the label. They can be edited until the first publish and are then locked, because answers are stored by key. |
+| **Logic** | Build show/hide rules by picking a field, a condition and a value. Each rule is listed in plain words ("Show *Readiness checklist* when *Demo coming up* is Yes"). Rules that point at removed fields, or that loop, are flagged. |
+| **Data blocks** | Place and configure system data blocks (section 7), with a live sample of what each block returns. |
+| **Preview** | Fill in the form as a chosen office, branch and period with real data blocks. It shows both the filing view and the submitted-report view, including a phone-width preview. Previews never save or send mail. |
+| **When it's due** | Schedules (office, cadence, anchor month, due offset, to-do lead time, reminders, vacant offices, deputies, proxies) and triggers. A calendar preview shows the next obligations, for example "next four Local Chatelaine reports for the Barony of X". |
+| **Who files and who receives** | Filing rules, anchor, `route_to`, extra recipients and conditional recipients. A routing tester takes a branch and sample answers and shows the owning office and the full recipient list as they resolve today. |
+| **Versions** | Draft and published versions, a change summary on publish, a field-by-field comparison between versions, how many open reports will move to the new version, and retiring a form. Retiring stops new obligations but keeps its history. |
 
-- The schedule or field configures which source options apply, such as which activities count as "Rapier" for a rapier report.
-- **Freeze on submit:** when a report is submitted, the attached values are frozen into `attached`, so a report reads the same years later even if profiles change.
-- **Wrong data:** attached values are read-only on the form. When something is wrong, the form links to the source record (profile, gathering, officer record) to fix it. A free-text "corrections" note is available on every form.
+### Checks on publish
 
-## 7. Scheduling and obligations
+The server refuses to publish with an error summary that links to each problem. It checks for:
+
+- unique keys and non-empty options
+- logic that points at existing fields
+- data block settings that are valid for the modules the kingdom has turned on
+- `route_to` offices that exist
+- schedules on offices whose branch types make sense for the cadence
+
+### Sharing forms between kingdoms
+
+- **Export:** a form version exports as JSON, with its schema, data block settings and, optionally, its schedule, trigger and filing-rule settings. Offices, departments, activities, gathering types and gathering activities are exported **by name**, because database ids only mean something inside one kingdom.
+- **Import:** importing matches those names to the kingdom's own records. A mapping step handles anything that isn't found, and imported forms land as drafts.
+- **Template library:** platform admins publish starter forms to `report_form_templates`, and designers see a **Start from a template** list. A copied form remembers its template and version, so the designer can show "the template has a newer version". A kingdom's form never changes automatically.
+- **Seeding the library:** Ansteorra's converted forms (phase 9) are the first templates.
+
+### Accessibility
+
+The designer meets WCAG 2.2 AA:
+
+- Every action works by keyboard.
+- Reordering has Move up and Move down buttons, with drag-and-drop as an optional extra (2.5.7, an alternative to dragging).
+- Property fields are labelled.
+- Adding, moving or removing a field is announced, and focus follows the moved item.
+- Publish errors link to the field they concern.
+
+## 7. Data blocks: including system data
+
+A data block is a part of the form that KMP fills in, so officers don't retype what the system already knows. In the designer, a kingdom places a block, picks a source and sets its scope, period, filters and display. Examples are a seneschal report listing every gathering with its waiver status, or a martial report showing counts of authorized fighters and marshals.
+
+```json
+{ "key": "events_and_waivers", "type": "data_block", "source": "core.gatherings",
+  "scope": "branch_and_children", "period": "report_period",
+  "filters": { "exclude_gathering_types": ["Practice"] },
+  "with": ["waiver_status", "steward"],
+  "display": { "mode": "table_and_summary",
+               "columns": ["name", "dates", "steward", "waiver_status"],
+               "summary": ["count", "count_by:waiver_status"] } }
+```
+
+### Block settings
+
+| Setting | Values |
+| --- | --- |
+| `scope` | `branch` (the report's branch), `branch_and_children` (needed for regional and kingdom reports), `region` (nearest ancestor of a chosen branch type), `kingdom` |
+| `period` | `report_period`, a rolling window (for example the last 90 days), or `as_of_submission` |
+| `filters` | Depend on the source: activities, gathering types, gathering activities, waiver statuses, offices, departments, membership status |
+| `with` | Optional extra details a source can add, such as waiver status, activities or steward for gatherings, or expiry for authorizations |
+| `display` | `table` (columns chosen from the source's fields), `summary` (count, count by a field, sum), or `table_and_summary`, plus empty-state text |
+
+### Sources
+
+`ReportDataSources` in the Reports module maps each source key to a resolver that calls core, Officers, Activities, Waivers and Awards **directly**, as `app/docs/module-integration.md` allows. Nothing registers into it at bootstrap.
+
+The catalogue stays because form versions store its keys. That puts it in the "lookup keyed by strings stored in tenant data" group that module integration keeps on purpose, so keys are persisted identifiers and are never renamed. Each source declares its key, label, fields, the settings and filters it accepts, its `with` options, and a renderer, so a block looks the same on the form, on the submitted report and in exports.
+
+| Key | Rows | Replaces or feeds |
+| --- | --- | --- |
+| `core.submitter` | The filer: identity and membership | Name, legal name, membership fields on every form |
+| `core.report_context` | Office, branch, region, period, due date, term end, warrant expiration | Group, region, period, term and warrant fields |
+| `core.gatherings` | Gatherings in scope and period, with type, dates, location, steward and activities | SEN-M and SEN-E events and demos tables |
+| `waivers.gathering_compliance` | Gatherings in scope with waiver counts (required, collected, missing) and status | "Waivers signed?" columns; seneschal waiver checks |
+| `activities.authorizations` | Current authorizations in scope for chosen activities, with counts by activity | Martial counts of authorized fighters and marshals; "Number of Authorized Marshals" |
+| `activities.authorizations_approved` | Authorizations approved in the period, by the filer or within scope | MIS-Q "Marshals I authorized" |
+| `officers.roster` | Officers in scope, optionally limited to offices or departments and including deputies, with warrant status and term end | SEN-M deputy block, CHA-R roster, ARM and RAP deputy marshals |
+| `officers.vacancies` | Offices in scope with no current officer | Regional and seneschal reports |
+| `reports.child_submissions` | Reports of chosen forms filed by branches in scope during the period. Shows a submitted, late, missing or excused grid, and optionally chosen answers as columns. | A-REG per-group health, CHA-R "Groups Reporting", regional rollups |
+| `reports.previous_submission` | Chosen answers from this office's last report on this form | Showing last month's "plans for next month" beside this month's "how did it go" |
+| `awards.bestowals` | Awards given at gatherings in scope during the period, optionally limited to award groups | A-SPC "A&S awards given" |
+
+### Rules for every block
+
+- **Freeze on submit:** when a report is submitted, block results (rows and summary) are frozen into `attached`, so the report reads the same years later.
+- **Size:** kingdom-scope blocks can be large. The frozen copy keeps exact summary counts, plus rows up to a configured limit with a note when rows were left out. The live view on the form is paginated.
+- **Privacy:** a frozen block can be read by everyone who can read the report (section 11), even if they couldn't query the source themselves. Sources therefore expose only report-safe fields by default. Legal names, contact details and medical information need the block to be marked `sensitive`, which also needs the sensitive-fields permission to view.
+- **Module turned off:** a block whose module is off for the kingdom (`ModuleAvailability`) shows "not available in this kingdom". The designer warns about it on publish.
+- **Wrong data:** blocks are read-only to the filer. Each row links to its source record (profile, gathering, officer record, waiver) so it can be fixed there, and every form has a free-text "corrections" note.
+- **Recalculating:** until the report is submitted, blocks are recalculated each time the form opens, so fixes made at the source show up straight away.
+
+## 8. Scheduling and obligations
 
 A schedule binds one form to one office. It applies at every branch where that office exists, using the office's `applicable_branch_types`.
 
@@ -191,19 +272,19 @@ A schedule binds one form to one office. It applies at every branch where that o
 - **Mid-period assignments:** the obligation belongs to the office, so whoever holds it when it opens sees the to-do, and an outgoing officer can still submit for a closed period they served.
 - **Excusing:** an upline or admin can excuse an obligation with a reason, for example a group in abeyance.
 
-## 8. Who can submit
+## 9. Who can submit
 
 A `ReportEligibilityService` answers two questions:
 
-- "Who can file this obligation?" — covered below for scheduled reports, and in section 11 for triggered ones.
-- "Which catalog forms can this member file, and for which anchors?" — covered by the filing rules in section 11.
+- "Who can file this obligation?" — covered below for scheduled reports, and in section 12 for triggered ones.
+- "Which catalog forms can this member file, and for which anchors?" — covered by the filing rules in section 12.
 
 The capacity a member files in is recorded on the submission.
 
 For a scheduled obligation:
 
 1. **Officer:** a current officer of the office at that branch.
-2. **Deputy:** a current officer whose assignment is `deputy_to` this office at this branch, if the schedule allows deputies. Optionally this is limited to deputy offices flagged as acting with the primary's authority (see the ER deputy question in section 14).
+2. **Deputy:** a current officer whose assignment is `deputy_to` this office at this branch, if the schedule allows deputies. Optionally this is limited to deputy offices flagged as acting with the primary's authority (see the ER deputy question in section 15).
 3. **Proxy:** someone matched by one of the schedule's proxy rules. Each rule is limited to the obligation's branch (and optionally its children):
    - `warranted_officer_in_branch`: any member with a current warranted officer assignment in the branch, optionally limited to listed offices or departments.
    - `authorized_for_activity`: members of the branch with a current authorization for listed activities, for example Rapier Marshal.
@@ -211,13 +292,13 @@ For a scheduled obligation:
 
 Proxy and upline submissions are flagged in the UI and in the notification email ("submitted on behalf of the Rapier Marshal of the Barony of X by ...").
 
-## 9. To-dos and notifications
+## 10. To-dos and notifications
 
 **To-dos:** use the core ActionItems service rather than a new list.
 
 - When an obligation opens, the generator calls `ActionItemService::materializeFor('Reports.ReportObligations', id, ...)` with a `dynamic` assignee. The assignee resolver wraps the eligibility service, following the pattern of `BestowalTodoAssigneeResolver` in Awards.
 - By default, to-dos go to officers and deputies. Proxies see the obligation on a "Reports I can file" page but get no to-do unless the office is vacant. This avoids flooding every authorized marshal every month. (Open question 3.)
-- Triggered obligations go to the trigger's assignees, for example the gathering's Martial in Charge. Staff entries that are free text with no linked member cannot get a to-do, so those obligations fall back to the owning office (section 11).
+- Triggered obligations go to the trigger's assignees, for example the gathering's Martial in Charge. Staff entries that are free text with no linked member cannot get a to-do, so those obligations fall back to the owning office (section 12).
 - Submitting completes the action item. Excusing cancels it.
 
 **Office notifications:** go to the office's address, which is the assignment's `email_address`, falling back to the office's `default_contact_address`. When an office has no address, the current officer's own email is used.
@@ -237,7 +318,7 @@ Proxy and upline submissions are flagged in the UI and in the notification email
 - **Recipient snapshot:** the recipient list is frozen on the submission for audit purposes.
 - **Mail delivery:** all mail goes through `QueuedMailerAwareTrait` with new DB email templates (`officer-report-open`, `-reminder`, `-overdue`, `-submitted`, `-returned`). Submission emails link to the report in KMP rather than carrying the full answers. Sensitive fields are never sent by email.
 
-## 10. Visibility
+## 11. Visibility
 
 A member can view a submission when any of these is true:
 
@@ -250,7 +331,7 @@ A member can view a submission when any of these is true:
 
 All of this lives in a `ReportSubmissionPolicy` with a matching `scopeIndex` query, so grid screens list only what the viewer may see.
 
-## 11. Report catalog: triggered and ad hoc reports
+## 12. Report catalog: triggered and ad hoc reports
 
 | Kind | How it starts | Examples |
 | --- | --- | --- |
@@ -299,7 +380,7 @@ Catalog reports are often filed by someone without an office, so each form says 
 
 ### Linked reports on gatherings
 
-Reports anchored to a gathering are listed in a Reports tab that the gathering page declares through `ModuleTabs::forGathering()`, using the gathering it already loaded. Only viewers who may see each report under section 10 see it listed.
+Reports anchored to a gathering are listed in a Reports tab that the gathering page declares through `ModuleTabs::forGathering()`, using the gathering it already loaded. Only viewers who may see each report under section 11 see it listed.
 
 ### Injured person versus filer
 
@@ -314,7 +395,7 @@ The person filing an injury report may not be the injured person. The injured-pe
 | ARM, RAP, MIS-I, EQ-I injury | A shared "Injury or incident report": ad hoc, `any_member`, anchored to a gathering or branch, with the owning office chosen by discipline, and also created by `submission_answer` |
 | MIS-Q quarterly | A scheduled form on the missile marshal office |
 
-## 12. Placement and branch strategy
+## 13. Placement and branch strategy
 
 This work builds on `claude/plugin-integration`, which ends the plugin architecture for the four domains (see `app/docs/module-integration.md`). Merging `feature/officer-reports` into `dev` lands both.
 
@@ -336,27 +417,28 @@ This work builds on `claude/plugin-integration`, which ends the plugin architect
 - **Workflow engine (later):** expose "Report submitted" as a workflow trigger and "Expect a report" as a workflow action in the lazily built workflow catalogue. Admins could then define new triggers without code, alongside the built-in `gathering_with_activity` trigger.
 - **Conventions:** grids use `DataverseGridTrait` and `BaseGridColumns`. The module gets its own `AGENTS.md` (indexed in `app/plugins/AGENTS.md`), its `src` goes in `phpdoc.dist.xml`, and published docs follow as phases land.
 
-## 13. Phases
+## 14. Phases
 
 | Phase | Delivers | Exit check |
 | --- | --- | --- |
 | 0 | This design agreed; open questions answered | Sign-off |
-| 1 | Module skeleton (folder, routes, `ModuleAvailability` entry off by default, core-stream migrations, `AGENTS.md`); forms and versions; schema validator; form renderer with conditional logic and tables; admin form editor (structured field list, not drag-and-drop) | PHPUnit for the validator; Jest for the renderer; accessibility review |
-| 2 | `ReportDataSources` catalogue with core and Officers sources; freeze on submit; submit, draft and view for current officers | One real form (Local Chatelaine) end to end |
-| 3 | Schedules; obligation generator command and platform schedule; to-dos via ActionItems; office email notifications | Command tests over month, quarter and anchor edge cases; mail templates |
+| 1 | Module skeleton (folder, routes, `ModuleAvailability` entry off by default, core-stream migrations, `AGENTS.md`); forms and versions; schema validator; form renderer with logic and tables; designer **Fields**, **Logic**, **Preview** and **Versions** tabs; `Manage Report Forms` permission with department ownership | PHPUnit for the validator and publish checks; Jest for the renderer and designer; keyboard-only designer walkthrough |
+| 2 | Data blocks: `ReportDataSources` with scope, period, filters, `with` and display settings; core and Officers sources; designer **Data blocks** tab; freeze on submit with size limits; submit, draft and view for current officers | One real form (Local Chatelaine) end to end; source tests over branch and branch-and-children scopes |
+| 3 | Schedules; obligation generator command and platform schedule; to-dos via ActionItems; office email notifications; designer **When it's due** tab with calendar preview | Command tests over month, quarter and anchor edge cases; mail templates |
 | 4 | Eligibility: deputies, proxies, uplines; vacant-office obligations | Rapier proxy scenario test |
-| 5 | Visibility policy and scope; submissions grid; compliance view (open, late, excused by branch and office); CSV export; return-for-revision | Policy tests over a three-level tree and two tenants |
-| 6 | Catalog: filing rules, File a report page, gathering and branch anchors, `route_to` with fallback and answer-based offices; conditional recipients; sensitive fields; Activities and Waivers sources | Self-reported injury → Rapier Marshal and Crown test; visiting MIC → host branch test |
+| 5 | Visibility policy and scope; submissions grid; compliance view (open, late, excused by branch and office); CSV export; return for revision; `reports.child_submissions` and `reports.previous_submission` sources | Policy tests over a three-level tree and two tenants; regional rollup test |
+| 6 | Catalog: filing rules, File a report page, gathering and branch anchors, `route_to` with fallback and answer-based offices; conditional recipients; sensitive fields; Activities, Waivers and Awards sources; designer **Who files and who receives** tab with the routing tester | Self-reported injury → Rapier Marshal and Crown test; visiting MIC → host branch test |
 | 7 | Triggers: `gathering_with_activity` with MIC assignees and sync on gathering changes; linked reports on gathering pages; `submission_answer` | Gathering lifecycle tests (cancel, activity removed, MIC changed) |
-| 8 | Configure Ansteorra's forms (data, not code) using the net-new list; training tenant; published docs; pilot with one department | Department sign-off; then merge |
+| 8 | Sharing: export and import by name with a mapping step; platform `report_form_templates` with portal screens; Start from a template; "newer template version" notice | Round trip between two tenants with different office names |
+| 9 | Build Ansteorra's forms in the designer (data, not code) using the net-new list; publish them as the first templates; training tenant; published docs; pilot with one department | Department sign-off; then merge |
 
-## 14. Open questions
+## 15. Open questions
 
 1. **Proxy rule for the rapier case.** Should "warranted officer" mean any member holding a warranted office in the branch, or a member with a current authorization (for example Rapier Marshal) who is not necessarily warranted? The design supports both. Which should be the default?
 2. **ER deputies.** What exactly should "ER deputy has the same view and permissions as the primary" cover: just reports, or all of the office's granted role and supervision checks? The proposal is a flag on deputy offices (`acts_as_primary`) in the Officers module. Reports would honor it in eligibility and visibility, and the broader permission parity would be its own change.
 3. **To-dos for proxies.** Should proxies get to-dos only when the office is vacant (proposed), or always?
 4. **Upline visibility depth.** Should every upline up to the kingdom see every report, or only up to a configurable depth? The requirement says all uplines, so the default would be unlimited.
-5. **Who configures schedules.** Kingdom department heads for their department's offices, or only kingdom admins?
+5. **Who uses the designer.** The proposal is that kingdom-level officers edit their own department's forms and schedules, and Global permission holders edit everything. Or should only kingdom admins design forms?
 6. **Late or missing reports.** Do they affect anything, such as warrant renewal or a flag on the roster, or are they informational only?
 7. **Landed nobility.** Are Baron and Baroness offices in KMP for Ansteorra, so they can be extra recipients, or do they need fixed addresses?
 8. **Branch strategy.** *Decided:* build on `claude/plugin-integration` and merge both together. After merge, Reports stays off per kingdom through `ModuleAvailability` until it is ready.
@@ -364,3 +446,5 @@ This work builds on `claude/plugin-integration`, which ends the plugin architect
 10. **What triggers an activity report.** Which gathering activities count, and which gathering types (Practice) are excluded? Is it one report per gathering, or one per discipline when a gathering has both armored and rapier?
 11. **Filing without logging in.** Must a non-member, or someone without an account, be able to file an injury report? The current design requires signing in.
 12. **Gathering stewards.** Should stewards (autocrats) see the reports anchored to their gathering, or only the owning office chain and the filer?
+13. **Template library.** Do only platform admins curate starter templates, or can a kingdom offer its own forms to the library for others to copy?
+14. **Data block defaults.** Is the proposed default for frozen block rows (exact counts, plus rows up to a limit, for example 500) acceptable? Are legal names and contact details really excluded from blocks unless the block is marked sensitive?
