@@ -347,8 +347,7 @@ afterward. The default local image tag is
 want a stable tag.
 
 The helper temporarily patches the `<prefix>-migrate` Container Apps Job when
-it needs to run specific commands (`bin/cake migrations migrate`,
-`bin/cake schema_cache clear`, `bin/cake updateDatabase`,
+it needs to run specific commands (`bin/cake updateDatabase`,
 `bin/cake platform_migrate migrate`,
 `bin/cake schema_cache clear --connection platform`,
 `bin/cake platform secrets import-env`,

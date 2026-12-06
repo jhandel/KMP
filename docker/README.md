@@ -188,9 +188,7 @@ All managed roles use the same production image digest but different commands:
 The deployment-authoritative migration command is:
 
 ```bash
-bin/cake migrations migrate \
-  && bin/cake schema_cache clear \
-  && bin/cake updateDatabase \
+bin/cake updateDatabase \
   && bin/cake platform_migrate migrate \
   && bin/cake schema_cache clear --connection platform \
   && bin/cake platform secrets import-env \

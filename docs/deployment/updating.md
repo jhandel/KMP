@@ -141,8 +141,6 @@ are managed separately from the deployment chain.
 The reusable Azure deployment starts the migration job and requires this chain
 to finish before web cutover:
 
-    bin/cake migrations migrate &&
-    bin/cake schema_cache clear &&
     bin/cake updateDatabase &&
     bin/cake platform_migrate migrate &&
     bin/cake schema_cache clear --connection platform &&

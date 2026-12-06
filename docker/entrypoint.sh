@@ -114,9 +114,7 @@ elif [ "$TABLES" -eq 0 ]; then
             echo "Running resetDatabase..."
             bin/cake resetDatabase || true
         fi
-        echo "Running migrations..."
-        bin/cake migrations migrate || true
-        echo "Running updateDatabase..."
+        echo "Running migrations through updateDatabase..."
         bin/cake updateDatabase || true
     fi
 fi

@@ -55,9 +55,6 @@ the plan, and `TenantMigrationPlanTest` covers the guard and the frozen streams.
 
 ## Follow-ups outside the phases
 
-- Deployment scripts under `docker/` and `deploy/azure/` still run a plain `migrations migrate` before
-  `updateDatabase`. That is safe for existing databases. Change them to rely on `updateDatabase` alone before the first
-  post-cutoff core migration that touches a module table, or a brand-new default database will reach it too early.
 - `plugins/Awards/Assets` is capitalised unlike every other module's `assets` folder, so the Jest coverage and
   Stryker mutation globs skip Awards controllers. Renaming it changes mutation scope and needs a mutation run.
 - Module availability still inherits `Plugin.<Module>.Active` for a kingdom whose portal choice is "Inherit". The
@@ -72,8 +69,7 @@ Reports was the first module added after this integration. A new module touches:
 - `config/plugins.php`, the `autoload` map in `composer.json`, `phpstan.neon`, and `phpdoc.dist.xml`;
 - `ModuleAvailability::MODULES`, plus `DEFAULT_OFF` so shipping it turns it on for no kingdom, and the
   `module_<name>` field in `TenantConfigSchema::FIELDS`;
-- `app/config/Migrations` for its tables (no module stream), avoiding database foreign keys to module tables
-  until the deploy-script follow-up above is done;
+- `app/config/Migrations` for its tables (no module stream);
 - `TrainingConfigCatalog` for its configuration tables, and `tests/pg_seed.sql` for any permission its
   migrations add, because the test seed reloads the permission tables after migrating;
 - `app/plugins/AGENTS.md` (child index) and this note.

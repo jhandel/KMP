@@ -256,14 +256,9 @@ run_migrations() {
 
     if [ "$table_count" -eq 0 ] 2>/dev/null; then
         echo "Empty database detected — running full setup..."
-        CACHE_ENGINE=apcu bin/cake update_database 2>&1 || {
-            echo "WARNING: update_database failed, attempting migrations migrate..."
-            CACHE_ENGINE=apcu bin/cake migrations migrate 2>&1 || true
-        }
+        CACHE_ENGINE=apcu bin/cake update_database 2>&1 || echo "WARNING: update_database failed."
     else
         echo "Existing database detected ($table_count tables) — running incremental migrations..."
-        CACHE_ENGINE=apcu bin/cake migrations migrate 2>&1 || true
-        echo "Running plugin migrations via update_database..."
         CACHE_ENGINE=apcu bin/cake update_database 2>&1 || true
     fi
 }

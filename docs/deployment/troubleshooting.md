@@ -94,8 +94,6 @@ running individual plugin commands in an arbitrary order.
 
 The managed chain is:
 
-    bin/cake migrations migrate &&
-    bin/cake schema_cache clear &&
     bin/cake updateDatabase &&
     bin/cake platform_migrate migrate &&
     bin/cake schema_cache clear --connection platform &&

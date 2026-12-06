@@ -36,13 +36,11 @@ case "${KMP_DB_DRIVER:-postgres}" in
 esac
 
 cd "$APP_DIR"
-echo "[1/4] Resetting PostgreSQL database schema..."
+echo "[1/3] Resetting PostgreSQL database schema..."
 bin/cake resetDatabase
-echo "[2/4] Running core migrations..."
-bin/cake migrations migrate
-echo "[3/4] Running plugin migrations..."
+echo "[2/3] Running migrations..."
 bin/cake updateDatabase
-echo "[4/4] Seeding development fixtures..."
+echo "[3/3] Seeding development fixtures..."
 bin/cake seeds run DevLoad
 
 echo "[post] Setting ALL member passwords to TestPassword via ORM..."

@@ -73,8 +73,6 @@ schedules after cutover.
 Managed deployments run migrations in one dedicated job before web cutover.
 The enforced order is:
 
-    bin/cake migrations migrate &&
-    bin/cake schema_cache clear &&
     bin/cake updateDatabase &&
     bin/cake platform_migrate migrate &&
     bin/cake schema_cache clear --connection platform &&

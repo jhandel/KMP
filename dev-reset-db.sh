@@ -350,7 +350,7 @@ else
     "${COMPOSE[@]}" exec -T app bin/cake resetDatabase
     
     echo "[3/5] Running migrations..."
-    "${COMPOSE[@]}" exec -T app bin/cake migrations migrate
+    "${COMPOSE[@]}" exec -T app bin/cake updateDatabase
 fi
 
 if [ "$LOAD_SEED" != true ] || { [ "$DB_DRIVER" != "postgres" ] && [ "$DB_DRIVER" != "pgsql" ]; }; then

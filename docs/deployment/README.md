@@ -68,8 +68,6 @@ tenant fleet migration, managed backup formats, and current release gates.
 
 The Azure runtime contract enforces:
 
-    bin/cake migrations migrate &&
-    bin/cake schema_cache clear &&
     bin/cake updateDatabase &&
     bin/cake platform_migrate migrate &&
     bin/cake schema_cache clear --connection platform &&
