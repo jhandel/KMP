@@ -10,6 +10,52 @@
     "schema": {
         "sections": [
             {
+                "key": "records",
+                "title": "Officers and gatherings",
+                "fields": [
+                    {
+                        "key": "group_officers",
+                        "type": "data_block",
+                        "label": "Your group's officers",
+                        "source": "officers.roster",
+                        "scope": "branch",
+                        "help": "Read from KMP. If something here is wrong, fix it on the officer record or say so in this report.",
+                        "display": {
+                            "columns": [
+                                "office",
+                                "member",
+                                "term_end",
+                                "warrant_status"
+                            ],
+                            "empty_text": "KMP has no current officers for your group."
+                        }
+                    },
+                    {
+                        "key": "group_gatherings",
+                        "type": "data_block",
+                        "label": "Gatherings this half-year",
+                        "source": "waivers.gathering_compliance",
+                        "scope": "branch",
+                        "period": "report_period",
+                        "help": "Gatherings your group hosted, with the waiver status recorded in KMP.",
+                        "display": {
+                            "mode": "table_and_summary",
+                            "columns": [
+                                "name",
+                                "dates",
+                                "waiver_status",
+                                "missing"
+                            ],
+                            "summary": [
+                                "count",
+                                "count_by:waiver_status"
+                            ],
+                            "empty_text": "Your group hosted no gatherings recorded in KMP this half-year."
+                        }
+                    }
+                ]
+            },
+            {
                 "key": "guilds",
                 "title": "Guilds",
                 "fields": [

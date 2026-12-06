@@ -15,6 +15,7 @@ KMP uses CakePHP plugins to isolate optional or domain-specific behavior while s
 | 2 | [Officers](5.1-officers-plugin.md) | Departments, offices, officer assignments, rosters, and warrant integration |
 | 3 | [Awards](5.2-awards-plugin.md) | Award catalog, recommendations, approval processes, feedback, bestowals, and court agendas |
 | 4 | [Waivers](5.7-waivers-plugin.md) | Gathering waiver requirements, uploads, attestations, compliance, and closure |
+| 5 | [Reports](5.8-reports-module.md) | Officer report forms, schedules, filing, oversight, and retention; off for a kingdom until a platform admin turns it on |
 
 [Bootstrap](5.5-bootstrap-plugin.md) and
 [GitHubIssueSubmitter](5.4-github-issue-submitter-plugin.md) are enabled local

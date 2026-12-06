@@ -93,6 +93,7 @@ class SchedulesTable extends BaseTable
                     || (string)$value >= (string)$context['data']['starts_on'],
                 'message' => __('The end date must be on or after the start date.'),
             ])
+            ->allowEmptyArray('reminder_days')
             ->add('reminder_days', 'days', [
                 'rule' => function ($value): bool {
                     if ($value === null) {

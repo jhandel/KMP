@@ -119,8 +119,14 @@ final class ReportGenerator
                 $since = $schedule->created;
             }
             $periods = $this->periods->openedSince($schedule, $since, $now);
+            // A new schedule also gets the period already open, unless it fell due long ago: a half-yearly
+            // schedule added in December must not start with a report six months overdue.
             $latest = $this->periods->latestOpened($schedule, $now);
-            if ($latest !== null && !in_array($latest['period_start'], array_column($periods, 'period_start'), false)) {
+            if (
+                $latest !== null
+                && $latest['due_at'] >= $now->subDays(self::CATCH_UP_DAYS)
+                && !in_array($latest['period_start'], array_column($periods, 'period_start'), false)
+            ) {
                 $periods[] = $latest;
             }
             if ($periods === []) {

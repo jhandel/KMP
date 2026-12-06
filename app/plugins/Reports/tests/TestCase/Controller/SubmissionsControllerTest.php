@@ -165,8 +165,11 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
             'period_anchor_month' => 1,
             'due_offset_days' => 15,
             'todo_lead_days' => 14,
+            'reminder_days_text' => '',
             'stand_in_policy' => 'upline_only',
             'vacancy_grace_months' => 12,
+            'starts_on' => '',
+            'ends_on' => '',
             'active' => 1,
         ]);
         $this->assertRedirectContains('/reports/forms/view/' . $this->formId);
@@ -174,6 +177,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
             ->where(['form_id' => $this->formId, 'office_id' => 30])
             ->firstOrFail();
         $this->assertSame('quarterly', $added->cadence);
+        $this->assertNull($added->reminder_days, 'An empty reminders box means no extra reminders');
 
         $this->post('/reports/schedules/add/' . $this->formId, [
             'office_id' => self::LOCAL_SENESCHAL,

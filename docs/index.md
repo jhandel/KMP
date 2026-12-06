@@ -48,7 +48,8 @@ workflow instead of being maintained by hand.
 - [Documents and retention](4.7-document-management-system.md)
 - [Plugin architecture](5-plugins.md)
 - [Activities](5.6-activities-plugin.md), [Officers](5.1-officers-plugin.md),
-  [Awards](5.2-awards-plugin.md), and [Waivers](5.7-waivers-plugin.md)
+  [Awards](5.2-awards-plugin.md), [Waivers](5.7-waivers-plugin.md), and
+  [Reports](5.8-reports-module.md)
 - [Service ownership map](6-services.md)
 - [Workflow approval nodes](6.5-workflow-approval-nodes.md)
 

@@ -10,6 +10,54 @@
     "schema": {
         "sections": [
             {
+                "key": "office",
+                "title": "Your office",
+                "fields": [
+                    {
+                        "key": "office_deputies",
+                        "type": "data_block",
+                        "label": "Your deputies",
+                        "source": "officers.roster",
+                        "scope": "branch",
+                        "filters": {
+                            "own_deputies": true
+                        },
+                        "display": {
+                            "columns": [
+                                "office",
+                                "member",
+                                "term_end",
+                                "warrant_status"
+                            ],
+                            "empty_text": "KMP has no current deputies for your office."
+                        }
+                    },
+                    {
+                        "key": "authorizations_approved",
+                        "type": "data_block",
+                        "label": "Authorizations you approved",
+                        "source": "activities.authorizations_approved",
+                        "period": "report_period",
+                        "filters": {
+                            "approved_by_filer": true
+                        },
+                        "display": {
+                            "mode": "table_and_summary",
+                            "columns": [
+                                "member",
+                                "activity",
+                                "approved_on"
+                            ],
+                            "summary": [
+                                "count",
+                                "count_by:activity"
+                            ],
+                            "empty_text": "You approved no authorizations in this period."
+                        }
+                    }
+                ]
+            },
+            {
                 "key": "activity",
                 "title": "Activity this month",
                 "fields": [

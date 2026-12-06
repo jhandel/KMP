@@ -172,7 +172,7 @@ final class ReportDataSources
             'pii' => [],
             'summary' => ['count' => 'Officers', 'count_by:warrant_status' => 'By warrant'],
             'with' => [],
-            'filters' => ['office_ids', 'department_ids', 'deputies_only'],
+            'filters' => ['office_ids', 'department_ids', 'deputies_only', 'own_deputies'],
         ],
         'officers.vacancies' => [
             'label' => 'Vacant offices',
@@ -205,7 +205,7 @@ final class ReportDataSources
             'pii' => [],
             'summary' => ['count' => 'Expected reports', 'count_by:status' => 'By status'],
             'with' => [],
-            'filters' => ['form_ids', 'office_ids'],
+            'filters' => ['form_ids', 'office_ids', 'reports_to_own_office'],
         ],
         'reports.previous_submission' => [
             'label' => 'Previous report',
@@ -692,7 +692,7 @@ final class ReportDataSources
         } else {
             $query->find('current', effectiveDate: $context['now'] ?? null);
             $this->limitBranches($query, 'Officers.branch_id', $block, $context);
-            $this->limitOffices($query, $block);
+            $this->limitOffices($query, $block, $context);
             if (!empty($block['filters']['deputies_only'])) {
                 $query->where(['Offices.deputy_to_id IS NOT' => null]);
             }
@@ -741,7 +741,7 @@ final class ReportDataSources
         $officeQuery = $this->fetchTable('Officers.Offices')->find()
             ->where(['Offices.required_office' => true])
             ->orderBy(['Offices.name' => 'ASC']);
-        $this->limitOffices($officeQuery, $block);
+        $this->limitOffices($officeQuery, $block, $context);
         $offices = $officeQuery->all()->toList();
         $branches = $branchQuery->all()->toList();
         if ($offices === [] || $branches === []) {
@@ -813,7 +813,7 @@ final class ReportDataSources
                 ],
             ]);
             $this->limitBranches($query, 'Obligations.branch_id', $block, $context);
-            $this->limitOffices($query, $block);
+            $this->limitOffices($query, $block, $context);
             $forms = array_values(array_filter((array)($block['filters']['form_ids'] ?? []), 'is_int'));
             if ($forms !== []) {
                 $query->where(['Obligations.form_id IN' => $forms]);
@@ -974,11 +974,22 @@ final class ReportDataSources
     }
 
     /**
+     * Office filters. `own_deputies` and `reports_to_own_office` follow the report's own office, so a
+     * form can use them in any kingdom without naming offices by id.
+     *
      * @param array<string, mixed> $block
+     * @param array<string, mixed> $context
      */
-    private function limitOffices(SelectQuery $query, array $block): void
+    private function limitOffices(SelectQuery $query, array $block, array $context): void
     {
         $filters = (array)($block['filters'] ?? []);
+        $ownOffice = (int)($context['office_id'] ?? 0);
+        if (!empty($filters['own_deputies'])) {
+            $query->where(['Offices.deputy_to_id' => $ownOffice]);
+        }
+        if (!empty($filters['reports_to_own_office'])) {
+            $query->where(['Offices.reports_to_id' => $ownOffice]);
+        }
         $offices = array_values(array_filter((array)($filters['office_ids'] ?? []), 'is_int'));
         if ($offices !== []) {
             $query->where(['Offices.id IN' => $offices]);

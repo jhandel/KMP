@@ -117,6 +117,21 @@ class ReportGeneratorTest extends BaseTestCase
         $this->assertSame(max(1, $expected), $count);
     }
 
+    public function testANewScheduleDoesNotStartWithAReportLongOverdue(): void
+    {
+        // Half-year periods starting three months ago: the last one ended about three months back and the
+        // next opens about three months ahead.
+        $anchor = (Date::now()->month + 8) % 12 + 1;
+        $this->updateSchedule(['cadence' => 'half_yearly', 'period_anchor_month' => $anchor]);
+        $latest = $this->periods->latestOpened($this->schedule);
+        $this->assertNotNull($latest);
+        $this->assertLessThan(DateTime::now()->subDays(35), $latest['due_at']);
+
+        $this->generator()->run();
+
+        $this->assertSame([], $this->branchesWithReports());
+    }
+
     public function testAnEmptyRequiredOfficeIsDueWhenSomeoneMayStandIn(): void
     {
         $this->updateSchedule(['stand_in_policy' => 'upline_only']);

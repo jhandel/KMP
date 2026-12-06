@@ -1,6 +1,6 @@
 # Officer reports: starter forms
 
-The Reports module ships starter versions of the officer report forms that kingdoms used in FormCraft. They live in `app/plugins/Reports/config/StarterForms`, one JSON file per form, and follow the design in [`officer-reports-design.md`](officer-reports-design.md).
+The Reports module ships starter versions of the officer report forms that kingdoms used in FormCraft. They live in `app/plugins/Reports/config/StarterForms`, one JSON file per form, and follow the design in [`officer-reports-design.md`](officer-reports-design.md). Ansteorra's move off FormCraft is planned in [`officer-reports-cutover.md`](officer-reports-cutover.md).
 
 ## Loading them
 
@@ -31,31 +31,32 @@ Free-text copies of KMP lists became record pickers: events are gathering picker
 | Regional A&S Report | Regional A&S Report Form | 29 hard-coded group ratings, shown by region, became one table of groups and ratings |
 | Special or Cultural A&S Report | Special or Cultural Report Form | "Have you submitted the recommendation?" appears only when someone is named for an award; the health score is a 1–5 choice |
 | Local Chatelaine Report | Local Chatelaine Report | Group seneschal email and end of term dropped |
-| Regional Chatelaine Report | Regional Chatelaine Report | Groups reporting and deputy roster left for data blocks |
-| Seneschal Monthly Report | Seneschal Monthly Report | Seneschal, deputy, events and demos blocks left for data blocks; officer changes kept only for changes not yet in KMP |
-| Seneschal End of Reign Report | Seneschal End of Reign Report | Events and demos left for data blocks |
+| Regional Chatelaine Report | Regional Chatelaine Report | Groups reporting and the deputy roster became data blocks |
+| Seneschal Monthly Report | Seneschal Monthly Report | Seneschal, deputy, events and demos lists became data blocks; officer changes kept only for changes not yet in KMP |
+| Seneschal End of Reign Report | Seneschal End of Reign Report | Events and demos became a data block |
 | Social Media Quarterly Report | SMO Quarterly Report | Position and warrant dropped; only successes, plans and the two platform counts are required |
 | Local Herald Report | N_Local Report | Contact changes and recipients dropped; follow-up questions shown by rules |
 | Herald Department Report | Department Form | Department list dropped, since the office is known |
-| Armored Combat Monthly Report, Rapier Combat Monthly Report | Monthly part of Armored Combat Reports and Rapier Combat Forms | Deputies and authorized-marshal counts left for data blocks |
+| Armored Combat Monthly Report, Rapier Combat Monthly Report | Monthly part of Armored Combat Reports and Rapier Combat Forms | Deputies and authorized marshals became data blocks |
 | Armored Combat Event Report, Rapier Combat Event Report | Event part of the same forms | Event name, place and date replaced by a gathering picker; assisting marshals are member pickers |
 | Missile Weapons Event Report | Missile Weapons Event Report | Gathering picker; per-discipline counts shown for the activities ticked |
 | Equestrian Event Report | Equestrian Event Report | Gathering picker; incidents asked as yes/no with details |
-| Missile Weapons Quarterly Report | Missile Weapons Quarterly Report | Seven pages became sections shown for what the marshal reports on; "marshals I authorized" left for data blocks |
+| Missile Weapons Quarterly Report | Missile Weapons Quarterly Report | Seven pages became sections shown for what the marshal reports on; "marshals I authorized" became a data block |
 | Martial Injury Report | Injury parts of Armored and Rapier, Missile Weapons Injury Report, Equestrian Injury Report | One form for every martial activity, with an activity picker, the combined cause list, and injury and medical answers marked sensitive |
 | Application for Office | Application for Office | Office and branch pickers replace the free-text position, reporting chain, region and group; an attestation replaces the typed signature |
 
-## Data blocks to add when they exist
+## Data blocks
 
-Data blocks arrive in a later phase (design section 7). These forms should gain them before they replace FormCraft:
+The scheduled forms carry data blocks for what FormCraft asked officers to type out. Every block works in any kingdom: none names an office, activity or form by id. The report's own office and branch decide what it shows.
 
-| Form | Data block |
+| Form | Data blocks |
 | --- | --- |
-| Seneschal Monthly, Seneschal End of Reign | Gatherings hosted by the branch in the period, with waiver status; current officers and deputies |
-| Local Herald | Gatherings hosted by the branch in the period |
-| Regional Chatelaine | Reports filed by groups below the office; deputies of the office |
-| Regional A&S | Reports filed by groups below the office (it could then replace the ratings table's group column) |
-| Armored, Rapier and Missile monthly and quarterly | Deputies of the office; authorized participant and marshal counts; authorizations the filer approved in the period |
-| Application for Office | Offices the applicant holds now |
+| Seneschal Monthly, Seneschal End of Reign | The group's current officers; gatherings the group hosted in the period, with waiver status |
+| Local Herald | Gatherings the group hosted in the period |
+| Regional Chatelaine | Reports due from the offices that report to this one in the region, with whether each was filed on time; the office's deputies |
+| Regional A&S | Reports due from the offices that report to this one in the region |
+| Armored and Rapier monthly, Missile quarterly | The office's deputies; authorizations the filer approved in the period |
+
+A kingdom can add an authorizations block limited to its own activities in the designer, for example armored authorizations at the branch. Application for Office could show the offices the applicant holds once ad hoc filing arrives.
 
 The **Special or Cultural A&S Report** asks which area the representative covers. Once each area has its own office in KMP, that question can go.

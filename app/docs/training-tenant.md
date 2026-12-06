@@ -43,6 +43,10 @@ production does not have. It sets `KMP.ShortSiteTitle` to `TRN`, so the
 training tenant is never labelled with production's name. The seed cannot set
 credential settings.
 
+## Reports
+
+Report forms, versions, schedules and exemptions are configuration, so a rebuild copies them; reports, submissions and their to-dos are not copied. The Reports module has its own switch per tenant: turn it on for the training tenant in the platform portal. After a rebuild the hourly `reports_generate` run creates the personas' reports for the periods already open, so trainees can file them. Persona offices that have scheduled reports include Local Chatelaine, Local and Regional Seneschal, Local and Regional MoAS, and Regional Armored Marshal.
+
 ## Safety rules
 
 A rebuild deletes everything in the target, so `TrainingTenantGuard` refuses it

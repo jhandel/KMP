@@ -10,6 +10,39 @@
     "schema": {
         "sections": [
             {
+                "key": "region",
+                "title": "Your region",
+                "fields": [
+                    {
+                        "key": "reports_below",
+                        "type": "data_block",
+                        "label": "Local A&S reports this month",
+                        "source": "reports.child_submissions",
+                        "scope": "branch_and_children",
+                        "period": "report_period",
+                        "filters": {
+                            "reports_to_own_office": true
+                        },
+                        "help": "Reports due from the offices that report to you, with whether each was filed on time.",
+                        "display": {
+                            "mode": "table_and_summary",
+                            "columns": [
+                                "branch",
+                                "office",
+                                "period",
+                                "status",
+                                "submitted_on"
+                            ],
+                            "summary": [
+                                "count",
+                                "count_by:status"
+                            ],
+                            "empty_text": "No reports were due from the offices below you in this period."
+                        }
+                    }
+                ]
+            },
+            {
                 "key": "office",
                 "title": "State of the office",
                 "fields": [

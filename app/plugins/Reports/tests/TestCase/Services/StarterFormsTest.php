@@ -43,6 +43,24 @@ class StarterFormsTest extends BaseTestCase
         }
     }
 
+    public function testStarterDataBlocksWorkInAnyKingdom(): void
+    {
+        $blocks = 0;
+        foreach ((new StarterForms())->definitions() as $slug => $definition) {
+            foreach (FormSchema::fields($definition['schema']) as $entry) {
+                $field = $entry['field'];
+                if ($field['type'] !== 'data_block') {
+                    continue;
+                }
+                $blocks++;
+                foreach (array_keys($field['filters'] ?? []) as $filter) {
+                    $this->assertStringEndsNotWith('_ids', (string)$filter, "$slug: ids differ between kingdoms");
+                }
+            }
+        }
+        $this->assertGreaterThanOrEqual(10, $blocks);
+    }
+
     public function testStarterFormsBelongToSeededDepartments(): void
     {
         $departments = $this->getTableLocator()->get('Officers.Departments')->find()

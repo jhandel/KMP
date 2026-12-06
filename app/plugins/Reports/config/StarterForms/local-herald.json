@@ -14,6 +14,22 @@
                 "title": "Heraldic activity",
                 "fields": [
                     {
+                        "key": "group_gatherings",
+                        "type": "data_block",
+                        "label": "Gatherings your group hosted this month",
+                        "source": "core.gatherings",
+                        "scope": "branch",
+                        "period": "report_period",
+                        "display": {
+                            "columns": [
+                                "name",
+                                "dates",
+                                "type"
+                            ],
+                            "empty_text": "Your group hosted no gatherings recorded in KMP this month."
+                        }
+                    },
+                    {
                         "key": "events_attended",
                         "type": "textarea",
                         "label": "Events you attended this month"

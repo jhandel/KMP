@@ -15,6 +15,8 @@ export const FILTERS = {
     question_keys: { label: "Questions to show", choices: "form_fields", numeric: false, help: "Leave all unticked to show every question. Sensitive questions are never shown." },
     approved_by_filer: { label: "Only authorizations the filer approved" },
     deputies_only: { label: "Only deputies" },
+    own_deputies: { label: "Only deputies of this report's office" },
+    reports_to_own_office: { label: "Only offices that report to this report's office" },
 };
 
 const MODES = [

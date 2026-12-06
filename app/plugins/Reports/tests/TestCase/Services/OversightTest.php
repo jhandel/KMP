@@ -163,6 +163,57 @@ class OversightTest extends BaseTestCase
         $this->assertSame(count($rows), $summary['count']);
     }
 
+    public function testOwnOfficeFiltersFollowTheReportsOffice(): void
+    {
+        $offices = $this->getTableLocator()->get('Officers.Offices');
+        $other = $offices->find()
+            ->where(['reports_to_id IS NOT' => null, 'reports_to_id !=' => self::REGIONAL_SENESCHAL])
+            ->firstOrFail();
+        $this->assertSame(self::REGIONAL_SENESCHAL, $offices->get(self::LOCAL_SENESCHAL)->reports_to_id);
+        $this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN);
+        $this->obligation(self::GLASLYN, '2026-04-01', Obligation::STATUS_OPEN, (int)$other->id);
+        $own = $this->obligation(self::CENTRAL_REGION, '2026-04-01', Obligation::STATUS_OPEN, self::REGIONAL_SENESCHAL);
+        $sources = new ReportDataSources();
+        $context = (new DataBlocks())->context($own, self::ADMIN_MEMBER_ID, $this->now);
+
+        $block = [
+            'key' => 'locals',
+            'type' => 'data_block',
+            'source' => 'reports.child_submissions',
+            'scope' => 'region',
+            'period' => 'report_period',
+            'filters' => ['reports_to_own_office' => true],
+        ];
+        $rows = $sources->rows($block, $context);
+        $this->assertNotSame([], $rows);
+        $this->assertSame([$offices->get(self::LOCAL_SENESCHAL)->name], array_values(array_unique(
+            array_column(array_column($rows, 'cells'), 'office'),
+        )));
+
+        $deputy = $this->getTableLocator()->get('Officers.Officers')->find('current')
+            ->contain(['Offices'])
+            ->where(['Offices.deputy_to_id IS NOT' => null])
+            ->firstOrFail();
+        $seat = $this->obligation((int)$deputy->branch_id, '2026-04-01', Obligation::STATUS_OPEN);
+        $seat->office_id = (int)$deputy->office->deputy_to_id;
+        $roster = [
+            'key' => 'deputies',
+            'type' => 'data_block',
+            'source' => 'officers.roster',
+            'scope' => 'branch',
+            'filters' => ['own_deputies' => true],
+        ];
+        $rows = $sources->rows($roster, (new DataBlocks())->context($seat, self::ADMIN_MEMBER_ID, $this->now));
+        $this->assertContains((int)$deputy->id, array_column($rows, 'entity_id'));
+        $deputyOffices = $offices->find()->where(['deputy_to_id' => $seat->office_id])->all()->extract('id')->toList();
+        $listed = $this->getTableLocator()->get('Officers.Officers')->find()
+            ->where(['id IN' => array_column($rows, 'entity_id')])
+            ->all();
+        foreach ($listed as $officer) {
+            $this->assertContains((int)$officer->office_id, $deputyOffices);
+        }
+    }
+
     public function testPreviousReportShowsChosenAnswersButNeverSensitiveOnes(): void
     {
         $earlier = $this->filed(
