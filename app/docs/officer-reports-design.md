@@ -91,7 +91,8 @@ reports_forms           id, name, slug, description, category, department_id (ow
                         current_version_id, source_template_id, source_template_version, retired_at,
                         catalog_enabled (ad hoc filing allowed), filing_rules (jsonb),
                         anchor (office|gathering|branch), route_to (jsonb),
-                        extra_recipients (jsonb), steward_can_view, confirmation_message, active
+                        extra_recipients (jsonb), steward_can_view, confirmation_message,
+                        retention (jsonb: whole-report period, per-section periods), active
 reports_form_versions   id, form_id, version, schema (jsonb), change_summary, published_at, published_by
 reports_schedules       id, form_id, office_id, cadence, period_anchor_month,
                         due_offset_days, todo_lead_days, reminder_days (jsonb),
@@ -139,6 +140,9 @@ reports_submission_revisions
                         id, submission_id, revision, action (submitted|returned|resubmitted|corrected),
                         answers (jsonb), comment, actor_member_id, created
 reports_view_log        id, submission_id, member_id, viewed_at, showed_sensitive
+reports_submission_removals
+                        id, submission_id, section_key (null = whole report), removed_at,
+                        reason (retention|manual), actor_member_id (null for the retention job)
 ```
 
 All tables also carry the standard created, modified, created_by and modified_by columns.
@@ -154,6 +158,7 @@ All tables also carry the standard created, modified, created_by and modified_by
 - **Returned and history:** an upline can return a report with a comment, which reopens its obligation. The officer resubmits the same submission. Each submit, return and correction writes a row to `reports_submission_revisions`, because KMP has no general tenant audit log.
 - **Reviewed:** an upline can mark a submission reviewed. It is a simple acknowledgement, not an approval step.
 - **View log:** reads that show sensitive answers are recorded in `reports_view_log`.
+- **Retention:** each form carries a retention policy for the whole report and for individual sections. What has been removed, and when, is recorded in `reports_submission_removals` (section 11).
 - **Training:** form, version, schedule, exemption and trigger tables are configuration, so they are added to `TrainingConfigCatalog`. `published_by` is nullable because training copies configuration without its members.
 - **Platform database:** `report_form_templates` (id, name, description, category, schema, defaults jsonb, version, published_by, published_at) lives in the platform database through `config/PlatformMigrations`. It holds the shared starter library (section 6).
 
@@ -208,6 +213,7 @@ Each kingdom has its own database, so its forms, versions, schedules, triggers, 
 | **When it's due** | Schedules (office, cadence, anchor month, due offset, to-do lead time, reminders, deputies, stand-in policy) and triggers (including granularity). A calendar preview shows the next obligations, for example "next four Local Chatelaine reports for the Barony of X". |
 | **Who files and who receives** | Filing rules, anchor, `route_to`, extra recipients and conditional recipients. A routing tester takes a branch and sample answers and shows the owning office and the full recipient list as they resolve today. |
 | **Confirmation** | The message shown after submitting and included in the filer's email, for example "email any supporting documents to the Office Application Coordinator". It replaces FormCraft's per-form autoresponder text. |
+| **Retention** | How long submitted reports of this form are kept, with a shorter period for chosen sections, for example "keep the report 7 years, remove the Medical details section after 2". Shows how many existing reports a change would affect before it is saved. |
 | **Versions** | Draft and published versions, a change summary on publish, a field-by-field comparison between versions, how many open reports will move to the new version, and retiring a form. Retiring stops new obligations but keeps its history. |
 
 ### Checks on publish
@@ -475,7 +481,23 @@ A report never widens access to a member's personal data. `app/docs/privacy-boun
 - Data blocks, rosters and member pickers show the SCA name and report-safe fields to every viewer of the report.
 - Legal name, contact details and membership number for a member appear only when the viewer passes `canViewPii` for *that member*. The filer always sees their own.
 
-**Still to decide** (section 15): whether an injured member, or the guardian of an injured minor, can read the report about them, and how long medical details are kept.
+**People a report is about**
+
+Being named in a report gives no access to it. An injured member, or the guardian of an injured minor, can't read the injury report about them unless they qualify under the rules above, for example because they filed it themselves. A submitted report belongs to the office it was submitted to.
+
+**Data retention**
+
+Reports, and sections of reports, have retention policies.
+
+- **Where it is set:** on the form, in the designer's **Retention** tab. A form has one period for the whole report, and any section can have its own shorter period. Periods count from the submission date. A form with no period keeps its reports until one is set.
+- **Section keys:** a section's policy follows its key, so it applies to every version of the form and to reports already filed.
+- **When a section's period ends:** its answers are removed from the submission and from its revision history, along with any saved values and references that belong to that section's data blocks and pickers. The rest of the report stays, and the section shows "removed under the retention policy on <date>".
+- **When the whole report's period ends:** all answers, revisions, saved values, references and view-log rows are removed. A bare record stays (form, office, branch, period, who filed and when), so compliance history still shows that a report was filed.
+- **How it runs:** the hourly generator applies the policies daily. Each removal is recorded in `reports_submission_removals`.
+- **Changing a policy:** shortening a period affects reports already filed, so the designer shows how many reports would lose data before the change is saved. Changing a retention policy needs the Global `Manage Report Forms` grant.
+- **Manual removal:** a holder of a new `Can Remove Report Data` permission can remove a section or a whole report early, with a reason. This is also recorded.
+- **Backups:** removed data can still exist in backups until those age out. Restoring a backup re-runs the retention job.
+- **The periods themselves are not decided yet** (section 15). The mechanism ships with no default period, so nothing is removed until a kingdom sets one.
 
 ## 12. Report catalog: triggered and ad hoc reports
 
@@ -632,7 +654,7 @@ The branch merges to `dev` at the end of Release 1. Releases 2 to 4 follow as no
 | 2. Emergency Replacement | Officers: `allows_emergency_replacement`, `is_emergency_replacement`, the Appoint ER action and policy, hire-workflow conflict change with its definition migration, lifecycle, Promote ER to primary, and every "who holds this office" place in section 9 | Parity tests across permissions, supervision and reporting tree; appointing an ER doesn't release the primary; hiring a new primary releases the ER; edited hire workflows migrate |
 | 3. Filing and viewing | Data blocks with core, Officers, Activities and Waivers sources; references plus saved computed values; eligibility (officer, ER, past holders, deputies, stand-in policies, uplines); visibility policy and query scope; personal-data and sensitive-answer rules; view log; submit, draft, view, return, mark reviewed, revisions; designer **Data blocks** tab | One real form (Local Chatelaine) end to end; policy tests over a three-level tree and two kingdoms; `canViewPii` respected in blocks; sensitive answers absent from search and export |
 | 4. Schedules | Hourly generator with kingdom time zones; expected-branch rule and exemptions; to-dos through the office lookup with the To-Dos page descriptor; notifications with the shared chain resolver and upline digest; designer **When it's due** tab with calendar preview | Command tests over month, quarter, anchor, time-zone and warrant-period edge cases; to-do appears for officer and ER and completes on submit; mail templates |
-| 5. Oversight | Submissions grid; compliance view (overdue, late, excused by branch and office); roster overdue badge; warrant-renewal warning; CSV export; `reports.child_submissions` and `reports.previous_submission` sources | Regional rollup test; compliance counts match obligations |
+| 5. Oversight | Submissions grid; compliance view (overdue, late, excused by branch and office); roster overdue badge; warrant-renewal warning; CSV export; `reports.child_submissions` and `reports.previous_submission` sources; retention policies per form and per section, with the designer **Retention** tab, the removal job and manual removal | Regional rollup test; compliance counts match obligations; retention tests (section removed, whole report removed, revisions and saved values cleared, bare record kept) |
 | 6. Pilot and merge | Ansteorra's scheduled forms built in the designer (Chatelaine, Seneschal, A&S, SMO, Herald, martial monthly and quarterly); training kingdom; published docs; FormCraft cutover plan for those forms | Full `verify.sh`; department sign-off; merge to `dev` |
 
 ### Release 2: ad hoc catalog
@@ -683,8 +705,9 @@ Decided on 2026-12-05:
 | 16 | Sponsor | Recorded per gathering activity (`sponsoring_branch_id`) |
 | 17 | Module name | The module is `Reports` at `/reports`. Today's report pages become Analytics. |
 | 18 | First release | Scheduled reports first (Release 1), then the ad hoc catalog, gathering triggers and sharing |
+| 19 | Reports about a person | No access for the person a report is about, or a minor's guardian, unless they filed it or qualify another way |
+| 20 | Data retention | Retention policies per form and per section of a form (section 11). No default period, so nothing is removed until a kingdom sets one. |
 
 Open:
 
-1. **Reports about a person.** Can an injured member read the injury report about them? For an injured minor, can their guardian?
-2. **Keeping medical details.** How long are sensitive answers such as injury and medical follow-up kept, and who may remove them?
+1. **Retention periods.** How long each kind of report, and its sensitive sections such as medical details, should be kept. The mechanism doesn't depend on the answer.
