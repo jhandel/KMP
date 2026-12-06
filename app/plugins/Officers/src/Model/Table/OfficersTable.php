@@ -1,19 +1,18 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Model\Table;
 
-use Cake\ORM\Query\SelectQuery;
-use Cake\ORM\RulesChecker;
-use Cake\ORM\Table;
-use Cake\ORM\TableRegistry;
-use Cake\Validation\Validator;
 use App\KMP\StaticHelpers;
 use App\Model\Entity\Warrant;
-use Cake\I18n\DateTime;
-use Officers\Model\Entity\Officer;
 use App\Model\Table\BaseTable;
+use Cake\Datasource\EntityInterface;
+use Cake\I18n\DateTime;
+use Cake\ORM\Query\SelectQuery;
+use Cake\ORM\RulesChecker;
+use Cake\ORM\TableRegistry;
+use Cake\Validation\Validator;
+use Officers\Model\Entity\Officer;
 
 /**
  * Officers Table - Officer assignment lifecycle management
@@ -37,7 +36,6 @@ use App\Model\Table\BaseTable;
  * @property \App\Model\Table\NotesTable&\Cake\ORM\Association\HasMany $TermNotes
  * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $ReportsToCurrently
  * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $DeputyToCurrently
- *
  * @method \Officers\Model\Entity\Officer newEmptyEntity()
  * @method \Officers\Model\Entity\Officer newEntity(array $data, array $options = [])
  * @method \Officers\Model\Entity\Officer get(mixed $primaryKey, array|string $finder = 'all', \Psr\SimpleCache\CacheInterface|string|null $cache = null, \Closure|string|null $cacheKey = null, mixed ...$args)
@@ -45,7 +43,6 @@ use App\Model\Table\BaseTable;
  * @method \Officers\Model\Entity\Officer patchEntity(\Cake\Datasource\EntityInterface $entity, array $data, array $options = [])
  * @method \Officers\Model\Entity\Officer|false save(\Cake\Datasource\EntityInterface $entity, array $options = [])
  * @method \Officers\Model\Entity\Officer saveOrFail(\Cake\Datasource\EntityInterface $entity, array $options = [])
- *
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.1-officers-plugin.md
  */
 class OfficersTable extends BaseTable
@@ -78,17 +75,17 @@ class OfficersTable extends BaseTable
             'joinType' => 'INNER',
         ]);
 
-        $this->belongsTo("ApprovedBy", [
-            "className" => "Members",
-            "foreignKey" => "approver_id",
-            "joinType" => "INNER",
-            "propertyName" => "approved_by",
+        $this->belongsTo('ApprovedBy', [
+            'className' => 'Members',
+            'foreignKey' => 'approver_id',
+            'joinType' => 'INNER',
+            'propertyName' => 'approved_by',
         ]);
-        $this->belongsTo("RevokedBy", [
-            "className" => "Members",
-            "foreignKey" => "revoker_id",
-            "joinType" => "LEFT",
-            "propertyName" => "revoked_by",
+        $this->belongsTo('RevokedBy', [
+            'className' => 'Members',
+            'foreignKey' => 'revoker_id',
+            'joinType' => 'LEFT',
+            'propertyName' => 'revoked_by',
         ]);
         $this->belongsTo('ReportsToOffices', [
             'className' => 'Officers.Offices',
@@ -111,31 +108,30 @@ class OfficersTable extends BaseTable
             'joinType' => 'LEFT',
         ]);
         $now = DateTime::now();
-        $this->hasOne("CurrentWarrants", [
-            "className" => "Warrants",
-            "foreignKey" => "entity_id",
-            "conditions" => [
-                "CurrentWarrants.entity_type" => "Officers.Officers",
-                "CurrentWarrants.status" => Warrant::CURRENT_STATUS,
-                "CurrentWarrants.start_on <=" => $now,
-                "CurrentWarrants.expires_on >=" => $now
+        $this->hasOne('CurrentWarrants', [
+            'className' => 'Warrants',
+            'foreignKey' => 'entity_id',
+            'conditions' => [
+                'CurrentWarrants.entity_type' => 'Officers.Officers',
+                'CurrentWarrants.status' => Warrant::CURRENT_STATUS,
+                'CurrentWarrants.start_on <=' => $now,
+                'CurrentWarrants.expires_on >=' => $now,
             ],
         ]);
-        $this->hasMany("PendingWarrants", [
-            "className" => "Warrants",
-            "foreignKey" => "entity_id",
-            "conditions" => [
-                "PendingWarrants.entity_type" => "Officers.Officers",
-                "PendingWarrants.status" => Warrant::PENDING_STATUS
+        $this->hasMany('PendingWarrants', [
+            'className' => 'Warrants',
+            'foreignKey' => 'entity_id',
+            'conditions' => [
+                'PendingWarrants.entity_type' => 'Officers.Officers',
+                'PendingWarrants.status' => Warrant::PENDING_STATUS,
             ],
         ]);
 
-
-        $this->hasMany("Warrants", [
-            "className" => "Warrants",
-            "foreignKey" => "entity_id",
-            "conditions" => [
-                "Warrants.entity_type" => "Officers.Officers",
+        $this->hasMany('Warrants', [
+            'className' => 'Warrants',
+            'foreignKey' => 'entity_id',
+            'conditions' => [
+                'Warrants.entity_type' => 'Officers.Officers',
             ],
         ]);
 
@@ -153,37 +149,46 @@ class OfficersTable extends BaseTable
 
         $this->hasMany('ReportsToCurrently', [
             'className' => 'Officers.Officers',
-            "foreignKey" => ["office_id", 'branch_id'],
-            "bindingKey" => ["reports_to_office_id", 'reports_to_branch_id'],
+            'foreignKey' => ['office_id', 'branch_id'],
+            'bindingKey' => ['reports_to_office_id', 'reports_to_branch_id'],
             'joinType' => 'LEFT',
             'strategy' => 'select',
             'conditions' => [
                 'ReportsToCurrently.start_on <=' => $now,
                 'ReportsToCurrently.expires_on >=' => $now,
-                'ReportsToCurrently.status' => Officer::CURRENT_STATUS
-            ]
+                'ReportsToCurrently.status' => Officer::CURRENT_STATUS,
+            ],
         ]);
         $this->hasMany('DeputyToCurrently', [
             'className' => 'Officers.Officers',
-            "foreignKey" => ["office_id", 'branch_id'],
-            "bindingKey" => ["deputy_to_office_id", 'deputy_to_branch_id'],
+            'foreignKey' => ['office_id', 'branch_id'],
+            'bindingKey' => ['deputy_to_office_id', 'deputy_to_branch_id'],
             'joinType' => 'LEFT',
             'strategy' => 'select',
             'conditions' => [
                 'DeputyToCurrently.start_on <=' => $now,
                 'DeputyToCurrently.expires_on >=' => $now,
-                'DeputyToCurrently.status' => Officer::CURRENT_STATUS
-            ]
+                'DeputyToCurrently.status' => Officer::CURRENT_STATUS,
+            ],
         ]);
 
-        $this->addBehavior("Timestamp");
+        $this->addBehavior('Timestamp');
         $this->addBehavior('Muffin/Footprint.Footprint');
-        $this->addBehavior("ActiveWindow");
+        $this->addBehavior('ActiveWindow');
 
-        $lastOfficerExpCheck = new DateTime(StaticHelpers::getAppSetting("Officer.NextStatusCheck", DateTime::now()->subDays(1)->toDateString()), null, true);
+        $lastOfficerExpCheck = new DateTime(
+            StaticHelpers::getAppSetting('Officer.NextStatusCheck', DateTime::now()->subDays(1)->toDateString()),
+            null,
+            true,
+        );
         if ($lastOfficerExpCheck->isPast()) {
             $this->checkOfficerStatus();
-            StaticHelpers::setAppSetting("Officer.NextStatusCheck", DateTime::now()->addDays(1)->toDateString(), null, true);
+            StaticHelpers::setAppSetting(
+                'Officer.NextStatusCheck',
+                DateTime::now()->addDays(1)->toDateString(),
+                null,
+                true,
+            );
         }
     }
 
@@ -195,12 +200,12 @@ class OfficersTable extends BaseTable
     protected function checkOfficerStatus(): void
     {
         $this->updateAll(
-            ["status" => Officer::EXPIRED_STATUS],
-            ["expires_on <=" => DateTime::now(), 'status IN' => [Officer::CURRENT_STATUS, Officer::UPCOMING_STATUS]]
+            ['status' => Officer::EXPIRED_STATUS],
+            ['expires_on <=' => DateTime::now(), 'status IN' => [Officer::CURRENT_STATUS, Officer::UPCOMING_STATUS]],
         );
         $this->updateAll(
-            ["status" => Officer::CURRENT_STATUS],
-            ["start_on <=" => DateTime::now(), 'status ' => Officer::UPCOMING_STATUS]
+            ['status' => Officer::CURRENT_STATUS],
+            ['start_on <=' => DateTime::now(), 'status ' => Officer::UPCOMING_STATUS],
         );
     }
 
@@ -265,9 +270,27 @@ class OfficersTable extends BaseTable
         $rules->add($rules->existsIn(['member_id'], 'Members'), ['errorField' => 'member_id']);
         $rules->add($rules->existsIn(['branch_id'], 'Branches'), ['errorField' => 'branch_id']);
         $rules->add($rules->existsIn(['office_id'], 'Offices'), ['errorField' => 'office_id']);
+        $rules->add(
+            function (EntityInterface $officer): bool {
+                if (!$officer->get('is_emergency_replacement')) {
+                    return true;
+                }
+
+                return $this->Offices->exists([
+                    'Offices.id' => (int)$officer->get('office_id'),
+                    'Offices.allows_emergency_replacement' => true,
+                ]);
+            },
+            'officeAllowsEmergencyReplacement',
+            [
+                'errorField' => 'is_emergency_replacement',
+                'message' => __('This office does not allow an Emergency Replacement.'),
+            ],
+        );
 
         return $rules;
     }
+
     /**
      * Augments a SelectQuery with display-oriented fields, conditional expressions, containment, and ordering based on officer type.
      *
@@ -277,15 +300,15 @@ class OfficersTable extends BaseTable
      * @param string $type One of 'current', 'upcoming', or 'previous' to control which fields and associations are included.
      * @return \Cake\ORM\Query\SelectQuery The modified query with added selects, containments, and ordering suitable for display.
      */
-    public function addDisplayConditionsAndFields($q, $type)
+    public function addDisplayConditionsAndFields($q, $type): SelectQuery
     {
         $rejectFragment = $q->func()->concat([
             'Released by ',
-            "RevokedBy.sca_name" => 'identifier',
-            " on ",
-            "Officers.expires_on" => 'identifier',
-            " note: ",
-            "Officers.revoked_reason" => 'identifier'
+            'RevokedBy.sca_name' => 'identifier',
+            ' on ',
+            'Officers.expires_on' => 'identifier',
+            ' note: ',
+            'Officers.revoked_reason' => 'identifier',
         ]);
 
         $revokeReasonCase = $q->newExpr()
@@ -293,41 +316,21 @@ class OfficersTable extends BaseTable
             ->when(['Officers.status' => Officer::RELEASED_STATUS])
             ->then($rejectFragment)
             ->when(['Officers.status' => Officer::REPLACED_STATUS])
-            ->then("New Officer Took Over.")
+            ->then('New Officer Took Over.')
             ->when(['Officers.status' => Officer::EXPIRED_STATUS])
-            ->then("Officer Term Expired.")
+            ->then('Officer Term Expired.')
             ->else($rejectFragment);
 
-
-        $reportsToCase = $q->newExpr()
-            ->case()
-            ->when(['ReportsToOffices.id IS NULL'])
-            ->then("Society")
-            ->when(['current_report_to.id IS NOT NULL'])
-            ->then($q->func()->concat([
-                "ReportsToOffices.name" => 'identifier',
-                " : ",
-                "current_report_to.sca_name" => 'identifier',
-            ]))
-            ->when(['ReportsToOffices.id IS NOT NULL'])
-            ->then($q->func()->concat([
-                "Not Filed - ",
-                "ReportsToBranches.name" => 'identifier',
-                " : ",
-                "ReportsToOffices.name" => 'identifier'
-            ]))
-            ->else("None");
-
         $fields = [
-            "id",
-            "member_id",
-            "office_id",
-            "branch_id",
-            "Officers.start_on",
-            "Officers.expires_on",
-            "Officers.deputy_description",
-            "Officers.email_address",
-            "status",
+            'id',
+            'member_id',
+            'office_id',
+            'branch_id',
+            'Officers.start_on',
+            'Officers.expires_on',
+            'Officers.deputy_description',
+            'Officers.email_address',
+            'status',
             'reports_to_office_id',
             'reports_to_branch_id',
             'deputy_to_office_id',
@@ -336,19 +339,19 @@ class OfficersTable extends BaseTable
         ];
 
         $contain = [
-            "Members" => function ($q) {
+            'Members' => function ($q) {
                 return $q
-                    ->select(["id", "sca_name"])
-                    ->order(["sca_name" => "ASC"]);
+                    ->select(['id', 'sca_name'])
+                    ->order(['sca_name' => 'ASC']);
             },
-            "Offices" => function ($q) {
+            'Offices' => function ($q) {
                 return $q
-                    ->select(["id", "name", "requires_warrant", "deputy_to_id", "reports_to_id"]);
+                    ->select(['id', 'name', 'requires_warrant', 'deputy_to_id', 'reports_to_id']);
             },
 
-            "RevokedBy" => function ($q) {
+            'RevokedBy' => function ($q) {
                 return $q
-                    ->select(["id", "sca_name"]);
+                    ->select(['id', 'sca_name']);
             },
             'TermNotes' => function ($q) {
                 return $q
@@ -361,60 +364,64 @@ class OfficersTable extends BaseTable
             },
         ];
 
-
         if ($type === 'current' || $type === 'upcoming') {
-            //$fields['reports_to'] = $reportsToCase;
-            $fields[] = "ReportsToBranches.name";
-            $fields[] = "ReportsToOffices.name";
-            $contain["ReportsToBranches"] = function ($q) {
+            $fields[] = 'ReportsToBranches.name';
+            $fields[] = 'ReportsToOffices.name';
+            $contain['ReportsToBranches'] = function ($q) {
                 return $q
-                    ->select(["id", "name"]);
+                    ->select(['id', 'name']);
             };
-            $contain["ReportsToOffices"] = function ($q) {
+            $contain['ReportsToOffices'] = function ($q) {
                 return $q
-                    ->select(["id", "name"]);
+                    ->select(['id', 'name']);
             };
-            $contain["DeputyToOffices"] = function ($q) {
+            $contain['DeputyToOffices'] = function ($q) {
                 return $q
-                    ->select(["id", "name"]);
+                    ->select(['id', 'name']);
             };
-            $contain["CurrentWarrants"] = function ($q) {
+            $contain['CurrentWarrants'] = function ($q) {
                 return $q
-                    ->select(["id", "start_on", "expires_on"]);
+                    ->select(['id', 'start_on', 'expires_on']);
             };
-            $contain["PendingWarrants"] = function ($q) {
+            $contain['PendingWarrants'] = function ($q) {
                 return $q
-                    ->select(["id", "start_on", "expires_on", "entity_id"]);
+                    ->select(['id', 'start_on', 'expires_on', 'entity_id']);
             };
-            $contain["ReportsToCurrently"] = function ($q) {
+            $contain['ReportsToCurrently'] = function ($q) {
                 return $q
                     ->contain([
-                        "Members" => function ($q) {
+                        'Members' => function ($q) {
                             return $q
-                                ->select(["id", "sca_name"]);
+                                ->select(['id', 'sca_name']);
                         },
-                        "Offices" => function ($q) {
+                        'Offices' => function ($q) {
                             return $q
-                                ->select(["id", "name"]);
-                        }
+                                ->select(['id', 'name']);
+                        },
                     ])
-                    ->select(["id", "office_id", "branch_id", "Members.sca_name", "Offices.name", "email_address"])
-                    ->order(["sca_name" => "ASC"]);
+                    ->select([
+                        'id', 'office_id', 'branch_id', 'Members.sca_name', 'Offices.name', 'email_address',
+                        'is_emergency_replacement',
+                    ])
+                    ->order(['sca_name' => 'ASC']);
             };
-            $contain["DeputyToCurrently"] = function ($q) {
+            $contain['DeputyToCurrently'] = function ($q) {
                 return $q
                     ->contain([
-                        "Members" => function ($q) {
+                        'Members' => function ($q) {
                             return $q
-                                ->select(["id", "sca_name"]);
+                                ->select(['id', 'sca_name']);
                         },
-                        "Offices" => function ($q) {
+                        'Offices' => function ($q) {
                             return $q
-                                ->select(["id", "name"]);
-                        }
+                                ->select(['id', 'name']);
+                        },
                     ])
-                    ->select(["id", "office_id", "branch_id", "Members.sca_name", "Offices.name", "email_address"])
-                    ->order(["sca_name" => "ASC"]);
+                    ->select([
+                        'id', 'office_id', 'branch_id', 'Members.sca_name', 'Offices.name', 'email_address',
+                        'is_emergency_replacement',
+                    ])
+                    ->order(['sca_name' => 'ASC']);
             };
         }
 
@@ -426,7 +433,7 @@ class OfficersTable extends BaseTable
             ->select($fields);
 
         $query->contain($contain);
-        $query->orderBy(["Officers.start_on" => "DESC", "Offices.name" => "ASC"]);
+        $query->orderBy(['Officers.start_on' => 'DESC', 'Offices.name' => 'ASC']);
 
         return $query;
     }
@@ -435,8 +442,8 @@ class OfficersTable extends BaseTable
      * Resolve the effective officers who should receive reports for a given officer by traversing the reporting office/branch hierarchy when offices may be vacant or configured to skip reporting.
      *
      * @param \Officers\Model\Entity\Officer $officer The officer assignment whose effective report recipients should be resolved; its `reports_to_office_id` and `reports_to_branch_id` determine the starting point.
-     * @param string[] $visitedOffices Internal set of visited "office_branch" keys used to prevent circular traversal (for internal use; callers should not populate this).
-     * @return \Officers\Model\Entity\Officer[] Array of officer entities that effectively receive reports for the given officer; empty array when none are found or when the resolution reaches the top-level (society). 
+     * @param array<string> $visitedOffices Internal set of visited "office_branch" keys used to prevent circular traversal (for internal use; callers should not populate this).
+     * @return array<\Officers\Model\Entity\Officer> Array of officer entities that effectively receive reports for the given officer; empty array when none are found or when the resolution reaches the top-level (society).
      */
     public function findEffectiveReportsTo(Officer $officer, array $visitedOffices = []): array
     {
@@ -512,8 +519,8 @@ class OfficersTable extends BaseTable
         // This represents an officer IN the next office/branch that we want to search
         // The reports_to_* fields tell us WHERE TO LOOK (which is this office/branch)
         $tempOfficer = $this->newEmptyEntity();
-        $tempOfficer->reports_to_office_id = $reportingOffice->reports_to_id;  // LOOK IN this office
-        $tempOfficer->reports_to_branch_id = $parentBranchId;                  // LOOK IN this branch
+        $tempOfficer->reports_to_office_id = $reportingOffice->reports_to_id; // LOOK IN this office
+        $tempOfficer->reports_to_branch_id = $parentBranchId; // LOOK IN this branch
 
         // Recursively find officers at the next level
         return $this->findEffectiveReportsTo($tempOfficer, $visitedOffices);

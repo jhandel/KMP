@@ -34,6 +34,7 @@ class OfficersBranchApiDataProvider
                 'Officers.start_on',
                 'Officers.expires_on',
                 'Officers.email_address',
+                'Officers.is_emergency_replacement',
             ])
             ->orderBy(['Offices.name' => 'ASC'])
             ->all();
@@ -43,6 +44,7 @@ class OfficersBranchApiDataProvider
             $data[] = [
                 'office' => $officer->office->name ?? null,
                 'department' => $officer->office->department->name ?? null,
+                'is_emergency_replacement' => (bool)$officer->is_emergency_replacement,
                 'member' => [
                     'id' => $officer->member->public_id ?? null,
                     'sca_name' => $officer->member->sca_name ?? null,

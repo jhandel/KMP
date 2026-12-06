@@ -7,167 +7,174 @@
 ?>
 <?php
 
-$this->extend("/layout/TwitterBootstrap/view_record");
+$this->extend('/layout/TwitterBootstrap/view_record');
 
-echo $this->KMP->startBlock("title");
-echo $this->KMP->getAppSetting("KMP.ShortSiteTitle") . ': View Office - ' . h($office->name);
+echo $this->KMP->startBlock('title');
+echo $this->KMP->getAppSetting('KMP.ShortSiteTitle') . ': View Office - ' . h($office->name);
 $this->KMP->endBlock();
-echo $this->KMP->startBlock("pageTitle") ?>
+echo $this->KMP->startBlock('pageTitle') ?>
 <?= h($office->name) ?>
 <?php $this->KMP->endBlock() ?>
-<?= $this->KMP->startBlock("recordActions") ?>
+<?= $this->KMP->startBlock('recordActions') ?>
 <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#editModal">Edit</button>
 <?= $this->Form->postLink(
-    __("Delete"),
-    ["action" => "delete", $office->id],
+    __('Delete'),
+    ['action' => 'delete', $office->id],
     [
-        "confirm" => __(
-            "Are you sure you want to delete {0}?",
+        'confirm' => __(
+            'Are you sure you want to delete {0}?',
             $office->name,
         ),
-        "title" => __("Delete"),
-        "class" => "btn btn-danger btn-sm",
+        'title' => __('Delete'),
+        'class' => 'btn btn-danger btn-sm',
     ],
 ) ?>
 <?php $this->KMP->endBlock() ?>
-<?php $this->KMP->startBlock("recordDetails") ?>
+<?php $this->KMP->startBlock('recordDetails') ?>
 <tr scope="row">
-    <th class='col'><?= __("Department") ?></th>
+    <th class='col'><?= __('Department') ?></th>
     <td class="col-10"><?= $office->hasValue(
-                            "department",
-                        )
+        'department',
+    )
                             ? $this->Html->link($office->department->name, [
-                                "controller" => "Departments",
-                                "action" => "view",
+                                'controller' => 'Departments',
+                                'action' => 'view',
                                 $office->department->id,
                             ])
-                            : "" ?></td>
+                            : '' ?></td>
 </tr>
 <tr scope="row">
-    <th class='col'><?= __("Branch Types") ?></th>
+    <th class='col'><?= __('Branch Types') ?></th>
     <td class="col-10">
         <?php
-        echo implode(", ", $office->branch_types);
+        echo implode(', ', $office->branch_types);
         ?>
     </td>
 </tr>
 <tr scope="row">
-    <th class='col'><?= __("Term (Month)") ?></th>
+    <th class='col'><?= __('Term (Month)') ?></th>
     <td><?= h($office->term_length) ?></td>
 </tr>
 <tr scope="row">
-    <th class='col'><?= __("Office Email Template") ?></th>
+    <th class='col'><?= __('Office Email Template') ?></th>
     <td><?= h($office->default_contact_address) ?></td>
 </tr>
 
 <tr scope="row">
-    <th class='col'><?= __("Required") ?></th>
+    <th class='col'><?= __('Required') ?></th>
     <td class="col-10"><?= $this->Kmp->bool(
-                            $office->required_office,
-                            $this->Html,
-                        ) ?></td>
+        $office->required_office,
+        $this->Html,
+    ) ?></td>
 </tr>
 <tr scope="row">
-    <th class='col'><?= __("Skip Report") ?></th>
+    <th class='col'><?= __('Skip Report') ?></th>
     <td class="col-10"><?= $this->Kmp->bool(
-                            $office->can_skip_report,
-                            $this->Html,
-                        ) ?></td>
+        $office->can_skip_report,
+        $this->Html,
+    ) ?></td>
 </tr>
 <tr scope="row">
-    <th class='col'><?= __("Warrant") ?></th>
+    <th class='col'><?= __('Warrant') ?></th>
     <td class="col-10"><?= $this->Kmp->bool(
-                            $office->requires_warrant,
-                            $this->Html,
-                        ) ?></td>
+        $office->requires_warrant,
+        $this->Html,
+    ) ?></td>
 </tr>
 <tr scope="row">
-    <th class='col'><?= __("One Per Branch") ?></th>
+    <th class='col'><?= __('One Per Branch') ?></th>
     <td class="col-10"><?= $this->Kmp->bool(
-                            $office->only_one_per_branch,
-                            $this->Html,
-                        ) ?></td>
+        $office->only_one_per_branch,
+        $this->Html,
+    ) ?></td>
 </tr>
-<th class='col'><?= __("Reports To") ?></th>
+<tr scope="row">
+    <th class='col'><?= __('Emergency Replacement') ?></th>
+    <td class="col-10"><?= $this->Kmp->bool(
+        $office->allows_emergency_replacement,
+        $this->Html,
+    ) ?></td>
+</tr>
+<th class='col'><?= __('Reports To') ?></th>
 <td class="col-10"><?= $office->hasValue(
-                        "reports_to",
-                    )
+    'reports_to',
+)
                         ? $this->Html->link($office->reports_to->name, [
-                            "controller" => "Offices",
-                            "action" => "view",
+                            'controller' => 'Offices',
+                            'action' => 'view',
                             $office->reports_to->id,
                         ])
-                        : "Society" ?></td>
+                        : 'Society' ?></td>
 </tr>
-<th class='col'><?= __("Deputy To") ?></th>
+<th class='col'><?= __('Deputy To') ?></th>
 <td class="col-10"><?= $office->hasValue(
-                        "deputy_to",
-                    )
+    'deputy_to',
+)
                         ? $this->Html->link($office->deputy_to->name, [
-                            "controller" => "Offices",
-                            "action" => "view",
+                            'controller' => 'Offices',
+                            'action' => 'view',
                             $office->deputy_to->id,
                         ])
-                        : "" ?></td>
+                        : '' ?></td>
 </tr>
 </tr>
-<th class='col'><?= __("Grants Role") ?></th>
+<th class='col'><?= __('Grants Role') ?></th>
 <td class="col-10"><?= $office->hasValue(
-                        "grants_role",
-                    )
+    'grants_role',
+)
                         ? $this->Html->link($office->grants_role->name, [
-                            "plugin" => null,
-                            "controller" => "Roles",
-                            "action" => "view",
+                            'plugin' => null,
+                            'controller' => 'Roles',
+                            'action' => 'view',
                             $office->grants_role->id,
                         ])
-                        : "" ?></td>
+                        : '' ?></td>
 </tr>
 <?php $this->KMP->endBlock() ?>
-<?php $this->KMP->startBlock("tabButtons") ?>
+<?php $this->KMP->startBlock('tabButtons') ?>
 <?php $this->KMP->endBlock() ?>
-<?php $this->KMP->startBlock("tabContent") ?>
+<?php $this->KMP->startBlock('tabContent') ?>
 <?php $this->KMP->endBlock() ?>
 <?php //Start writing to modal block in layout
 
-echo $this->KMP->startBlock("modals"); ?>
+echo $this->KMP->startBlock('modals'); ?>
 
 <?php
 echo $this->Form->create($office, [
-    "id" => "edit_entity",
-    "url" => [
-        "controller" => "Offices",
-        "action" => "edit",
+    'id' => 'edit_entity',
+    'url' => [
+        'controller' => 'Offices',
+        'action' => 'edit',
         $office->id,
     ],
-    'data-controller' => 'office-form'
+    'data-controller' => 'office-form',
 ]);
-echo $this->Modal->create("Edit Office", [
-    "id" => "editModal",
-    "close" => true,
-    "form" => true,
+echo $this->Modal->create('Edit Office', [
+    'id' => 'editModal',
+    'close' => true,
+    'form' => true,
 ]); ?>
 <div class="row g-3">
     <div class="col-12 col-xl-6">
         <fieldset class="border rounded-3 bg-white shadow-sm p-3 h-100">
             <legend class="float-none w-auto px-2 fs-6 fw-semibold mb-3">
                 <kmp-icon name="briefcase" class="text-primary me-1" aria-hidden="true"></kmp-icon>
-                <?= __("Office Identity") ?>
+                <?= __('Office Identity') ?>
             </legend>
             <?php
-            echo $this->Form->control("name");
-            echo $this->Form->control("department_id", [
-                "options" => $departments,
-                "empty" => true,
+            echo $this->Form->control('name');
+            echo $this->Form->control('department_id', [
+                'options' => $departments,
+                'empty' => true,
             ]);
-            echo $this->Form->control("default_contact_address", [
-                "label" => 'Office Email Template',
+            echo $this->Form->control('default_contact_address', [
+                'label' => 'Office Email Template',
                 'help' => 'just the first part of the email address, e.g. "office" for office@example.com',
             ]);
-            echo $this->Form->control("term_length", [
-                "label" => "Term (Months)",
-                "type" => "number",
-                "tooltip" => "value of 0 will be treated as no term limit",
+            echo $this->Form->control('term_length', [
+                'label' => 'Term (Months)',
+                'type' => 'number',
+                'tooltip' => 'value of 0 will be treated as no term limit',
             ]);
             ?>
         </fieldset>
@@ -176,19 +183,27 @@ echo $this->Modal->create("Edit Office", [
         <fieldset class="border rounded-3 bg-white shadow-sm p-3 h-100">
             <legend class="float-none w-auto px-2 fs-6 fw-semibold mb-3">
                 <kmp-icon name="toggle-right" class="text-success me-1" aria-hidden="true"></kmp-icon>
-                <?= __("Rules") ?>
+                <?= __('Rules') ?>
             </legend>
             <?php
-            echo $this->Form->control("required_office", ["switch" => true, 'label' => 'Required']);
-            echo $this->Form->control("can_skip_report", ["switch" => true, 'label' => 'Skip Report']);
-            echo $this->Form->control("requires_warrant", ["switch" => true, 'label' => 'Warrant']);
-            echo $this->Form->control("only_one_per_branch", ["switch" => true, 'label' => 'One Per Branch']);
-            echo $this->Form->control("is_deputy", [
-                "type" => "checkbox",
-                "switch" => true,
+            echo $this->Form->control('required_office', ['switch' => true, 'label' => 'Required']);
+            echo $this->Form->control('can_skip_report', ['switch' => true, 'label' => 'Skip Report']);
+            echo $this->Form->control('requires_warrant', ['switch' => true, 'label' => 'Warrant']);
+            echo $this->Form->control('only_one_per_branch', ['switch' => true, 'label' => 'One Per Branch']);
+            echo $this->Form->control('allows_emergency_replacement', [
+                'switch' => true,
+                'label' => __('Allows Emergency Replacement'),
+                'help' => __(
+                    'One Emergency Replacement (ER) per branch, with the officer\'s full access. '
+                    . 'Needs One Per Branch.',
+                ),
+            ]);
+            echo $this->Form->control('is_deputy', [
+                'type' => 'checkbox',
+                'switch' => true,
                 'label' => 'Is Deputy Office',
                 'data-action' => 'office-form#toggleIsDeputy',
-                'data-office-form-target' => 'isDeputy'
+                'data-office-form-target' => 'isDeputy',
             ]);
             ?>
         </fieldset>
@@ -197,16 +212,16 @@ echo $this->Modal->create("Edit Office", [
         <fieldset class="border rounded-3 bg-white shadow-sm p-3 h-100">
             <legend class="float-none w-auto px-2 fs-6 fw-semibold mb-3">
                 <kmp-icon name="sitemap" class="text-info me-1" aria-hidden="true"></kmp-icon>
-                <?= __("Hierarchy & Scope") ?>
+                <?= __('Hierarchy & Scope') ?>
             </legend>
             <?php
-            echo $this->Form->control("branch_types", [
-                "type" => "select",
-                "multiple" => "checkbox",
-                "options" => $branch_types,
-                "switch" => true,
-                "label" => [
-                    "class" => "required",
+            echo $this->Form->control('branch_types', [
+                'type' => 'select',
+                'multiple' => 'checkbox',
+                'options' => $branch_types,
+                'switch' => true,
+                'label' => [
+                    'class' => 'required',
                 ],
 
             ]);
@@ -221,13 +236,13 @@ echo $this->Modal->create("Edit Office", [
     </div>
 </div>
 <?php echo $this->Modal->end([
-    $this->Form->button("Submit", [
-        "class" => "btn btn-primary",
-        "id" => "edit_entity__submit"
+    $this->Form->button('Submit', [
+        'class' => 'btn btn-primary',
+        'id' => 'edit_entity__submit',
     ]),
-    $this->Form->button("Close", [
-        "data-bs-dismiss" => "modal",
-        "type" => "button",
+    $this->Form->button('Close', [
+        'data-bs-dismiss' => 'modal',
+        'type' => 'button',
     ]),
 ]);
 echo $this->Form->end(); ?>

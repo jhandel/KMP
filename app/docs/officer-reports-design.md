@@ -372,24 +372,23 @@ ER is built in the Officers module before report to-dos and eligibility depend o
 
 **Model**
 
-- An office gets an `allows_emergency_replacement` setting. An ER is an assignment **to the primary office itself**, flagged `is_emergency_replacement` on `officers_officers`.
+- An office gets an `allows_emergency_replacement` setting, off for every office until a kingdom turns it on. Only an office with one officer per branch can allow an ER. An ER is an assignment **to the primary office itself**, flagged `is_emergency_replacement` on `officers_officers`. The flag is set only by the hire workflow, never by mass assignment.
 - Most parity follows from being in the same office, because the supervision checks work per officer row: the ER gets the office's granted role, its reporting fields, and the same `officesMemberCanWork` reach. It is not automatic everywhere; the exceptions are listed below.
 - At most one current ER per office per branch. Full view and permissions for as long as the ER is warranted. Report to-dos go to both the officer and the ER.
 - As with any hire today, the role is granted at appointment, and permissions that require a warrant wait for the warrant.
 
-**Appointing an ER needs its own path**
+**Appointing an ER runs the normal hire workflow**
 
-- **Why the normal hire can't be used:** the stored hire workflow (`officers-hire`) checks for a conflicting officer in a one-per-branch office and releases every current or upcoming one. Run as it is, appointing an ER would release the primary.
-- **Appoint action:** a separate Appoint Emergency Replacement action creates the flagged assignment and requests its warrant without running the conflict release.
-- **Hire workflow change:** the conflict *check* ignores ER rows, so an office covered only by an ER still accepts a new primary. The *release* step still releases the ER when a new primary is hired. This is the agreed lifecycle: the ER stays until a new primary is hired.
-- **Per-kingdom workflow definitions:** the hire workflow is stored per kingdom and versioned. The change ships as a definition migration that also handles kingdoms that have edited theirs.
-- **Who can appoint:** today a primary can't hire into their own office, because hire rights cover deputies, direct reports and the reporting tree, not the office itself. A new policy check, `canAppointEmergencyReplacement`, allows the current warranted primary of that office at that branch, and anyone who can already hire into it.
+- **One workflow:** Appoint Emergency Replacement dispatches the stored `officer-hire` workflow with `isEmergencyReplacement: true` on the trigger. The workflow's conflict check, conflict release and officer creation read the flag from the trigger, so every kingdom's stored definition, edited or not, keeps working with no definition migration.
+- **Conflicts:** an ER hire conflicts only with the office's ER rows, so it replaces the current ER and never touches the primary. A primary hire conflicts with every row, so it also ends the ER. Conflicts are resolved like any hire: a current holder's term is cut to end just before the new start, and an upcoming holder the new term covers is released as Replaced.
+- **Who can appoint:** `canAppointEmergencyReplacement` allows the current primary of that office at that branch, with a current warrant when the office requires one, and anyone who can already hire into the office there. The primary can also release their ER.
+- **Refusals:** the office must allow an ER, and the office's current or upcoming primary can't also be its ER.
 
 **Lifecycle**
 
 - **Warrant:** the ER gets their own warrant at appointment, so it is already active when they need to step in. The warrant approval is the only approval needed.
 - **When the primary leaves:** the ER continues alone, still with full parity, and is the office's only officer for to-dos, reports and supervision. The new primary can appoint an ER again, including the same person.
-- **Promoting the ER:** the hire screen offers **Promote ER to primary**, prefilled with the ER, office and branch. It runs the normal primary hire and warrant workflow, which ends the ER assignment when the promotion takes effect.
+- **Promoting the ER:** an ER row's **Promote** action, for anyone who can hire into the office, runs the normal primary hire of the ER's member. That hire ends both the old primary's term and the ER assignment.
 
 **Places that read "who holds this office"**
 
@@ -397,12 +396,14 @@ Each of these is reviewed, changed where needed and tested:
 
 | Place | Behaviour with an ER |
 | --- | --- |
-| Required-officers display on branches | An office held only by an ER shows as "covered by ER", not as filled |
-| Rosters and the roster API | Show "Rapier Marshal (ER)"; the API exposes the flag |
+| Required-officers display on branches | The ER is badged; an office held only by an ER says it has no primary and is covered by the ER |
+| Officer grids, CSV export, warrant rosters and renewals, warrant history, the department roster, warrants by status | Show "Rapier Marshal (ER)" |
+| Roster API and branch officers API | Expose `is_emergency_replacement` |
 | `findEffectiveReportsTo` and "reports to" contact lists | Return both, with the ER labelled |
-| `only_one_per_branch` | Counts only the primary |
+| `only_one_per_branch` conflict release | An ER hire counts only ER rows; a primary hire counts both |
+| Hire, release and date-change emails to an ER | Name the office as "Rapier Marshal (Emergency Replacement)" |
 | Awards to-do and approval resolvers; the member security graph | Include the ER. This is the intended parity. |
-| The member-import grant tied to an office | Includes the ER (parity), and gains the warrant check it lacks today |
+| The member-import grant tied to an office | Includes the ER (parity). The warrant check it lacks today is not added yet. |
 
 Appointments and releases are recorded like other officer changes.
 
@@ -651,7 +652,7 @@ The branch merges to `dev` at the end of Release 1. Releases 2 to 4 follow as no
 | Phase | Delivers | Exit check |
 | --- | --- | --- |
 | 1. Foundations | Analytics rename with redirects and the policy and permission migrations; module skeleton, off by default; forms and versions; schema validator; form renderer with logic groups, tables with member pickers, record pickers and attestation; the `sensitive` flag; designer **Fields**, **Logic**, **Preview** and **Versions** tabs; `Manage Report Forms` permission with department ownership | Old report URLs redirect and existing grants still work; `ModuleAvailabilityTest` proves default-off; PHPUnit for the validator and publish checks; Jest for the renderer and designer; keyboard-only designer walkthrough |
-| 2. Emergency Replacement | Officers: `allows_emergency_replacement`, `is_emergency_replacement`, the Appoint ER action and policy, hire-workflow conflict change with its definition migration, lifecycle, Promote ER to primary, and every "who holds this office" place in section 9 | Parity tests across permissions, supervision and reporting tree; appointing an ER doesn't release the primary; hiring a new primary releases the ER; edited hire workflows migrate |
+| 2. Emergency Replacement | Officers: `allows_emergency_replacement`, `is_emergency_replacement`, the Appoint ER action and policy, the ER flag on the hire trigger (no definition migration), lifecycle, Promote ER to primary, and every "who holds this office" place in section 9 | Parity tests across permissions, supervision and reporting tree; appointing an ER doesn't release the primary; hiring a new primary releases the ER; edited hire workflows keep working |
 | 3. Filing and viewing | Data blocks with core, Officers, Activities and Waivers sources; references plus saved computed values; eligibility (officer, ER, past holders, deputies, stand-in policies, uplines); visibility policy and query scope; personal-data and sensitive-answer rules; view log; submit, draft, view, return, mark reviewed, revisions; designer **Data blocks** tab | One real form (Local Chatelaine) end to end; policy tests over a three-level tree and two kingdoms; `canViewPii` respected in blocks; sensitive answers absent from search and export |
 | 4. Schedules | Hourly generator with kingdom time zones; expected-branch rule and exemptions; to-dos through the office lookup with the To-Dos page descriptor; notifications with the shared chain resolver and upline digest; designer **When it's due** tab with calendar preview | Command tests over month, quarter, anchor, time-zone and warrant-period edge cases; to-do appears for officer and ER and completes on submit; mail templates |
 | 5. Oversight | Submissions grid; compliance view (overdue, late, excused by branch and office); roster overdue badge; warrant-renewal warning; CSV export; `reports.child_submissions` and `reports.previous_submission` sources; retention policies per form and per section, with the designer **Retention** tab, the removal job and manual removal | Regional rollup test; compliance counts match obligations; retention tests (section removed, whole report removed, revisions and saved values cleared, bare record kept) |

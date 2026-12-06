@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Services\Api;
@@ -14,7 +13,7 @@ class DefaultReadOnlyOfficeService implements ReadOnlyOfficeServiceInterface
     /**
      * List all records.
      *
-     * @param KmpIdentityInterface $identity
+     * @param \App\KMP\KmpIdentityInterface $identity
      * @param array $filters
      * @param int $page
      * @param int $limit
@@ -30,7 +29,9 @@ class DefaultReadOnlyOfficeService implements ReadOnlyOfficeServiceInterface
             $query->where(['Offices.department_id' => (int)$filters['department_id']]);
         }
         if (array_key_exists('requires_warrant', $filters) && $filters['requires_warrant'] !== '') {
-            $query->where(['Offices.requires_warrant' => filter_var($filters['requires_warrant'], FILTER_VALIDATE_BOOLEAN)]);
+            $query->where([
+                'Offices.requires_warrant' => filter_var($filters['requires_warrant'], FILTER_VALIDATE_BOOLEAN),
+            ]);
         }
         if (!empty($filters['search'])) {
             $query->where(CaseInsensitiveQuery::contains(
@@ -67,7 +68,7 @@ class DefaultReadOnlyOfficeService implements ReadOnlyOfficeServiceInterface
     /**
      * Get by id.
      *
-     * @param KmpIdentityInterface $identity
+     * @param \App\KMP\KmpIdentityInterface $identity
      * @param int $id
      * @return ?array
      */
@@ -85,9 +86,15 @@ class DefaultReadOnlyOfficeService implements ReadOnlyOfficeServiceInterface
         $this->assertCanView($identity, $row);
 
         $payload = $this->formatOffice($row);
-        $payload['reports_to'] = $row->reports_to ? ['id' => $row->reports_to->id, 'name' => $row->reports_to->name] : null;
-        $payload['deputy_to'] = $row->deputy_to ? ['id' => $row->deputy_to->id, 'name' => $row->deputy_to->name] : null;
-        $payload['grants_role'] = $row->grants_role ? ['id' => $row->grants_role->id, 'name' => $row->grants_role->name] : null;
+        $payload['reports_to'] = $row->reports_to
+            ? ['id' => $row->reports_to->id, 'name' => $row->reports_to->name]
+            : null;
+        $payload['deputy_to'] = $row->deputy_to
+            ? ['id' => $row->deputy_to->id, 'name' => $row->deputy_to->name]
+            : null;
+        $payload['grants_role'] = $row->grants_role
+            ? ['id' => $row->grants_role->id, 'name' => $row->grants_role->name]
+            : null;
 
         return $payload;
     }
@@ -108,6 +115,7 @@ class DefaultReadOnlyOfficeService implements ReadOnlyOfficeServiceInterface
             'requires_warrant' => (bool)$row->requires_warrant,
             'required_office' => (bool)$row->required_office,
             'only_one_per_branch' => (bool)$row->only_one_per_branch,
+            'allows_emergency_replacement' => (bool)$row->allows_emergency_replacement,
             'can_skip_report' => (bool)$row->can_skip_report,
             'term_length' => (int)$row->term_length,
             'created' => $row->created?->toIso8601String(),
@@ -118,7 +126,7 @@ class DefaultReadOnlyOfficeService implements ReadOnlyOfficeServiceInterface
     /**
      * Assert that can view.
      *
-     * @param KmpIdentityInterface $identity
+     * @param \App\KMP\KmpIdentityInterface $identity
      * @param object $entity
      * @return void
      */

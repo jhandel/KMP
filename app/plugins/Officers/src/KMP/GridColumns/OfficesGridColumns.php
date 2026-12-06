@@ -1,13 +1,9 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\KMP\GridColumns;
 
 use App\KMP\GridColumns\BaseGridColumns;
-use App\Model\Entity\ActiveWindowBaseEntity;
-use Cake\I18n\Date;
-use Officers\Model\Entity\Officer;
 
 /**
  * Grid column definitions for the Offices index view
@@ -112,6 +108,18 @@ class OfficesGridColumns extends BaseGridColumns
             'only_one_per_branch' => [
                 'key' => 'only_one_per_branch',
                 'label' => __('One Per Branch'),
+                'type' => 'boolean',
+                'sortable' => true,
+                'filterable' => true,
+                'filterType' => 'dropdown',
+                'searchable' => false,
+                'defaultVisible' => false,
+                'width' => '100px',
+                'alignment' => 'center',
+            ],
+            'allows_emergency_replacement' => [
+                'key' => 'allows_emergency_replacement',
+                'label' => __('Emergency Replacement'),
                 'type' => 'boolean',
                 'sortable' => true,
                 'filterable' => true,

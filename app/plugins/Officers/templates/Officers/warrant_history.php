@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use App\Model\Entity\ActiveWindowBaseEntity;
 use App\Model\Entity\Warrant;
+use Officers\Model\Entity\Officer;
 
 /**
  * Warrant history sub-row for a member's officer assignment.
@@ -13,6 +14,7 @@ use App\Model\Entity\Warrant;
  */
 
 $headingId = 'warrant-history-heading-' . $officer->id;
+$officeLabel = Officer::labelOfficeName($officer->office->name, $officer->is_emergency_replacement);
 $statusClasses = [
     ActiveWindowBaseEntity::CURRENT_STATUS => 'bg-success',
     Warrant::PENDING_STATUS => 'bg-warning text-dark',
@@ -27,7 +29,7 @@ $statusClasses = [
     <header class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
         <h6 id="<?= h($headingId) ?>" class="mb-0"><?= __('Warrant History') ?></h6>
         <p class="text-body-secondary small mb-0">
-            <?= h($officer->office->name) ?> <span aria-hidden="true">&middot;</span>
+            <?= h($officeLabel) ?> <span aria-hidden="true">&middot;</span>
             <?= h($officer->branch->name) ?>
         </p>
     </header>
@@ -38,7 +40,7 @@ $statusClasses = [
         <div class="table-responsive overflow-y-hidden">
             <table class="table table-sm table-striped align-middle w-auto mb-0">
                 <caption class="visually-hidden">
-                    <?= __('Warrant periods for {0} at {1}', $officer->office->name, $officer->branch->name) ?>
+                    <?= __('Warrant periods for {0} at {1}', $officeLabel, $officer->branch->name) ?>
                 </caption>
                 <thead>
                     <tr>

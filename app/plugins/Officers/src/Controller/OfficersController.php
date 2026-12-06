@@ -131,6 +131,169 @@ class OfficersController extends AppController
     }
 
     /**
+     * Appoint the Emergency Replacement (ER) of an office at a branch.
+     *
+     * Runs the officer hire workflow with `isEmergencyReplacement`, so the ER gets the office's role and
+     * warrant like any hire and replaces an existing ER. The primary officer is never released.
+     *
+     * @param \App\Services\WorkflowEngine\TriggerDispatcher $dispatcher Workflow trigger dispatcher
+     * @return \Cake\Http\Response|null Redirects back
+     */
+    public function appointEmergencyReplacement(TriggerDispatcher $dispatcher): ?Response
+    {
+        $this->request->allowMethod(['post']);
+        $officeId = (int)$this->request->getData('office_id');
+        $branchId = (int)$this->request->getData('branch_id');
+        $memberId = (int)$this->request->getData('member_id');
+        $probe = $this->Officers->newEmptyEntity();
+        $probe->office_id = $officeId;
+        $probe->branch_id = $branchId;
+        $this->Authorization->authorize($probe, 'appointEmergencyReplacement');
+
+        $problem = match (true) {
+            $memberId < 1 => __('Choose who to appoint as Emergency Replacement.'),
+            $this->Officers->exists([
+                'member_id' => $memberId,
+                'office_id' => $officeId,
+                'branch_id' => $branchId,
+                'is_emergency_replacement' => false,
+                'status IN' => [Officer::CURRENT_STATUS, Officer::UPCOMING_STATUS],
+            ]) => __('That member already holds this office, so they can\'t also be its Emergency Replacement.'),
+            default => null,
+        };
+        if ($problem !== null) {
+            $this->Flash->error($problem);
+
+            return $this->redirect($this->referer());
+        }
+
+        $context = $this->hireContext(
+            $memberId,
+            $officeId,
+            $branchId,
+            (string)$this->request->getData('email_address'),
+            true,
+        );
+
+        return $this->runHire(
+            $dispatcher,
+            $context,
+            __('The Emergency Replacement has been appointed.'),
+            'Emergency Replacement appointment',
+        );
+    }
+
+    /**
+     * Promote an office's Emergency Replacement (ER) to primary officer.
+     *
+     * Runs the normal primary hire for the ER's member, which replaces the ER assignment.
+     *
+     * @param \App\Services\WorkflowEngine\TriggerDispatcher $dispatcher Workflow trigger dispatcher
+     * @return \Cake\Http\Response|null Redirects back
+     */
+    public function promoteEmergencyReplacement(TriggerDispatcher $dispatcher): ?Response
+    {
+        $this->request->allowMethod(['post']);
+        $er = $this->Officers->get((int)$this->request->getData('id'));
+        $this->Authorization->authorize($er, 'promoteEmergencyReplacement');
+        if (!in_array($er->status, [Officer::CURRENT_STATUS, Officer::UPCOMING_STATUS], true)) {
+            $this->Flash->error(__('Only a current or upcoming Emergency Replacement can be promoted.'));
+
+            return $this->redirect($this->referer());
+        }
+
+        $context = $this->hireContext(
+            (int)$er->member_id,
+            (int)$er->office_id,
+            (int)$er->branch_id,
+            (string)$er->email_address,
+            false,
+        );
+
+        return $this->runHire(
+            $dispatcher,
+            $context,
+            __('The Emergency Replacement now holds the office.'),
+            'Emergency Replacement promotion',
+        );
+    }
+
+    /**
+     * Build hire trigger data from the posted start and end dates.
+     *
+     * @param int $memberId Member to hire
+     * @param int $officeId Office
+     * @param int $branchId Branch
+     * @param string $emailAddress Officer email address
+     * @param bool $isEmergencyReplacement Whether this hire is the office's ER
+     * @return array<string, mixed>
+     */
+    private function hireContext(
+        int $memberId,
+        int $officeId,
+        int $branchId,
+        string $emailAddress,
+        bool $isEmergencyReplacement,
+    ): array {
+        $startOn = new DateTime($this->request->getData('start_on') ?: 'now');
+        $endOn = $this->request->getData('end_on') ? new DateTime($this->request->getData('end_on')) : null;
+        $approverId = (int)$this->Authentication->getIdentity()->getIdentifier();
+
+        return [
+            'memberId' => $memberId,
+            'officeId' => $officeId,
+            'branchId' => $branchId,
+            'startOn' => $startOn->toDateTimeString(),
+            'expiresOn' => $endOn?->toDateTimeString(),
+            'deputyDescription' => null,
+            'approverId' => $approverId,
+            'emailAddress' => $emailAddress,
+            'isEmergencyReplacement' => $isEmergencyReplacement,
+            'member_id' => $memberId,
+            'office_id' => $officeId,
+            'branch_id' => $branchId,
+            'start_on' => $startOn->toDateTimeString(),
+            'end_on' => $endOn?->toDateTimeString(),
+            'approver_id' => $approverId,
+            'email_address' => $emailAddress,
+        ];
+    }
+
+    /**
+     * Dispatch the officer hire workflow, flash its outcome and redirect back.
+     *
+     * @param \App\Services\WorkflowEngine\TriggerDispatcher $dispatcher Workflow trigger dispatcher
+     * @param array<string, mixed> $context Hire trigger data
+     * @param string $success Flash message on success
+     * @param string $logLabel What is being run, for the log
+     * @return \Cake\Http\Response|null
+     */
+    private function runHire(
+        TriggerDispatcher $dispatcher,
+        array $context,
+        string $success,
+        string $logLabel,
+    ): ?Response {
+        try {
+            $result = $this->dispatchWorkflowOrFail($dispatcher, 'officer-hire', 'Officers.HireRequested', $context);
+            $workflowError = $this->extractWorkflowDispatchFailure(
+                $result,
+                'The officer assignment workflow could not be completed.',
+            );
+            if ($workflowError !== null) {
+                $this->Flash->error(__($workflowError));
+            } else {
+                $this->Flash->success($success);
+            }
+        } catch (Throwable $e) {
+            Log::error($logLabel . ' workflow dispatch failed: ' . $e->getMessage());
+            $this->Flash->error(__('The officer assignment workflow is not currently available.'));
+        }
+
+        return $this->redirect($this->referer());
+    }
+
+    /**
      * Release an officer from their assignment.
      *
      * @param \App\Services\WorkflowEngine\TriggerDispatcher $dispatcher Workflow trigger dispatcher
@@ -369,6 +532,7 @@ class OfficersController extends AppController
             if ($officer->deputy_description != null && $officer->deputy_description != '') {
                 $officeName = $officeName . ' (' . $officer->deputy_description . ')';
             }
+            $officeName = Officer::labelOfficeName($officeName, $officer->is_emergency_replacement);
             $branchName = $officer->branch->name;
             $warrantRequest = new WarrantRequest(
                 "Manual Request Warrant: $branchName - $officeName",
@@ -586,7 +750,7 @@ class OfficersController extends AppController
                 return $q->select(['id', 'sca_name']);
             },
             'Offices' => function ($q) {
-                return $q->select(['id', 'name', 'requires_warrant', 'deputy_to_id']);
+                return $q->select(['id', 'name', 'requires_warrant', 'deputy_to_id', 'allows_emergency_replacement']);
             },
             'Offices.Departments' => function ($q) {
                 return $q->select(['id', 'name']);
@@ -624,11 +788,10 @@ class OfficersController extends AppController
                     ]);
             };
         }
-        if ($queryContext->loadsColumn('branch_name') || $context === 'branch') {
-            $contain['Branches'] = function ($q) {
-                return $q->select(['id', 'name']);
-            };
-        }
+        // The branch name labels the Appoint ER modal in every context.
+        $contain['Branches'] = function ($q) {
+            return $q->select(['id', 'name']);
+        };
 
         $baseQuery = $this->Officers->find()
             ->contain($contain);
@@ -778,7 +941,10 @@ class OfficersController extends AppController
                                     return $q->select(['id', 'name']);
                                 },
                             ])
-                            ->select(['id', 'office_id', 'branch_id', 'member_id', 'email_address']);
+                            ->select([
+                                'id', 'office_id', 'branch_id', 'member_id', 'email_address',
+                                'is_emergency_replacement',
+                            ]);
                     },
                     'DeputyToCurrently' => function ($q) {
                         return $q
@@ -790,7 +956,10 @@ class OfficersController extends AppController
                                     return $q->select(['id', 'name']);
                                 },
                             ])
-                            ->select(['id', 'office_id', 'branch_id', 'member_id', 'email_address']);
+                            ->select([
+                                'id', 'office_id', 'branch_id', 'member_id', 'email_address',
+                                'is_emergency_replacement',
+                            ]);
                     },
                 ]);
             }
@@ -821,6 +990,7 @@ class OfficersController extends AppController
                 'branch_name' => 'Branches.name',
                 'office_name' => 'Offices.name',
                 'deputy_description' => 'Officers.deputy_description',
+                'is_emergency_replacement' => 'Officers.is_emergency_replacement',
                 'start_on',
                 'expires_on',
                 'warrant_status' => 'Warrants.status',
@@ -882,6 +1052,14 @@ class OfficersController extends AppController
                 break;
         }
         //$officersQuery = $this->addConditions($officersQuery);
+        $officersQuery->formatResults(fn($results) => $results->map(function ($row) {
+            $row->office_name = Officer::labelOfficeName(
+                (string)$row->office_name,
+                (bool)$row->is_emergency_replacement,
+            );
+
+            return $row;
+        }));
         $officers = $this->paginate($officersQuery);
         $this->set(compact('officers', 'state'));
     }
@@ -929,6 +1107,7 @@ class OfficersController extends AppController
             if ($officer->deputy_description !== null && $officer->deputy_description !== '') {
                 $officeName .= ' (' . $officer->deputy_description . ')';
             }
+            $officeName = Officer::labelOfficeName($officeName, $officer->is_emergency_replacement);
             $rows[] = [
                 'Office' => $officeName,
                 'Name' => $memberData['sca_name'],

@@ -1,16 +1,14 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Model\Table;
 
-use Cake\ORM\Query\SelectQuery;
-use Cake\ORM\RulesChecker;
-use Cake\ORM\Table;
-use Cake\Validation\Validator;
-use App\Model\Table\BaseTable;
-use Cake\ORM\TableRegistry;
 use App\Model\Entity\Member;
+use App\Model\Table\BaseTable;
+use Cake\Datasource\EntityInterface;
+use Cake\ORM\RulesChecker;
+use Cake\ORM\TableRegistry;
+use Cake\Validation\Validator;
 use Officers\Model\Entity\Officer;
 
 /**
@@ -29,7 +27,6 @@ use Officers\Model\Entity\Officer;
  * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $CurrentOfficers
  * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $UpcomingOfficers
  * @property \Officers\Model\Table\OfficersTable&\Cake\ORM\Association\HasMany $PreviousOfficers
- *
  * @method \Officers\Model\Entity\Office newEmptyEntity()
  * @method \Officers\Model\Entity\Office newEntity(array $data, array $options = [])
  * @method \Officers\Model\Entity\Office get(mixed $primaryKey, array|string $finder = 'all', \Psr\SimpleCache\CacheInterface|string|null $cache = null, \Closure|string|null $cacheKey = null, mixed ...$args)
@@ -37,7 +34,6 @@ use Officers\Model\Entity\Officer;
  * @method \Officers\Model\Entity\Office patchEntity(\Cake\Datasource\EntityInterface $entity, array $data, array $options = [])
  * @method \Officers\Model\Entity\Office|false save(\Cake\Datasource\EntityInterface $entity, array $options = [])
  * @method \Officers\Model\Entity\Office saveOrFail(\Cake\Datasource\EntityInterface $entity, array $options = [])
- *
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.1-officers-plugin.md
  */
 class OfficesTable extends BaseTable
@@ -60,10 +56,10 @@ class OfficesTable extends BaseTable
             'className' => 'Officers.Departments',
             'foreignKey' => 'department_id',
         ]);
-        $this->belongsTo("GrantsRole", [
-            "className" => "Roles",
-            "foreignKey" => "grants_role_id",
-            "joinType" => "LEFT",
+        $this->belongsTo('GrantsRole', [
+            'className' => 'Roles',
+            'foreignKey' => 'grants_role_id',
+            'joinType' => 'LEFT',
         ]);
         $this->belongsTo('DeputyTo', [
             'className' => 'Officers.Offices',
@@ -83,28 +79,28 @@ class OfficesTable extends BaseTable
             'className' => 'Officers.Offices',
             'foreignKey' => 'reports_to_id',
         ]);
-        $this->hasMany("Officers", [
-            "className" => "Officers.Officers",
-            "foreignKey" => "office_id"
+        $this->hasMany('Officers', [
+            'className' => 'Officers.Officers',
+            'foreignKey' => 'office_id',
         ]);
-        $this->hasMany("CurrentOfficers", [
-            "className" => "Officers.Officers",
-            "foreignKey" => "office_id",
-            "finder" => "current",
+        $this->hasMany('CurrentOfficers', [
+            'className' => 'Officers.Officers',
+            'foreignKey' => 'office_id',
+            'finder' => 'current',
         ]);
-        $this->hasMany("UpcomingOfficers", [
-            "className" => "Officers.Officers",
-            "foreignKey" => "office_id",
-            "finder" => "upcoming",
+        $this->hasMany('UpcomingOfficers', [
+            'className' => 'Officers.Officers',
+            'foreignKey' => 'office_id',
+            'finder' => 'upcoming',
         ]);
-        $this->hasMany("PreviousOfficers", [
-            "className" => "Officers.Officers",
-            "foreignKey" => "office_id",
-            "finder" => "previous",
+        $this->hasMany('PreviousOfficers', [
+            'className' => 'Officers.Officers',
+            'foreignKey' => 'office_id',
+            'finder' => 'previous',
         ]);
-        $this->addBehavior("Timestamp");
+        $this->addBehavior('Timestamp');
         $this->addBehavior('Muffin/Footprint.Footprint');
-        $this->addBehavior("Muffin/Trash.Trash");
+        $this->addBehavior('Muffin/Trash.Trash');
     }
 
     /**
@@ -133,6 +129,10 @@ class OfficesTable extends BaseTable
         $validator
             ->boolean('only_one_per_branch')
             ->notEmptyString('only_one_per_branch');
+
+        $validator
+            ->boolean('allows_emergency_replacement')
+            ->allowEmptyString('allows_emergency_replacement');
 
         $validator
             ->integer('deputy_to_id')
@@ -168,6 +168,15 @@ class OfficesTable extends BaseTable
     {
         $rules->add($rules->isUnique(['name']), ['errorField' => 'name']);
         $rules->add($rules->existsIn(['department_id'], 'Departments'), ['errorField' => 'department_id']);
+        $rules->add(
+            fn(EntityInterface $office): bool => !$office->get('allows_emergency_replacement')
+                || (bool)$office->get('only_one_per_branch'),
+            'emergencyReplacementNeedsOnePerBranch',
+            [
+                'errorField' => 'allows_emergency_replacement',
+                'message' => __('Only an office with one officer per branch can have an Emergency Replacement.'),
+            ],
+        );
 
         return $rules;
     }
@@ -181,9 +190,9 @@ class OfficesTable extends BaseTable
      *
      * @param \App\Model\Entity\Member $user The user to check access for
      * @param int|null $branchId Branch context for permission checking
-     * @return int[] Office IDs the user can work with
+     * @return array<int> Office IDs the user can work with
      */
-    public function officesMemberCanWork(Member $user, int|null $branchId): array
+    public function officesMemberCanWork(Member $user, ?int $branchId): array
     {
         // Early returns for edge cases
 
@@ -214,7 +223,7 @@ class OfficesTable extends BaseTable
     /**
      * Get all office IDs for super users and global permission holders.
      *
-     * @return int[] All office IDs
+     * @return array<int> All office IDs
      */
     private function getAllOfficeIds(): array
     {
@@ -263,7 +272,7 @@ class OfficesTable extends BaseTable
      * @param \App\Model\Entity\Member $user The user entity
      * @param array $userOfficerPositions User's current officer positions
      * @param int $branchId Branch context for permission checking
-     * @return int[] Unique office IDs the user can access
+     * @return array<int> Unique office IDs the user can access
      */
     private function calculateAccessibleOffices(Member $user, array $userOfficerPositions, int $branchId): array
     {
@@ -273,7 +282,7 @@ class OfficesTable extends BaseTable
         foreach ($userOfficerPositions as $position) {
             $accessibleOfficeIds = array_merge(
                 $accessibleOfficeIds,
-                $this->getOfficesForPosition($user, $position, $branchId, $permissionCache)
+                $this->getOfficesForPosition($user, $position, $branchId, $permissionCache),
             );
         }
 
@@ -287,10 +296,14 @@ class OfficesTable extends BaseTable
      * @param \Officers\Model\Entity\Officer $position The user's officer position.
      * @param int $branchId The branch ID.
      * @param array &$permissionCache Permission cache for optimization.
-     * @return int[]
+     * @return array<int>
      */
-    private function getOfficesForPosition(Member $user, Officer $position, int $branchId, array &$permissionCache): array
-    {
+    private function getOfficesForPosition(
+        Member $user,
+        Officer $position,
+        int $branchId,
+        array &$permissionCache,
+    ): array {
         $officeIds = [];
         $officeId = $position->office_id;
 
@@ -340,7 +353,7 @@ class OfficesTable extends BaseTable
      * Get deputy office IDs for a given office.
      *
      * @param int $officeId The office ID.
-     * @return int[]
+     * @return array<int>
      */
     private function getDeputyOffices(int $officeId): array
     {
@@ -357,7 +370,7 @@ class OfficesTable extends BaseTable
      * Get direct report office IDs for a given office.
      *
      * @param int $officeId The office ID.
-     * @return int[]
+     * @return array<int>
      */
     private function getDirectReportOffices(int $officeId): array
     {
@@ -379,7 +392,7 @@ class OfficesTable extends BaseTable
      * Return the office IDs that are reachable from a given office through deputy or reporting relationships in breadth-first order.
      *
      * @param int $rootOfficeId The starting office ID whose reporting tree will be traversed; the returned list excludes this root.
-     * @return int[] An array of office IDs encountered in breadth-first order, excluding the root office.
+     * @return array<int> An array of office IDs encountered in breadth-first order, excluding the root office.
      */
     private function getReportingTreeOffices(int $rootOfficeId): array
     {
@@ -440,6 +453,7 @@ class OfficesTable extends BaseTable
         if (empty($office->applicable_branch_types)) {
             $branchTable = TableRegistry::getTableLocator()->get('Branches');
             $branch = $branchTable->get($startBranchId, ['fields' => ['id', 'parent_id']]);
+
             return $branch->parent_id;
         }
 

@@ -1,11 +1,11 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Model\Entity;
 
 use App\KMP\TimezoneHelper;
 use App\Model\Entity\ActiveWindowBaseEntity;
+use Cake\ORM\TableRegistry;
 
 /**
  * Officer Entity - Officer assignments with temporal management
@@ -27,6 +27,7 @@ use App\Model\Entity\ActiveWindowBaseEntity;
  * @property int|null $deputy_to_branch_id Foreign key for cross-branch deputy
  * @property int|null $deputy_to_office_id Foreign key for deputy office
  * @property string $email_address Officer contact email
+ * @property bool $is_emergency_replacement Whether this assignment is the office's Emergency Replacement (ER)
  * @property \Cake\I18n\DateTime $created Record creation timestamp
  * @property \Cake\I18n\DateTime $modified Last modification timestamp
  *
@@ -44,12 +45,40 @@ use App\Model\Entity\ActiveWindowBaseEntity;
  * @property \App\Model\Entity\Warrant[] $pending_warrants
  * @property \Officers\Model\Entity\Officer[] $reports_to_currently
  * @property \Officers\Model\Entity\Officer[] $deputy_to_currently
- *
  * @see https://github.com/Ansteorra/KMP/blob/main/docs/5.1-officers-plugin.md
  * @see \Officers\Model\Table\OfficersTable
  */
 class Officer extends ActiveWindowBaseEntity
 {
+    /** Short label shown after the office name of an Emergency Replacement. */
+    public const EMERGENCY_REPLACEMENT_LABEL = 'ER';
+
+    /** Full name used in notifications to an Emergency Replacement. */
+    public const EMERGENCY_REPLACEMENT_NAME = 'Emergency Replacement';
+
+    /**
+     * An office name with "(ER)" appended for an Emergency Replacement.
+     *
+     * @param string $officeName Office name, possibly already including a deputy description.
+     * @param bool|null $isEmergencyReplacement Whether the assignment is an ER.
+     * @param bool $spelledOut Append "(Emergency Replacement)" instead, for notifications.
+     */
+    public static function labelOfficeName(
+        string $officeName,
+        ?bool $isEmergencyReplacement,
+        bool $spelledOut = false,
+    ): string {
+        if (!$isEmergencyReplacement) {
+            return $officeName;
+        }
+
+        return sprintf(
+            '%s (%s)',
+            $officeName,
+            $spelledOut ? self::EMERGENCY_REPLACEMENT_NAME : self::EMERGENCY_REPLACEMENT_LABEL,
+        );
+    }
+
     public const TERM_UPDATE_NOTE_SUBJECT = 'Officer Term Updated';
 
     /**
@@ -94,21 +123,22 @@ class Officer extends ActiveWindowBaseEntity
      * @param mixed $value Unused
      * @return string One of: Active, Pending, Missing, Not Required, Can Not Calculate
      */
-    protected function _getWarrantState($value)
+    protected function _getWarrantState($value): string
     {
         if ($this->office == null) {
-            return "Can Not Calculate";
+            return 'Can Not Calculate';
         }
         if ($this->current_warrant != null && $this->current_warrant->expires_on != null) {
-            return "Active";
+            return 'Active';
         }
         if ($this->pending_warrants != null && count($this->pending_warrants) > 0) {
-            return "Pending";
+            return 'Pending';
         }
         if ($this->office->requires_warrant == true) {
-            return "Missing";
+            return 'Missing';
         }
-        return "Not Required";
+
+        return 'Not Required';
     }
 
     /**
@@ -153,45 +183,47 @@ class Officer extends ActiveWindowBaseEntity
      *
      * @return string "Society", "Not Filled", or comma-separated list with links
      */
-    public function _getReportsToList()
+    protected function _getReportsToList(): string
     {
         if ($this->reports_to_office_id == null && $this->deputy_to_office_id == null) {
-            return "Society";
+            return 'Society';
         }
 
         $effectiveReports = $this->effective_reports_to_currently;
 
         if (empty($effectiveReports) && empty($this->deputy_to_currently)) {
-            return "Not Filled";
+            return 'Not Filled';
         }
 
         $reportsTo = [];
-
-        if (!empty($effectiveReports)) {
-            foreach ($effectiveReports as $report) {
-                if ($report->email_address !== null && $report->email_address !== "") {
-                    $reportsTo[] = "<a href='mailto:{$report->email_address}'><kmp-icon name='mail' class='me-1' aria-hidden='true'></kmp-icon>{$report->member->sca_name}</a>";
-                } else {
-                    $reportsTo[] = $report->member->sca_name;
-                }
-            }
-        }
-
-        if (!empty($this->deputy_to_currently)) {
-            foreach ($this->deputy_to_currently as $report) {
-                if ($report->email_address !== null && $report->email_address !== "") {
-                    $reportsTo[] = "<a href='mailto:{$report->email_address}'><kmp-icon name='mail' class='me-1' aria-hidden='true'></kmp-icon>{$report->member->sca_name}</a>";
-                } else {
-                    $reportsTo[] = $report->member->sca_name;
-                }
-            }
+        foreach (array_merge($effectiveReports ?: [], $this->deputy_to_currently ?: []) as $report) {
+            $reportsTo[] = self::reportsToEntry($report);
         }
 
         $reportsTo = array_unique($reportsTo);
         if (count($reportsTo) > 0) {
-            return implode(", ", $reportsTo);
+            return implode(', ', $reportsTo);
         }
-        return "Not Filled";
+
+        return 'Not Filled';
+    }
+
+    /**
+     * One officer in a "reports to" list: the escaped name, marked when they are the office's Emergency
+     * Replacement, and linked to their office email when there is one.
+     */
+    private static function reportsToEntry(Officer $report): string
+    {
+        $name = h($report->member->sca_name ?? '');
+        if (!empty($report->is_emergency_replacement)) {
+            $name .= ' (<abbr title="Emergency Replacement">' . self::EMERGENCY_REPLACEMENT_LABEL . '</abbr>)';
+        }
+        if ($report->email_address === null || $report->email_address === '') {
+            return $name;
+        }
+
+        return '<a href="mailto:' . h($report->email_address) . '">'
+            . '<kmp-icon name="mail" class="me-1" aria-hidden="true"></kmp-icon>' . $name . '</a>';
     }
 
     /**
@@ -207,7 +239,8 @@ class Officer extends ActiveWindowBaseEntity
             return [];
         }
 
-        $officersTable = \Cake\ORM\TableRegistry::getTableLocator()->get('Officers.Officers');
+        $officersTable = TableRegistry::getTableLocator()->get('Officers.Officers');
+
         return $officersTable->findEffectiveReportsTo($this);
     }
 }

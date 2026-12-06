@@ -214,7 +214,8 @@ class RostersController extends AppController
                 $endOn = $officer->expires_on;
             }
             $warrants[] = new WarrantRequest(
-                'Renewal: ' . $officer->branch->name . ' ' . $officer->office->name,
+                'Renewal: ' . $officer->branch->name . ' '
+                    . Officer::labelOfficeName($officer->office->name, $officer->is_emergency_replacement),
                 'Officers.Officers',
                 $officer->id,
                 $user->id,

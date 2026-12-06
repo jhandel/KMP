@@ -50,8 +50,11 @@ class DefaultOfficerManager implements OfficerManagerInterface
      * @param \App\Services\WarrantManager\WarrantManagerInterface $warrantManager Warrant lifecycle coordination
      * @param \App\Services\WorkflowEngine\TriggerDispatcher $triggerDispatcher Workflow trigger dispatcher
      */
-    public function __construct(ActiveWindowManagerInterface $activeWindowManager, WarrantManagerInterface $warrantManager, TriggerDispatcher $triggerDispatcher)
-    {
+    public function __construct(
+        ActiveWindowManagerInterface $activeWindowManager,
+        WarrantManagerInterface $warrantManager,
+        TriggerDispatcher $triggerDispatcher,
+    ) {
         $this->activeWindowManager = $activeWindowManager;
         $this->warrantManager = $warrantManager;
         $this->triggerDispatcher = $triggerDispatcher;
@@ -208,7 +211,8 @@ class DefaultOfficerManager implements OfficerManagerInterface
 
                         return new ServiceResult(
                             false,
-                            "Failed to end role for $member->sca_name ($office->name at $branch->name): {$awResult->reason}",
+                            "Failed to end role for $member->sca_name ($office->name at $branch->name): " .
+                                "{$awResult->reason}",
                         );
                     }
                     $officer->granted_member_role_id = null;
@@ -228,7 +232,8 @@ class DefaultOfficerManager implements OfficerManagerInterface
 
                         return new ServiceResult(
                             false,
-                            "Failed to end old role for $member->sca_name ($office->name at $branch->name): {$awResult->reason}",
+                            "Failed to end old role for $member->sca_name ($office->name at $branch->name): " .
+                                "{$awResult->reason}",
                         );
                     }
 
@@ -325,7 +330,8 @@ class DefaultOfficerManager implements OfficerManagerInterface
 
                         return new ServiceResult(
                             false,
-                            "Failed to end role for $member->sca_name ($office->name at $branch->name): {$awResult->reason}",
+                            "Failed to end role for $member->sca_name ($office->name at $branch->name): " .
+                                "{$awResult->reason}",
                         );
                     }
                     $officer->granted_member_role_id = null;
@@ -345,7 +351,8 @@ class DefaultOfficerManager implements OfficerManagerInterface
 
                         return new ServiceResult(
                             false,
-                            "Failed to end old role for $member->sca_name ($office->name at $branch->name): {$awResult->reason}",
+                            "Failed to end old role for $member->sca_name ($office->name at $branch->name): " .
+                                "{$awResult->reason}",
                         );
                     }
 
@@ -438,14 +445,27 @@ class DefaultOfficerManager implements OfficerManagerInterface
         ?string $revokedReason,
         ?string $releaseStatus = Officer::RELEASED_STATUS,
     ): ServiceResult {
-        $awResult = $this->activeWindowManager->stop('Officers.Officers', $officerId, $revokerId, $releaseStatus, $revokedReason, $revokedOn);
+        $awResult = $this->activeWindowManager->stop(
+            'Officers.Officers',
+            $officerId,
+            $revokerId,
+            $releaseStatus,
+            $revokedReason,
+            $revokedOn,
+        );
         if (!$awResult->success) {
             return new ServiceResult(false, $awResult->reason);
         }
         $officerTable = TableRegistry::getTableLocator()->get('Officers.Officers');
         $officer = $officerTable->get($officerId, ['contain' => ['Offices']]);
         if ($officer->office->requires_warrant) {
-            $wmResult = $this->warrantManager->cancelByEntity('Officers.Officers', $officerId, $revokedReason, $revokerId, $revokedOn);
+            $wmResult = $this->warrantManager->cancelByEntity(
+                'Officers.Officers',
+                $officerId,
+                $revokedReason,
+                $revokerId,
+                $revokedOn,
+            );
             if (!$wmResult->success) {
                 return new ServiceResult(false, $wmResult->reason);
             }
@@ -455,7 +475,7 @@ class DefaultOfficerManager implements OfficerManagerInterface
         $branch = TableRegistry::getTableLocator()->get('Branches')->get($officer->branch_id);
         $vars = [
             'memberScaName' => $member->sca_name,
-            'officeName' => $office->name,
+            'officeName' => Officer::labelOfficeName($office->name, $officer->is_emergency_replacement, true),
             'branchName' => $branch->name,
             'reason' => $revokedReason,
             'releaseDate' => TimezoneHelper::formatDate($revokedOn),

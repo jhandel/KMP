@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Services;
@@ -9,6 +8,7 @@ use App\KMP\TimezoneHelper;
 use App\Mailer\QueuedMailerAwareTrait;
 use App\Model\Entity\Warrant;
 use App\Services\ActiveWindowManager\ActiveWindowManagerInterface;
+use App\Services\ServiceResult;
 use App\Services\WarrantManager\WarrantManagerInterface;
 use App\Services\WarrantManager\WarrantRequest;
 use App\Services\WorkflowEngine\TriggerDispatcher;
@@ -17,6 +17,9 @@ use Cake\I18n\DateTime;
 use Cake\Log\Log;
 use Cake\ORM\TableRegistry;
 use Officers\Model\Entity\Officer;
+use RuntimeException;
+use stdClass;
+use Throwable;
 
 /**
  * Workflow action implementations for officer lifecycle operations.
@@ -34,6 +37,14 @@ class OfficerWorkflowActions
     private ?OfficerManagerInterface $officerManager;
     private ?TriggerDispatcher $triggerDispatcher;
 
+    /**
+     * Create the workflow actions service.
+     *
+     * @param \App\Services\ActiveWindowManager\ActiveWindowManagerInterface $activeWindowManager Temporal assignment manager
+     * @param \App\Services\WarrantManager\WarrantManagerInterface $warrantManager Warrant lifecycle manager
+     * @param \Officers\Services\OfficerManagerInterface|null $officerManager Optional officer manager
+     * @param \App\Services\WorkflowEngine\TriggerDispatcher|null $triggerDispatcher Optional workflow trigger dispatcher
+     */
     public function __construct(
         ActiveWindowManagerInterface $activeWindowManager,
         WarrantManagerInterface $warrantManager,
@@ -84,7 +95,11 @@ class OfficerWorkflowActions
         $member = $membersTable->get($memberId);
 
         if ($office->requires_warrant && !$member->warrantable) {
-            throw new \RuntimeException('Member is not warrantable');
+            throw new RuntimeException('Member is not warrantable');
+        }
+        $isEmergencyReplacement = $this->isEmergencyReplacementHire($context, $config);
+        if ($isEmergencyReplacement && !$office->allows_emergency_replacement) {
+            throw new RuntimeException('This office does not allow an Emergency Replacement');
         }
 
         if ($expiresOn === null && $office->term_length > 0) {
@@ -110,6 +125,7 @@ class OfficerWorkflowActions
         $officer->approval_date = DateTime::now();
         $officer->email_address = $emailAddress;
         $officer->deputy_description = $deputyDescription;
+        $officer->is_emergency_replacement = $isEmergencyReplacement;
 
         $reporting = $this->calculateReportingFields($office, $officer);
         $officer->reports_to_office_id = $reporting['reports_to_office_id'];
@@ -118,7 +134,7 @@ class OfficerWorkflowActions
         $officer->deputy_to_branch_id = $reporting['deputy_to_branch_id'];
 
         if (!$officerTable->save($officer)) {
-            throw new \RuntimeException('Failed to save officer');
+            throw new RuntimeException('Failed to save officer');
         }
 
         $awResult = $this->activeWindowManager->start(
@@ -133,12 +149,30 @@ class OfficerWorkflowActions
             $branchId,
         );
         if (!$awResult->success) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 'Failed to start officer active window: ' . ($awResult->reason ?? 'Unknown error'),
             );
         }
 
         return ['officerId' => $officer->id];
+    }
+
+    /**
+     * Whether the running hire appoints an Emergency Replacement rather than a primary officer.
+     *
+     * Read from the step's `isEmergencyReplacement` input, or the trigger, so kingdoms' stored
+     * hire workflows work without a definition change.
+     *
+     * @param array $context Current workflow context
+     * @param array $config Step config
+     */
+    private function isEmergencyReplacementHire(array $context, array $config): bool
+    {
+        $value = array_key_exists('isEmergencyReplacement', $config)
+            ? $this->resolveValue($config['isEmergencyReplacement'], $context)
+            : ($context['trigger']['isEmergencyReplacement'] ?? false);
+
+        return filter_var($value, FILTER_VALIDATE_BOOLEAN);
     }
 
     /**
@@ -244,7 +278,7 @@ class OfficerWorkflowActions
             $expiresOn,
         );
         if (!$awResult->success) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 'Failed to release officer active window: ' . ($awResult->reason ?? 'Unknown error'),
             );
         }
@@ -258,7 +292,7 @@ class OfficerWorkflowActions
                 $expiresOn,
             );
             if (!$wmResult->success) {
-                throw new \RuntimeException(
+                throw new RuntimeException(
                     'Failed to cancel officer warrant: ' . ($wmResult->reason ?? 'Unknown error'),
                 );
             }
@@ -291,6 +325,7 @@ class OfficerWorkflowActions
         if (!empty($officer->deputy_description)) {
             $officeName .= ' (' . $officer->deputy_description . ')';
         }
+        $officeName = Officer::labelOfficeName($officeName, $officer->is_emergency_replacement);
 
         $requestedBy = (int)($context['triggeredBy'] ?? 0);
 
@@ -306,14 +341,14 @@ class OfficerWorkflowActions
         );
 
         $result = $this->warrantManager->request(
-            "{$office->name} : {$member->sca_name}",
+            Officer::labelOfficeName($office->name, $officer->is_emergency_replacement) . " : {$member->sca_name}",
             '',
             [$warrantRequest],
             $requestedBy,
         );
 
         if (!$result->success) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 'Failed to request warrant roster: ' . ($result->reason ?? 'Unknown error'),
             );
         }
@@ -341,14 +376,14 @@ class OfficerWorkflowActions
             $office = $officeTable->get($officeId);
 
             // Build a minimal officer-like object for the calculation
-            $officer = new \stdClass();
+            $officer = new stdClass();
             $officer->branch_id = $branchId;
             $officer->deputy_description = $this->resolveValue($config['deputyDescription'] ?? null, $context);
 
             $result = $this->calculateReportingFields($office, $officer);
 
             return $result;
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::error('Workflow CalculateReportingFields failed: ' . $e->getMessage());
 
             return [
@@ -370,7 +405,7 @@ class OfficerWorkflowActions
     public function releaseConflictingOfficers(array $context, array $config): array
     {
         if ($this->triggerDispatcher === null) {
-            throw new \RuntimeException('Release workflow dispatcher is not available');
+            throw new RuntimeException('Release workflow dispatcher is not available');
         }
 
         $officeId = (int)$this->resolveValue($config['officeId'], $context);
@@ -394,13 +429,18 @@ class OfficerWorkflowActions
         $officeTable = TableRegistry::getTableLocator()->get('Officers.Offices');
         $office = $officeTable->get($officeId);
 
+        $conditions = [
+            'office_id' => $officeId,
+            'branch_id' => $branchId,
+            'status IN' => [Officer::CURRENT_STATUS, Officer::UPCOMING_STATUS],
+        ];
+        // Appointing an ER replaces only the current ER; hiring a primary also ends the ER.
+        if ($this->isEmergencyReplacementHire($context, $config)) {
+            $conditions['is_emergency_replacement'] = true;
+        }
         $conflictingOfficers = $officerTable->find()
             ->contain(['Offices'])
-            ->where([
-                'office_id' => $officeId,
-                'branch_id' => $branchId,
-                'status IN' => [Officer::CURRENT_STATUS, Officer::UPCOMING_STATUS],
-            ])
+            ->where($conditions)
             ->orderBy(['Officers.start_on' => 'ASC', 'Officers.id' => 'ASC'])
             ->all();
 
@@ -468,7 +508,7 @@ class OfficerWorkflowActions
             }
 
             return ['updatedCount' => $result->data['updated_count'] ?? 0];
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::error('Workflow RecalculateOfficersForOffice failed: ' . $e->getMessage());
 
             return ['updatedCount' => 0];
@@ -507,12 +547,16 @@ class OfficerWorkflowActions
                 'data' => [
                     'to' => $member->email_address,
                     'memberScaName' => $member->sca_name,
-                    'officeName' => $officer->office->name,
+                    'officeName' => Officer::labelOfficeName(
+                        $officer->office->name,
+                        $officer->is_emergency_replacement,
+                        true,
+                    ),
                     'branchName' => $branch->name,
                     'hireDate' => TimezoneHelper::formatDate($officer->start_on),
                     'endDate' => TimezoneHelper::formatDate($officer->expires_on),
                     'requiresWarrantNotice' => $requiresWarrantNotice,
-                    'siteAdminSignature' => \App\KMP\StaticHelpers::getAppSetting(
+                    'siteAdminSignature' => StaticHelpers::getAppSetting(
                         'Email.SiteAdminSignature',
                         '',
                         null,
@@ -520,7 +564,7 @@ class OfficerWorkflowActions
                     ),
                 ],
             ];
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::error('Workflow PrepareHireNotificationVars failed: ' . $e->getMessage());
 
             return ['success' => false, 'error' => $e->getMessage()];
@@ -557,11 +601,15 @@ class OfficerWorkflowActions
                 'data' => [
                     'to' => $member->email_address,
                     'memberScaName' => $member->sca_name,
-                    'officeName' => $officer->office->name,
+                    'officeName' => Officer::labelOfficeName(
+                        $officer->office->name,
+                        $officer->is_emergency_replacement,
+                        true,
+                    ),
                     'branchName' => $branch->name,
                     'reason' => $reason,
                     'releaseDate' => TimezoneHelper::formatDate($releaseDate),
-                    'siteAdminSignature' => \App\KMP\StaticHelpers::getAppSetting(
+                    'siteAdminSignature' => StaticHelpers::getAppSetting(
                         'Email.SiteAdminSignature',
                         '',
                         null,
@@ -569,7 +617,7 @@ class OfficerWorkflowActions
                     ),
                 ],
             ];
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::error('Workflow PrepareReleaseNotificationVars failed: ' . $e->getMessage());
 
             return ['success' => false, 'error' => $e->getMessage()];
@@ -590,7 +638,7 @@ class OfficerWorkflowActions
         }
 
         foreach ($results as $result) {
-            if ($result instanceof \App\Services\ServiceResult) {
+            if ($result instanceof ServiceResult) {
                 if (!$result->success) {
                     return $result->reason ?? $defaultMessage;
                 }
@@ -683,6 +731,15 @@ class OfficerWorkflowActions
         ];
     }
 
+    /**
+     * Check whether two optional-ended date windows overlap.
+     *
+     * @param \Cake\I18n\DateTime $existingStart Existing window start
+     * @param \Cake\I18n\DateTime|null $existingEnd Existing window end, null when open-ended
+     * @param \Cake\I18n\DateTime $newStart Incoming window start
+     * @param \Cake\I18n\DateTime|null $newEnd Incoming window end, null when open-ended
+     * @return bool True when the windows overlap
+     */
     private function windowsOverlap(
         DateTime $existingStart,
         ?DateTime $existingEnd,
@@ -699,6 +756,14 @@ class OfficerWorkflowActions
         return true;
     }
 
+    /**
+     * Resolve the end date for a new assignment from the given value or the office term length.
+     *
+     * @param int $officeId Office ID used to look up the term length
+     * @param \Cake\I18n\DateTime $startDate Assignment start date
+     * @param mixed $endDateRaw Explicit end date, if any
+     * @return \Cake\I18n\DateTime|null Effective end date, or null when there is no expiry
+     */
     private function resolveEffectiveOfficerEndDate(
         int $officeId,
         DateTime $startDate,
@@ -719,6 +784,15 @@ class OfficerWorkflowActions
         return null;
     }
 
+    /**
+     * Dispatch the Officers.Released workflow for an officer replaced by a new assignment.
+     *
+     * @param \Officers\Model\Entity\Officer $existing Officer being replaced
+     * @param int $releasedById Member ID recorded as the releaser
+     * @param \Cake\I18n\DateTime $startDate Start date of the replacing assignment
+     * @param array $context Current workflow context
+     * @return void
+     */
     private function dispatchReplacementRelease(
         Officer $existing,
         int $releasedById,
@@ -749,10 +823,21 @@ class OfficerWorkflowActions
             'Officer release workflow failed during conflict replacement.',
         );
         if ($workflowError !== null) {
-            throw new \RuntimeException($workflowError);
+            throw new RuntimeException($workflowError);
         }
     }
 
+    /**
+     * Move an officer to adjusted dates, sync role and warrant windows, and notify the member.
+     *
+     * @param \Officers\Model\Entity\Officer $officer Officer to adjust
+     * @param \Cake\I18n\DateTime $newStart Adjusted start date
+     * @param \Cake\I18n\DateTime|null $newEnd Adjusted end date
+     * @param int $adjustedById Member ID recorded as the adjuster
+     * @param string $reason Reason recorded on the records
+     * @param object $office Office the officer holds
+     * @return void
+     */
     private function applyConflictDateAdjustment(
         Officer $officer,
         DateTime $newStart,
@@ -789,6 +874,16 @@ class OfficerWorkflowActions
         );
     }
 
+    /**
+     * Copy adjusted dates onto the member role granted by the officer assignment.
+     *
+     * @param \Officers\Model\Entity\Officer $officer Adjusted officer
+     * @param \Cake\I18n\DateTime $newStart Adjusted start date
+     * @param \Cake\I18n\DateTime|null $newEnd Adjusted end date
+     * @param int $adjustedById Member ID recorded as the adjuster
+     * @param string $reason Reason recorded on the role
+     * @return void
+     */
     private function syncGrantedMemberRoleDates(
         Officer $officer,
         DateTime $newStart,
@@ -810,6 +905,16 @@ class OfficerWorkflowActions
         $memberRoleTable->saveOrFail($memberRole);
     }
 
+    /**
+     * Copy adjusted dates onto the pending and current warrants for the officer.
+     *
+     * @param \Officers\Model\Entity\Officer $officer Adjusted officer
+     * @param \Cake\I18n\DateTime $newStart Adjusted start date
+     * @param \Cake\I18n\DateTime|null $newEnd Adjusted end date
+     * @param int $adjustedById Member ID recorded as the adjuster
+     * @param string $reason Reason recorded on the warrants
+     * @return void
+     */
     private function syncOfficerWarrantDates(
         Officer $officer,
         DateTime $newStart,
@@ -836,6 +941,13 @@ class OfficerWorkflowActions
         }
     }
 
+    /**
+     * Derive the officer or role status for a date window relative to now.
+     *
+     * @param \Cake\I18n\DateTime $startOn Window start
+     * @param \Cake\I18n\DateTime|null $expiresOn Window end, null when open-ended
+     * @return string Expired, upcoming, or current status
+     */
     private function deriveActiveWindowStatus(DateTime $startOn, ?DateTime $expiresOn): string
     {
         $now = DateTime::now();
@@ -849,6 +961,14 @@ class OfficerWorkflowActions
         return Officer::CURRENT_STATUS;
     }
 
+    /**
+     * Derive the warrant status for a date window relative to now.
+     *
+     * @param string $currentStatus Existing warrant status
+     * @param \Cake\I18n\DateTime $startOn Window start
+     * @param \Cake\I18n\DateTime|null $expiresOn Window end, null when open-ended
+     * @return string Expired, pending, or current status
+     */
     private function deriveWarrantStatus(string $currentStatus, DateTime $startOn, ?DateTime $expiresOn): string
     {
         $now = DateTime::now();
@@ -862,6 +982,18 @@ class OfficerWorkflowActions
         return Warrant::CURRENT_STATUS;
     }
 
+    /**
+     * Queue the assignment-adjusted email to the affected member.
+     *
+     * @param \Officers\Model\Entity\Officer $officer Adjusted officer
+     * @param object $office Office the officer holds
+     * @param \Cake\I18n\DateTime $previousStart Start date before the adjustment
+     * @param \Cake\I18n\DateTime|null $previousEnd End date before the adjustment
+     * @param \Cake\I18n\DateTime $newStart Adjusted start date
+     * @param \Cake\I18n\DateTime|null $newEnd Adjusted end date
+     * @param string $reason Adjustment reason shown to the member
+     * @return void
+     */
     private function queueAdjustmentNotification(
         Officer $officer,
         object $office,
@@ -877,7 +1009,7 @@ class OfficerWorkflowActions
         $this->queueMail('KMP', 'sendFromTemplate', $member->email_address, [
             '_templateId' => 'officer-assignment-adjusted-notification',
             'memberScaName' => $member->sca_name,
-            'officeName' => $office->name,
+            'officeName' => Officer::labelOfficeName($office->name, $officer->is_emergency_replacement, true),
             'branchName' => $branch->name,
             'previousStartDate' => $this->formatOptionalDate($previousStart),
             'previousEndDate' => $this->formatOptionalDate($previousEnd),
@@ -888,6 +1020,12 @@ class OfficerWorkflowActions
         ]);
     }
 
+    /**
+     * Format a date for display, or a placeholder when there is none.
+     *
+     * @param \Cake\I18n\DateTime|null $date Date to format
+     * @return string Formatted date or "No Expiration Date"
+     */
     private function formatOptionalDate(?DateTime $date): string
     {
         if ($date === null) {

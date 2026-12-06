@@ -28,6 +28,12 @@ Own officer assignment management, department and office hierarchy, roster APIs,
   scope, with current membership required. It grants neither publication nor waiver
   administration. Reject conflicting scope, warrant flags, extra policy bindings,
   role permissions, or office hierarchy rather than silently expanding authority.
+- An Emergency Replacement (ER) is an extra assignment to the office itself, flagged `is_emergency_replacement`
+  (never mass-assignable). Offices allow it through `allows_emergency_replacement`, which needs One Per Branch.
+  Appoint and Promote both run the stored `officer-hire` workflow; the ER flag rides on the trigger so edited
+  workflows keep working. An ER hire conflicts only with ER rows; a primary hire conflicts with all rows. Use
+  "ER" or "Emergency Replacement" only, and label ER holders with `Officer::labelOfficeName()` wherever an
+  office holder is shown. See `docs/5.1-officers-plugin.md`.
 - Navigation and branch API data stay registered through the module's providers; tabs on member and branch pages come from `OfficersViewCellProvider`, composed by `App\Services\ModuleTabs`.
 - Settings use `Officer.*` and `Plugin.Officers.*` keys through `StaticHelpers`.
 - Hiring lookup options must distinguish same-name accounts with textual membership verification,

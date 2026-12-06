@@ -65,6 +65,7 @@ paths:
                       name: "Ansteorra"
                     office_id: 50
                     office_name: "Kingdom Social Media Officer"
+                    is_emergency_replacement: false
                     status: "Current"
                     start_on: "2025-08-30"
                     expires_on: "2027-08-30"
@@ -262,6 +263,10 @@ components:
           type: integer
         office_name:
           type: string
+        is_emergency_replacement:
+          type: boolean
+          description: True when this assignment is the office's Emergency Replacement (ER), not its primary officer
+          example: false
         status:
           type: string
           example: Current
@@ -393,6 +398,10 @@ components:
           type: string
           nullable: true
           example: Seneschallate
+        is_emergency_replacement:
+          type: boolean
+          description: True when this assignment is the office's Emergency Replacement (ER), not its primary officer
+          example: false
         member:
           type: object
           properties:

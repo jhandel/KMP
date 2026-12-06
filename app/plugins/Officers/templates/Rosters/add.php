@@ -1,9 +1,10 @@
-<?php $this->extend('/layout/TwitterBootstrap/dashboard');
+<?php
+use Officers\Model\Entity\Officer;
+$this->extend('/layout/TwitterBootstrap/dashboard');
 
-echo $this->KMP->startBlock("title");
-echo $this->KMP->getAppSetting("KMP.ShortSiteTitle") . ': Create Officers Warrant Roster';
+echo $this->KMP->startBlock('title');
+echo $this->KMP->getAppSetting('KMP.ShortSiteTitle') . ': Create Officers Warrant Roster';
 $this->KMP->endBlock();
-
 
 ?>
 <div class="row align-items-start">
@@ -15,7 +16,11 @@ $this->KMP->endBlock();
 </div>
 
 <div class="row" data-controller="officer-roster-search">
-    <?= $this->Form->create(null, ['align' => 'inline', "type" => "get", 'url' => ['controller' => 'rosters', 'action' => 'add']]); ?>
+    <?= $this->Form->create(null, [
+        'align' => 'inline',
+        'type' => 'get',
+        'url' => ['controller' => 'rosters', 'action' => 'add'],
+    ]); ?>
     <?= $this->Form->control('warrantPeriod', [
         'id' => 'warrantPeriod',
         'type' => 'select',
@@ -33,34 +38,39 @@ $this->KMP->endBlock();
         'data-officer-roster-search-target' => 'departments',
         'data-action' => 'officer-roster-search#checkEnable',
     ]); ?>
-    <?= $this->Form->button(__('Show'), ['class' => 'btn-primary', 'data-officer-roster-search-target' => 'showBtn', 'disabled' => 'disabled']) ?>
+    <?= $this->Form->button(__('Show'), [
+        'class' => 'btn-primary',
+        'data-officer-roster-search-target' => 'showBtn',
+        'disabled' => 'disabled',
+    ]) ?>
     <?= $this->Form->end() ?>
 </div>
 <div class="row"> <?php foreach ($departmentsData as $data) :
                         //check to see if there are any members to show
-                    ?>
+    ?>
 
         <?php if (count($data->dept_officers) > 0) : ?>
             <div class="row mb-3">
                 <div class="col-12 text-end">
                     <?php echo $this->Form->create(null, [
-                                "id" => "createRoster",
-                                "url" => [
-                                    "controller" => "rosters",
-                                    "action" => "createRoster",
+                                'id' => 'createRoster',
+                                'url' => [
+                                    'controller' => 'rosters',
+                                    'action' => 'createRoster',
                                 ],
                             ]);
                     ?>
                     <input type="hidden" name="department" value="<?= $data->id ?>">
                     <input type="hidden" name="warrantPeriod" value="<?= $warrantPeriod ?>">
                     <button type="submit" class="btn btn-primary btn-sm roster-submit-btn" data-controller="outlet-btn"
-                        data-outlet-btn-require-data-value="false" data-action="click->outlet-btn#fireNotice">Submit</button>
+                        data-outlet-btn-require-data-value="false"
+                        data-action="click->outlet-btn#fireNotice">Submit</button>
                     </form>
                 </div>
             </div>
             <?php if ($data->hasDanger) : ?>
                 <div class="alert alert-danger" role="alert">
-                    <?= __("Warrants will not be created for users with issues") ?>
+                    <?= __('Warrants will not be created for users with issues') ?>
                 </div>
             <?php endif; ?>
             <div data-controller='officer-roster-table' data-officer-roster-table-outlet-btn-outlet=".roster-submit-btn"
@@ -80,33 +90,41 @@ $this->KMP->endBlock();
                         <th class="col">Warrant Start</th>
                         <th class="col">Warrant End</th>
                     </tr>
-                    <?php foreach ($data->dept_officers  as $officer) : ?>
-                        <?php if ($officer->danger): ?>
+                    <?php foreach ($data->dept_officers as $officer) : ?>
+                        <?php if ($officer->danger) : ?>
                             <tr scope="row" class="danger">
                                 <td></td>
-                            <?php else: ?>
+                        <?php else : ?>
                             <tr scope="row">
-                                <td><input type="checkbox" name="check_list[]" value=<?= h($officer->id) ?> form="createRoster"
+                                <td><input type="checkbox" name="check_list[]" value=<?= h($officer->id) ?>
+                                        form="createRoster"
                                         data-action="officer-roster-table#rowChecked" checked
                                         data-officer-roster-table-target="rowCheckbox">
                                 </td>
-                            <?php endif; ?>
+                        <?php endif; ?>
                             <td><?= h($officer->branch->name) ?></td>
-                            <td><?= h($officer->office->name) ?><?= $officer->deputy_description != null ? ": " . $officer->deputy_description : "" ?>
+                            <td><?= h(Officer::labelOfficeName(
+                                $officer->office->name,
+                                $officer->is_emergency_replacement,
+                            )) ?><?= $officer->deputy_description != null
+                                ? ': ' . h($officer->deputy_description)
+                                : '' ?>
                             </td>
                             <td><?= $this->Timezone->format($officer->expires_on, null, 'M d, Y') ?></td>
                             <td><?= h($officer->member->sca_name) ?></td>
                             <td><?= h($officer->member->email_address) ?></td>
                             <td><?= h($officer->member->phone_number) ?></td>
                             <td>
-                                <?= $officer->member->membership_expires_on ? $this->Timezone->format($officer->member->membership_expires_on, null, 'M d, Y') : "N/A" ?>
+                                <?= $officer->member->membership_expires_on
+                                    ? $this->Timezone->format($officer->member->membership_expires_on, null, 'M d, Y')
+                                    : 'N/A' ?>
                             </td>
                             <td>
                                 <?php if (!$officer->member->warrantable) : ?>
                                     <?= $this->Kmp->bool(
                                         $officer->member->warrantable,
                                         $this->Html,
-                                        ['data-bs-toggle' => "tooltip", 'data-bs-title' => $officer->warrant_message],
+                                        ['data-bs-toggle' => 'tooltip', 'data-bs-title' => $officer->warrant_message],
                                     ) ?>
                                 <?php else : ?>
                                     <?= $this->Kmp->bool(
@@ -116,29 +134,33 @@ $this->KMP->endBlock();
                                 <?php endif; ?>
                             </td>
                             <td>
-                                <?= $officer->new_warrant_start_date ? $this->Timezone->format($officer->new_warrant_start_date, null, 'Y-m-d') : "N/A" ?>
+                                <?= $officer->new_warrant_start_date
+                                    ? $this->Timezone->format($officer->new_warrant_start_date, null, 'Y-m-d')
+                                    : 'N/A' ?>
                                 <?php if (count($officer->start_date_message) > 0) : ?>
                                     <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip"
                                         data-bs-title="<?= implode(', ', $officer->start_date_message) ?>">!</span>
                                 <?php endif; ?>
                             </td>
                             <td>
-                                <?= $officer->new_warrant_exp_date ? $this->Timezone->format($officer->new_warrant_exp_date, null, 'Y-m-d') : "N/A" ?>
+                                <?= $officer->new_warrant_exp_date
+                                    ? $this->Timezone->format($officer->new_warrant_exp_date, null, 'Y-m-d')
+                                    : 'N/A' ?>
                                 <?php if (count($officer->end_date_message) > 0) : ?>
                                     <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip"
                                         data-bs-title="<?= implode(', ', $officer->end_date_message) ?>">!</span>
                                 <?php endif; ?>
                             </td>
                             </tr>
-                        <?php endforeach; ?>
+                    <?php endforeach; ?>
                 </table>
             </div>
         <?php else : ?>
             <div class="alert alert-info" role="alert">
-                <?= __("No members found for this department") ?>
+                <?= __('No members found for this department') ?>
             </div>
         <?php endif; ?>
-    <?php endforeach; ?>
+                  <?php endforeach; ?>
 </div>
 
 <?php $this->KMP->endBlock(); ?>

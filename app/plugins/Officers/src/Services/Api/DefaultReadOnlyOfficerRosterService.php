@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Services\Api;
@@ -13,7 +12,7 @@ class DefaultReadOnlyOfficerRosterService implements ReadOnlyOfficerRosterServic
     /**
      * List all records.
      *
-     * @param KmpIdentityInterface $identity
+     * @param \App\KMP\KmpIdentityInterface $identity
      * @param array $filters
      * @param int $page
      * @param int $limit
@@ -74,7 +73,7 @@ class DefaultReadOnlyOfficerRosterService implements ReadOnlyOfficerRosterServic
     /**
      * Get by id.
      *
-     * @param KmpIdentityInterface $identity
+     * @param \App\KMP\KmpIdentityInterface $identity
      * @param int $id
      * @return ?array
      */
@@ -113,6 +112,7 @@ class DefaultReadOnlyOfficerRosterService implements ReadOnlyOfficerRosterServic
             ] : null,
             'office_id' => $row->office_id,
             'office_name' => $row->office?->name,
+            'is_emergency_replacement' => (bool)$row->is_emergency_replacement,
             'status' => $row->status,
             'start_on' => $row->start_on?->toDateString(),
             'expires_on' => $row->expires_on?->toDateString(),
@@ -132,7 +132,7 @@ class DefaultReadOnlyOfficerRosterService implements ReadOnlyOfficerRosterServic
     /**
      * Assert that can view.
      *
-     * @param KmpIdentityInterface $identity
+     * @param \App\KMP\KmpIdentityInterface $identity
      * @param object $entity
      * @return void
      */

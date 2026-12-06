@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace Officers\Services;
@@ -9,6 +8,8 @@ use App\Services\WorkflowRegistry\WorkflowConditionRegistry;
 use App\Services\WorkflowRegistry\WorkflowEntityRegistry;
 use App\Services\WorkflowRegistry\WorkflowTriggerRegistry;
 use Officers\Model\Entity\Officer;
+use Officers\Model\Table\OfficersTable;
+use Officers\Model\Table\OfficesTable;
 
 /**
  * Registers Officers plugin workflow triggers, actions, conditions, and entities.
@@ -108,11 +109,32 @@ class OfficersWorkflowProvider
                 'label' => 'Create Officer Assignment',
                 'description' => 'Create an officer record for a member in an office',
                 'inputSchema' => [
-                    'memberId' => ['type' => 'integer', 'label' => 'Member ID', 'required' => true, 'description' => 'The ID of the member being assigned'],
-                    'officeId' => ['type' => 'integer', 'label' => 'Office ID', 'required' => true, 'description' => 'The ID of the office to assign'],
-                    'branchId' => ['type' => 'integer', 'label' => 'Branch ID', 'required' => true, 'description' => 'The branch where the assignment applies'],
+                    'memberId' => [
+                        'type' => 'integer',
+                        'label' => 'Member ID',
+                        'required' => true,
+                        'description' => 'The ID of the member being assigned',
+                    ],
+                    'officeId' => [
+                        'type' => 'integer',
+                        'label' => 'Office ID',
+                        'required' => true,
+                        'description' => 'The ID of the office to assign',
+                    ],
+                    'branchId' => [
+                        'type' => 'integer',
+                        'label' => 'Branch ID',
+                        'required' => true,
+                        'description' => 'The branch where the assignment applies',
+                    ],
                     'startOn' => ['type' => 'datetime', 'label' => 'Start Date'],
                     'expiresOn' => ['type' => 'datetime', 'label' => 'Expires On'],
+                    'isEmergencyReplacement' => [
+                        'type' => 'boolean',
+                        'label' => 'Emergency Replacement',
+                        'description' => 'Appoint the office\'s Emergency Replacement instead of a primary officer. ' .
+                            'Defaults to the trigger\'s isEmergencyReplacement.',
+                    ],
                 ],
                 'outputSchema' => [
                     'officerId' => ['type' => 'integer', 'label' => 'Officer ID'],
@@ -126,11 +148,20 @@ class OfficersWorkflowProvider
                 'label' => 'Release Officer',
                 'description' => 'Release an officer from their position',
                 'inputSchema' => [
-                    'officerId' => ['type' => 'integer', 'label' => 'Officer ID', 'required' => true, 'description' => 'The officer record to release'],
+                    'officerId' => [
+                        'type' => 'integer',
+                        'label' => 'Officer ID',
+                        'required' => true,
+                        'description' => 'The officer record to release',
+                    ],
                     'releasedById' => ['type' => 'integer', 'label' => 'Released By Member ID'],
                     'reason' => ['type' => 'string', 'label' => 'Reason', 'default' => ''],
                     'expiresOn' => ['type' => 'datetime', 'label' => 'Release Date'],
-                    'releaseStatus' => ['type' => 'string', 'label' => 'Release Status', 'default' => Officer::RELEASED_STATUS],
+                    'releaseStatus' => [
+                        'type' => 'string',
+                        'label' => 'Release Status',
+                        'default' => Officer::RELEASED_STATUS,
+                    ],
                 ],
                 'outputSchema' => [
                     'released' => ['type' => 'boolean'],
@@ -144,7 +175,12 @@ class OfficersWorkflowProvider
                 'label' => 'Request Warrant Roster',
                 'description' => 'Create a warrant roster for the officer and start the warrant approval workflow',
                 'inputSchema' => [
-                    'officerId' => ['type' => 'integer', 'label' => 'Officer ID', 'required' => true, 'description' => 'The officer record needing a warrant roster'],
+                    'officerId' => [
+                        'type' => 'integer',
+                        'label' => 'Officer ID',
+                        'required' => true,
+                        'description' => 'The officer record needing a warrant roster',
+                    ],
                 ],
                 'outputSchema' => [
                     'rosterId' => ['type' => 'integer', 'label' => 'Roster ID'],
@@ -158,9 +194,23 @@ class OfficersWorkflowProvider
                 'label' => 'Calculate Reporting Fields',
                 'description' => 'Calculate reporting hierarchy for an officer based on office configuration',
                 'inputSchema' => [
-                    'officeId' => ['type' => 'integer', 'label' => 'Office ID', 'required' => true, 'description' => 'The office to calculate reporting for'],
-                    'branchId' => ['type' => 'integer', 'label' => 'Branch ID', 'required' => true, 'description' => 'The branch the officer is assigned to'],
-                    'deputyDescription' => ['type' => 'string', 'label' => 'Deputy Description', 'description' => 'Optional deputy description'],
+                    'officeId' => [
+                        'type' => 'integer',
+                        'label' => 'Office ID',
+                        'required' => true,
+                        'description' => 'The office to calculate reporting for',
+                    ],
+                    'branchId' => [
+                        'type' => 'integer',
+                        'label' => 'Branch ID',
+                        'required' => true,
+                        'description' => 'The branch the officer is assigned to',
+                    ],
+                    'deputyDescription' => [
+                        'type' => 'string',
+                        'label' => 'Deputy Description',
+                        'description' => 'Optional deputy description',
+                    ],
                 ],
                 'outputSchema' => [
                     'reports_to_office_id' => ['type' => 'integer', 'label' => 'Reports To Office ID'],
@@ -175,12 +225,31 @@ class OfficersWorkflowProvider
             [
                 'action' => 'Officers.ReleaseConflictingOfficers',
                 'label' => 'Release Conflicting Officers',
-                'description' => 'Release or reshape existing officers when a one-per-branch office gets a new assignment',
+                'description' => 'Release or reshape existing officers when a one-per-branch office ' .
+                    'gets a new assignment',
                 'inputSchema' => [
-                    'officeId' => ['type' => 'integer', 'label' => 'Office ID', 'required' => true, 'description' => 'The office to check for conflicts'],
-                    'branchId' => ['type' => 'integer', 'label' => 'Branch ID', 'required' => true, 'description' => 'The branch to check for conflicts'],
-                    'newOfficerStartDate' => ['type' => 'datetime', 'label' => 'New Officer Start Date', 'description' => 'Start date of new officer; used as release date for conflicts'],
-                    'newOfficerEndDate' => ['type' => 'datetime', 'label' => 'New Officer End Date', 'description' => 'End date of new officer; used for overlap trimming and push-back decisions'],
+                    'officeId' => [
+                        'type' => 'integer',
+                        'label' => 'Office ID',
+                        'required' => true,
+                        'description' => 'The office to check for conflicts',
+                    ],
+                    'branchId' => [
+                        'type' => 'integer',
+                        'label' => 'Branch ID',
+                        'required' => true,
+                        'description' => 'The branch to check for conflicts',
+                    ],
+                    'newOfficerStartDate' => [
+                        'type' => 'datetime',
+                        'label' => 'New Officer Start Date',
+                        'description' => 'Start date of new officer; used as release date for conflicts',
+                    ],
+                    'newOfficerEndDate' => [
+                        'type' => 'datetime',
+                        'label' => 'New Officer End Date',
+                        'description' => 'End date of new officer; used for overlap trimming and push-back decisions',
+                    ],
                 ],
                 'outputSchema' => [
                     'releasedOfficerIds' => ['type' => 'array', 'label' => 'Released Officer IDs'],
@@ -193,10 +262,20 @@ class OfficersWorkflowProvider
             [
                 'action' => 'Officers.RecalculateOfficersForOffice',
                 'label' => 'Recalculate Officers For Office',
-                'description' => 'Batch recalculate reporting fields and roles for all officers when office config changes',
+                'description' => 'Batch recalculate reporting fields and roles for all officers ' .
+                    'when office config changes',
                 'inputSchema' => [
-                    'officeId' => ['type' => 'integer', 'label' => 'Office ID', 'required' => true, 'description' => 'The office whose officers need recalculation'],
-                    'updaterId' => ['type' => 'integer', 'label' => 'Updater ID', 'description' => 'The user who triggered the recalculation'],
+                    'officeId' => [
+                        'type' => 'integer',
+                        'label' => 'Office ID',
+                        'required' => true,
+                        'description' => 'The office whose officers need recalculation',
+                    ],
+                    'updaterId' => [
+                        'type' => 'integer',
+                        'label' => 'Updater ID',
+                        'description' => 'The user who triggered the recalculation',
+                    ],
                 ],
                 'outputSchema' => [
                     'updatedCount' => ['type' => 'integer', 'label' => 'Updated Count'],
@@ -208,7 +287,8 @@ class OfficersWorkflowProvider
             [
                 'action' => 'Officers.PrepareHireNotificationVars',
                 'label' => 'Prepare Hire Notification Vars',
-                'description' => 'Load officer, member, and branch data and format all variables needed by the officer-hire-notification email template',
+                'description' => 'Load officer, member, and branch data and format all variables ' .
+                    'needed by the officer-hire-notification email template',
                 'inputSchema' => [
                     'officerId' => ['type' => 'integer', 'label' => 'Officer ID', 'required' => true],
                 ],
@@ -219,7 +299,10 @@ class OfficersWorkflowProvider
                     'branchName' => ['type' => 'string', 'label' => 'Branch Name'],
                     'hireDate' => ['type' => 'string', 'label' => 'Hire Date (formatted)'],
                     'endDate' => ['type' => 'string', 'label' => 'End Date (formatted)'],
-                    'requiresWarrantNotice' => ['type' => 'string', 'label' => 'Warrant Notice (empty if not required)'],
+                    'requiresWarrantNotice' => [
+                        'type' => 'string',
+                        'label' => 'Warrant Notice (empty if not required)',
+                    ],
                     'siteAdminSignature' => ['type' => 'string', 'label' => 'Site Admin Signature'],
                 ],
                 'serviceClass' => $actionsClass,
@@ -229,7 +312,8 @@ class OfficersWorkflowProvider
             [
                 'action' => 'Officers.PrepareReleaseNotificationVars',
                 'label' => 'Prepare Release Notification Vars',
-                'description' => 'Load officer, member, and branch data and format all variables needed by the officer-release-notification email template',
+                'description' => 'Load officer, member, and branch data and format all variables ' .
+                    'needed by the officer-release-notification email template',
                 'inputSchema' => [
                     'officerId' => ['type' => 'integer', 'label' => 'Officer ID', 'required' => true],
                     'reason' => ['type' => 'string', 'label' => 'Release Reason'],
@@ -337,7 +421,12 @@ class OfficersWorkflowProvider
                 'label' => 'Office Requires Warrant',
                 'description' => 'Check if the office requires a warrant for the officer',
                 'inputSchema' => [
-                    'officeId' => ['type' => 'integer', 'label' => 'Office ID', 'required' => true, 'description' => 'The office to check for warrant requirements'],
+                    'officeId' => [
+                        'type' => 'integer',
+                        'label' => 'Office ID',
+                        'required' => true,
+                        'description' => 'The office to check for warrant requirements',
+                    ],
                 ],
                 'evaluatorClass' => $conditionsClass,
                 'evaluatorMethod' => 'officeRequiresWarrant',
@@ -347,7 +436,12 @@ class OfficersWorkflowProvider
                 'label' => 'Office Only One Per Branch',
                 'description' => 'Check if this office allows only one officer per branch',
                 'inputSchema' => [
-                    'officeId' => ['type' => 'integer', 'label' => 'Office ID', 'required' => true, 'description' => 'The office to check for one-per-branch rule'],
+                    'officeId' => [
+                        'type' => 'integer',
+                        'label' => 'Office ID',
+                        'required' => true,
+                        'description' => 'The office to check for one-per-branch rule',
+                    ],
                 ],
                 'evaluatorClass' => $conditionsClass,
                 'evaluatorMethod' => 'isOnlyOnePerBranch',
@@ -357,7 +451,12 @@ class OfficersWorkflowProvider
                 'label' => 'Member Is Warrantable',
                 'description' => 'Check if a member meets warrant eligibility requirements',
                 'inputSchema' => [
-                    'memberId' => ['type' => 'integer', 'label' => 'Member ID', 'required' => true, 'description' => 'The member to check warrant eligibility for'],
+                    'memberId' => [
+                        'type' => 'integer',
+                        'label' => 'Member ID',
+                        'required' => true,
+                        'description' => 'The member to check warrant eligibility for',
+                    ],
                 ],
                 'evaluatorClass' => $conditionsClass,
                 'evaluatorMethod' => 'isMemberWarrantable',
@@ -365,12 +464,32 @@ class OfficersWorkflowProvider
             [
                 'condition' => 'Officers.HasConflictingOfficer',
                 'label' => 'Has Conflicting Officer',
-                'description' => 'Check if a branch already has a current or upcoming officer overlapping the incoming hire window',
+                'description' => 'Check if a branch already has a current or upcoming officer ' .
+                    'overlapping the incoming hire window',
                 'inputSchema' => [
-                    'officeId' => ['type' => 'integer', 'label' => 'Office ID', 'required' => true, 'description' => 'The office to check for conflicts'],
-                    'branchId' => ['type' => 'integer', 'label' => 'Branch ID', 'required' => true, 'description' => 'The branch to check for conflicts'],
-                    'newOfficerStartDate' => ['type' => 'datetime', 'label' => 'New Officer Start Date', 'required' => true, 'description' => 'Start date of the proposed hire'],
-                    'newOfficerEndDate' => ['type' => 'datetime', 'label' => 'New Officer End Date', 'description' => 'Optional end date of the proposed hire'],
+                    'officeId' => [
+                        'type' => 'integer',
+                        'label' => 'Office ID',
+                        'required' => true,
+                        'description' => 'The office to check for conflicts',
+                    ],
+                    'branchId' => [
+                        'type' => 'integer',
+                        'label' => 'Branch ID',
+                        'required' => true,
+                        'description' => 'The branch to check for conflicts',
+                    ],
+                    'newOfficerStartDate' => [
+                        'type' => 'datetime',
+                        'label' => 'New Officer Start Date',
+                        'required' => true,
+                        'description' => 'Start date of the proposed hire',
+                    ],
+                    'newOfficerEndDate' => [
+                        'type' => 'datetime',
+                        'label' => 'New Officer End Date',
+                        'description' => 'Optional end date of the proposed hire',
+                    ],
                 ],
                 'evaluatorClass' => $conditionsClass,
                 'evaluatorMethod' => 'hasConflictingOfficer',
@@ -388,7 +507,7 @@ class OfficersWorkflowProvider
                 'entityType' => 'Officers.Officers',
                 'label' => 'Officer',
                 'description' => 'Officer assignment record',
-                'tableClass' => \Officers\Model\Table\OfficersTable::class,
+                'tableClass' => OfficersTable::class,
                 'fields' => [
                     'id' => ['type' => 'integer', 'label' => 'ID'],
                     'member_id' => ['type' => 'integer', 'label' => 'Member ID'],
@@ -397,18 +516,20 @@ class OfficersWorkflowProvider
                     'status' => ['type' => 'string', 'label' => 'Status'],
                     'start_on' => ['type' => 'datetime', 'label' => 'Start Date'],
                     'expires_on' => ['type' => 'datetime', 'label' => 'Expires On'],
+                    'is_emergency_replacement' => ['type' => 'boolean', 'label' => 'Emergency Replacement'],
                 ],
             ],
             [
                 'entityType' => 'Officers.Offices',
                 'label' => 'Office',
                 'description' => 'Office definition',
-                'tableClass' => \Officers\Model\Table\OfficesTable::class,
+                'tableClass' => OfficesTable::class,
                 'fields' => [
                     'id' => ['type' => 'integer', 'label' => 'ID'],
                     'name' => ['type' => 'string', 'label' => 'Name'],
                     'requires_warrant' => ['type' => 'boolean', 'label' => 'Requires Warrant'],
                     'only_one_per_branch' => ['type' => 'boolean', 'label' => 'Only One Per Branch'],
+                    'allows_emergency_replacement' => ['type' => 'boolean', 'label' => 'Allows Emergency Replacement'],
                     'term_length' => ['type' => 'integer', 'label' => 'Term Length (months)'],
                 ],
             ],

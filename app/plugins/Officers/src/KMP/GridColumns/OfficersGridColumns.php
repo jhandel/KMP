@@ -80,6 +80,54 @@ class OfficersGridColumns extends BaseGridColumns
                     ActiveWindowBaseEntity::UPCOMING_STATUS,
                 ],
             ],
+            'appointEmergencyReplacement' => [
+                'key' => 'appointEmergencyReplacement',
+                'type' => 'modal',
+                'label' => 'Appoint ER',
+                'icon' => null,
+                'class' => 'btn-sm btn btn-outline-primary appoint-er-btn',
+                'modalTarget' => '#appointEmergencyReplacementModal',
+                'permission' => 'appointEmergencyReplacement',
+                'condition' => ['office.allows_emergency_replacement' => true, 'is_emergency_replacement' => false],
+                'title' => 'Appoint an Emergency Replacement (ER) for this office',
+                'ariaLabel' => 'Appoint an Emergency Replacement for {{office.name}}',
+                'dataAttributes' => [
+                    'controller' => 'outlet-btn',
+                    'action' => 'click->outlet-btn#fireNotice',
+                    'outlet-btn-btn-data-value' => [
+                        'office_id' => 'office_id',
+                        'branch_id' => 'branch_id',
+                        'office_name' => 'office.name',
+                        'branch_name' => 'branch.name',
+                    ],
+                ],
+                'statusFilter' => [ActiveWindowBaseEntity::CURRENT_STATUS],
+            ],
+            'promoteEmergencyReplacement' => [
+                'key' => 'promoteEmergencyReplacement',
+                'type' => 'modal',
+                'label' => 'Promote',
+                'icon' => null,
+                'class' => 'btn-sm btn btn-outline-primary promote-er-btn',
+                'modalTarget' => '#promoteEmergencyReplacementModal',
+                'permission' => 'promoteEmergencyReplacement',
+                'condition' => ['is_emergency_replacement' => true],
+                'title' => 'Make this Emergency Replacement the officer',
+                'ariaLabel' => 'Promote {{member.sca_name}} from Emergency Replacement to {{office.name}}',
+                'dataAttributes' => [
+                    'controller' => 'outlet-btn',
+                    'action' => 'click->outlet-btn#fireNotice',
+                    'outlet-btn-btn-data-value' => [
+                        'id' => 'id',
+                        'member_name' => 'member.sca_name',
+                        'office_name' => 'office.name',
+                    ],
+                ],
+                'statusFilter' => [
+                    ActiveWindowBaseEntity::CURRENT_STATUS,
+                    ActiveWindowBaseEntity::UPCOMING_STATUS,
+                ],
+            ],
             'release' => [
                 'key' => 'release',
                 'type' => 'modal',
@@ -164,8 +212,13 @@ class OfficersGridColumns extends BaseGridColumns
                     if (!empty($row->deputy_description)) {
                         $officeName .= ' (' . $row->deputy_description . ')';
                     }
+                    $html = h($officeName);
+                    if (!empty($row->is_emergency_replacement)) {
+                        $html .= ' <span class="badge text-bg-warning"><abbr title="Emergency Replacement">'
+                            . Officer::EMERGENCY_REPLACEMENT_LABEL . '</abbr></span>';
+                    }
 
-                    return h($officeName);
+                    return $html;
                 },
                 'exportValue' => function ($entity, $columnKey, $columnMeta) {
                     $officeName = $entity->office->name ?? '';
@@ -173,7 +226,7 @@ class OfficersGridColumns extends BaseGridColumns
                         $officeName .= ' (' . $entity->deputy_description . ')';
                     }
 
-                    return $officeName;
+                    return Officer::labelOfficeName($officeName, $entity->is_emergency_replacement ?? false);
                 },
             ],
 
