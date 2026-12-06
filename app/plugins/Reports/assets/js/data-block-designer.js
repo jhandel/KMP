@@ -11,6 +11,8 @@ export const FILTERS = {
     activity_ids: { label: "Only these activities", choices: "activities" },
     office_ids: { label: "Only these offices", choices: "offices" },
     department_ids: { label: "Only offices of these departments", choices: "departments" },
+    form_ids: { label: "Only these report forms", choices: "forms" },
+    question_keys: { label: "Questions to show", choices: "form_fields", numeric: false, help: "Leave all unticked to show every question. Sensitive questions are never shown." },
     approved_by_filer: { label: "Only authorizations the filer approved" },
     deputies_only: { label: "Only deputies" },
 };
@@ -20,6 +22,20 @@ const MODES = [
     ["summary", "Summary"],
     ["table_and_summary", "Table and summary"],
 ];
+
+/**
+ * Questions of the form being designed, for the previous-report block: input fields that aren't
+ * sensitive, as [key, label] pairs.
+ */
+export function questionChoices(schema) {
+    const skip = new Set(["heading", "display_text", "data_block"]);
+    const choices = [];
+    (schema?.sections || []).forEach((section) => (section?.fields || []).forEach((field) => {
+        if (!field?.key || skip.has(field.type) || field.sensitive) return;
+        choices.push([field.key, field.label || field.key]);
+    }));
+    return choices;
+}
 
 /** A new data block field for a source. */
 export function newDataBlock(sourceKey, catalogue, key) {
@@ -210,7 +226,7 @@ export function blockProperties(field, catalogue, h, uid) {
         if (!filter) return;
         const current = (field.filters || {})[name];
         if (filter.choices) {
-            nodes.push(checks(filter.label, `filters.${name}`, (catalogue.choices || {})[filter.choices] || [], current, true, "Leave all unticked for no limit."));
+            nodes.push(checks(filter.label, `filters.${name}`, (catalogue.choices || {})[filter.choices] || [], current, filter.numeric !== false, filter.help || "Leave all unticked for no limit."));
         } else {
             const id = uid("reports-block");
             nodes.push(h("div", { className: "form-check mb-3" },

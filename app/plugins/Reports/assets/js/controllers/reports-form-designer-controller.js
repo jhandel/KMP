@@ -18,7 +18,7 @@ import {
     ruleProblems,
     testsForType,
 } from "../form-logic.js";
-import { applyBlockEdit, blockProperties, newDataBlock } from "../data-block-designer.js";
+import { applyBlockEdit, blockProperties, newDataBlock, questionChoices } from "../data-block-designer.js";
 
 const TEST_WORDS = { equals: "is", in: "is one of", includes: "includes", not_empty: "is answered" };
 
@@ -302,7 +302,7 @@ class ReportsFormDesignerController extends Controller {
                 this.textProp("Title", "label", field, { help: "Shown above the block. Defaults to what it shows." }),
                 this.keyProp(field),
                 this.textProp("Help text", "help", field, { multiline: true, help: "Optional. Shown under the title." }),
-                ...blockProperties(field, this.dataSourcesValue || {}, el, uid),
+                ...blockProperties(field, this.blockCatalogue(), el, uid),
             );
             return;
         }
@@ -469,6 +469,12 @@ class ReportsFormDesignerController extends Controller {
             el("label", { className: "form-label", for: id }, "Options", el("span", { className: "text-body-secondary", text: " (required)" })),
             textarea,
             el("div", { className: "form-text", id: `${id}-help`, text: "One option per line." }));
+    }
+
+    /** The data source catalogue with this form's own questions as choices for the previous-report block. */
+    blockCatalogue() {
+        const catalogue = this.dataSourcesValue || {};
+        return { ...catalogue, choices: { ...(catalogue.choices || {}), form_fields: questionChoices(this.schema) } };
     }
 
     choiceListProp(legend, field, filterKey, choices, numeric) {

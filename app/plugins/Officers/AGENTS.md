@@ -40,6 +40,9 @@ Own officer assignment management, department and office hierarchy, roster APIs,
   module both use it, and it works for vacant offices. `OfficeContactAddress` gives an office's address at a
   branch: the assignment's `email_address`, else `default_contact_address` at the branch or department domain,
   else the holder's own email.
+- The officer roster's Reports column shows a branch seat's overdue reports from `Reports\Services\Compliance`.
+  `OfficersController::buildOfficerQueryCallback()` adds it to current rows of both grid paths when the column is
+  loaded; it reads only obligations, never answers.
 - Navigation and branch API data stay registered through the module's providers; tabs on member and branch pages come from `OfficersViewCellProvider`, composed by `App\Services\ModuleTabs`.
 - Settings use `Officer.*` and `Plugin.Officers.*` keys through `StaticHelpers`.
 - Hiring lookup options must distinguish same-name accounts with textual membership verification,

@@ -25,11 +25,12 @@ use Reports\Services\FormVersionService;
 use Reports\Services\PickerOptions;
 use Reports\Services\ReportDataSources;
 use Reports\Services\ReportPeriods;
+use Reports\Services\RetentionService;
 use Reports\Services\ScheduleCoverage;
 
 /**
  * Report form designer: the forms list, form details and the designer tabs (Fields, Logic,
- * Preview, When it's due, Versions). Schedules are edited in `SchedulesController`.
+ * Preview, When it's due, Retention, Versions). Schedules are edited in `SchedulesController`.
  *
  * @property \Reports\Model\Table\FormsTable $Forms
  */
@@ -173,6 +174,51 @@ class FormsController extends AppController
             'schedules' => $this->scheduleRows($form),
             'dataSources' => $this->dataSourceCatalogue(),
             'sampleBranches' => (new PickerOptions())->branches(),
+            'retentionSections' => $this->retentionSections($form),
+            'canChangeRetention' => $this->Authorization->can($form, 'changeRetention'),
+        ]);
+    }
+
+    /**
+     * Change how long reports of the form are kept. When the change would remove data from reports already
+     * filed, the counts are shown first and the change is saved only once confirmed.
+     *
+     * @param string|null $id Form id.
+     * @return \Cake\Http\Response|null|void
+     */
+    public function retention(?string $id = null)
+    {
+        $this->request->allowMethod(['post', 'put']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'changeRetention');
+        $sections = $this->retentionSections($form);
+        $data = (array)$this->request->getData();
+        [$policy, $errors] = RetentionService::fromInput($data, $sections);
+        $affected = null;
+        if ($errors === []) {
+            $affected = (new RetentionService())->affected($form, $policy);
+            if ($affected['total'] === 0 || $this->request->getData('confirmed') === '1') {
+                $form->patch(['retention' => $policy], ['guard' => false]);
+                $this->Forms->saveOrFail($form);
+                $this->Flash->success($affected['total'] === 0
+                    ? __('The retention policy was saved.')
+                    : __n(
+                        'The retention policy was saved. Data is removed from {0} report within the hour.',
+                        'The retention policy was saved. Data is removed from {0} reports within the hour.',
+                        $affected['total'],
+                        $affected['total'],
+                    ));
+
+                return $this->redirect(['action' => 'view', $form->id, '#' => 'nav-retention']);
+            }
+        }
+
+        $this->set([
+            'form' => $form,
+            'retentionSections' => $sections,
+            'values' => ['report' => (string)($data['report'] ?? ''), 'sections' => (array)($data['sections'] ?? [])],
+            'errors' => $errors,
+            'affected' => $affected,
         ]);
     }
 
@@ -505,6 +551,7 @@ class FormsController extends AppController
                 'activities' => $list('Activities.Activities'),
                 'offices' => array_map(fn($k, $v) => [$k, $v], array_keys($options->offices()), $options->offices()),
                 'departments' => $list('Officers.Departments'),
+                'forms' => $list('Reports.Forms'),
             ],
         ];
     }
@@ -545,6 +592,32 @@ class FormsController extends AppController
         }
 
         return $rows;
+    }
+
+    /**
+     * Sections that can have their own retention period: every section key in any version of the form,
+     * titled from the newest version that has it.
+     *
+     * @return array<string, string>
+     */
+    private function retentionSections(Form $form): array
+    {
+        $versions = $this->fetchTable('Reports.FormVersions')->find()
+            ->select(['id', 'schema'])
+            ->where(['FormVersions.form_id' => $form->id])
+            ->orderBy(['FormVersions.id' => 'DESC'])
+            ->all();
+        $sections = [];
+        foreach ($versions as $version) {
+            foreach ((array)($version->schema['sections'] ?? []) as $section) {
+                $key = is_array($section) ? ($section['key'] ?? null) : null;
+                if (is_string($key) && !isset($sections[$key])) {
+                    $sections[$key] = trim((string)($section['title'] ?? '')) ?: $key;
+                }
+            }
+        }
+
+        return $sections;
     }
 
     /**

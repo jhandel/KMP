@@ -304,6 +304,29 @@ class OfficersGridColumns extends BaseGridColumns
                 },
             ],
 
+            'reports_overdue' => [
+                'key' => 'reports_overdue',
+                'label' => 'Reports',
+                'type' => 'html',
+                'sortable' => false,
+                'filterable' => false,
+                'searchable' => false,
+                'defaultVisible' => false,
+                'width' => '120px',
+                'alignment' => 'center',
+                'description' => 'Overdue reports of this office at this branch',
+                'cellRenderer' => function ($value, $row, $view) {
+                    $count = (int)($row->reports_overdue ?? 0);
+                    if ($count === 0) {
+                        return '';
+                    }
+
+                    return '<span class="badge text-bg-danger">'
+                        . h(__n('{0} report overdue', '{0} reports overdue', $count, $count)) . '</span>';
+                },
+                'exportValue' => fn($entity) => (string)(int)($entity->reports_overdue ?? 0),
+            ],
+
             'member_warrant_summary' => [
                 'key' => 'member_warrant_summary',
                 'label' => 'Warrant',
@@ -514,11 +537,11 @@ class OfficersGridColumns extends BaseGridColumns
         $currentUpcomingColumns = match ($context) {
             'member' => [
                 'office_name', 'branch_name', 'email_address', 'member_warrant_summary',
-                'start_on', 'expires_on', 'emergency_replacement', 'reports_to_list',
+                'reports_overdue', 'start_on', 'expires_on', 'emergency_replacement', 'reports_to_list',
             ],
             'branch' => [
                 'member_sca_name', 'office_name', 'email_address', 'warrant_state',
-                'start_on', 'expires_on', 'reports_to_list',
+                'reports_overdue', 'start_on', 'expires_on', 'reports_to_list',
             ],
             default => [
                 'member_sca_name', 'office_name', 'branch_name', 'email_address',

@@ -57,20 +57,24 @@ class GenerateCommand extends Command
         $stats = (new ReportGenerator(new ReportPeriods()))->run($now);
         if ($stats['skipped']) {
             $io->verbose('Reports is off for this kingdom.');
-            $this->work = 0;
+            $this->work = $stats['removed'];
+            if ($stats['removed'] > 0) {
+                $io->out(sprintf('Removed %d under retention policies.', $stats['removed']));
+            }
 
             return self::CODE_SUCCESS;
         }
         $this->work = $stats['created'] + $stats['opened'] + $stats['todos'] + $stats['reminders']
-            + $stats['overdue'] + $stats['digests'];
+            + $stats['overdue'] + $stats['digests'] + $stats['removed'];
         $io->out(sprintf(
-            'Created %d, opened %d, to-dos %d, reminders %d, overdue notices %d, digests %d.',
+            'Created %d, opened %d, to-dos %d, reminders %d, overdue notices %d, digests %d, retention removals %d.',
             $stats['created'],
             $stats['opened'],
             $stats['todos'],
             $stats['reminders'],
             $stats['overdue'],
             $stats['digests'],
+            $stats['removed'],
         ));
 
         return self::CODE_SUCCESS;

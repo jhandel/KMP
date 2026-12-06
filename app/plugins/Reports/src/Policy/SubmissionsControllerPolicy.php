@@ -31,4 +31,24 @@ class SubmissionsControllerPolicy extends BasePolicy
     {
         return true;
     }
+
+    /**
+     * Grid rows for the reports list.
+     *
+     * @param mixed|array<string, mixed> $urlProps URL properties.
+     */
+    public function canGridData(KmpIdentityInterface $user, mixed $urlProps, ...$optionalArgs): bool
+    {
+        return true;
+    }
+
+    /**
+     * Answers of one form as CSV, of the reports the member can read.
+     *
+     * @param mixed|array<string, mixed> $urlProps URL properties.
+     */
+    public function canExportAnswers(KmpIdentityInterface $user, mixed $urlProps, ...$optionalArgs): bool
+    {
+        return true;
+    }
 }

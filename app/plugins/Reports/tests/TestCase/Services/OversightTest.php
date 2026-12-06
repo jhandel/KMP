@@ -1,0 +1,438 @@
+<?php
+declare(strict_types=1);
+
+namespace Reports\Test\TestCase\Services;
+
+use App\Model\Table\AppSettingsTable;
+use App\Test\TestCase\BaseTestCase;
+use Cake\Cache\Cache;
+use Cake\I18n\Date;
+use Cake\I18n\DateTime;
+use Reports\Model\Entity\Form;
+use Reports\Model\Entity\Obligation;
+use Reports\Model\Entity\Submission;
+use Reports\Services\Compliance;
+use Reports\Services\DataBlocks;
+use Reports\Services\FormVersionService;
+use Reports\Services\ObligationService;
+use Reports\Services\ReportDataSources;
+use Reports\Services\RetentionService;
+
+/**
+ * Oversight (design sections 10 and 11): compliance counts, the regional rollup and previous-report data
+ * blocks, excusing, and retention removals.
+ */
+class OversightTest extends BaseTestCase
+{
+    private const LOCAL_SENESCHAL = 31;
+
+    private const REGIONAL_SENESCHAL = 30;
+
+    private const CENTRAL_REGION = 12;
+
+    private const SOUTHERN_REGION = 13;
+
+    private const GLASLYN = 28;
+
+    private const ELFSEA = 29;
+
+    private const ELFSEA_SENESCHAL = 2908;
+
+    private DateTime $now;
+
+    private Form $form;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $settings = $this->getTableLocator()->get('AppSettings');
+        assert($settings instanceof AppSettingsTable);
+        $settings->setAppSetting('Plugin.Reports.Active', 'yes', null, true);
+        Cache::clear('default');
+        AppSettingsTable::clearRequestCaches();
+        $this->now = new DateTime('2026-06-20 12:00:00');
+        $this->form = $this->publishedForm('Local Seneschal Report');
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        Cache::clear('default');
+        AppSettingsTable::clearRequestCaches();
+    }
+
+    public function testComplianceCountsMatchTheObligations(): void
+    {
+        $this->obligation(self::ELFSEA, '2026-03-01', Obligation::STATUS_OPEN);
+        $this->obligation(self::GLASLYN, '2026-03-01', Obligation::STATUS_OPEN);
+        $this->obligation(
+            self::ELFSEA,
+            '2026-06-01',
+            Obligation::STATUS_OPEN,
+            opensAt: '2026-06-01 00:00:00',
+            dueAt: '2026-06-25 23:59:00',
+        );
+        $this->filed($this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN), '2026-05-05 10:00:00');
+        $this->filed($this->obligation(self::GLASLYN, '2026-04-01', Obligation::STATUS_OPEN), '2026-05-20 10:00:00');
+        $this->obligation(self::GLASLYN, '2026-05-01', Obligation::STATUS_EXCUSED);
+        $this->obligation(self::ELFSEA, '2026-07-01', Obligation::STATUS_UPCOMING, opensAt: '2026-07-01 00:00:00');
+        $this->obligation(self::ELFSEA, '2026-02-01', Obligation::STATUS_CANCELLED);
+
+        $compliance = new Compliance();
+        $counts = $compliance->counts($compliance->baseQuery($this->now), $this->now);
+
+        $this->assertSame([
+            Compliance::OVERDUE => 2,
+            Compliance::NOT_DUE => 1,
+            Compliance::LATE => 1,
+            Compliance::ON_TIME => 1,
+            Compliance::EXCUSED => 1,
+        ], $counts);
+        $statuses = [];
+        foreach ($compliance->baseQuery($this->now)->all() as $obligation) {
+            $status = Compliance::status($obligation, $obligation->submission?->submitted_at, $this->now);
+            $statuses[$status] = ($statuses[$status] ?? 0) + 1;
+        }
+        foreach ($counts as $status => $count) {
+            $this->assertSame($count, $statuses[$status] ?? 0, $status);
+        }
+        $this->assertEquals(
+            [self::LOCAL_SENESCHAL . ':' . self::ELFSEA => 1, self::LOCAL_SENESCHAL . ':' . self::GLASLYN => 1],
+            $compliance->overdueBySeat(
+                [[self::LOCAL_SENESCHAL, self::ELFSEA], [self::LOCAL_SENESCHAL, self::GLASLYN]],
+                $this->now,
+            ),
+        );
+    }
+
+    public function testExcuseAndReinstate(): void
+    {
+        $obligation = $this->obligation(self::ELFSEA, '2026-03-01', Obligation::STATUS_OPEN);
+        $service = new ObligationService();
+
+        $this->assertFalse($service->excuse($obligation, self::ADMIN_MEMBER_ID, '  '));
+        $this->assertTrue($service->excuse($obligation, self::ADMIN_MEMBER_ID, 'Group went dormant'));
+        $obligation = $this->getTableLocator()->get('Reports.Obligations')->get($obligation->id);
+        $this->assertSame(Obligation::STATUS_EXCUSED, $obligation->status);
+        $this->assertSame('Group went dormant', $obligation->excused_reason);
+        $this->assertFalse($service->excuse($obligation, self::ADMIN_MEMBER_ID, 'Again'));
+
+        $this->assertTrue($service->reinstate($obligation, self::ADMIN_MEMBER_ID));
+        $obligation = $this->getTableLocator()->get('Reports.Obligations')->get($obligation->id);
+        $this->assertSame(Obligation::STATUS_OPEN, $obligation->status);
+        $this->assertNull($obligation->excused_reason);
+    }
+
+    public function testRegionalRollupListsTheReportsOfBranchesInTheRegion(): void
+    {
+        $this->filed($this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN), '2026-05-05 10:00:00');
+        $this->obligation(self::GLASLYN, '2026-04-01', Obligation::STATUS_OPEN);
+        $this->obligation(self::ELFSEA, '2026-01-01', Obligation::STATUS_OPEN);
+        $outside = $this->outsideCentral();
+        $this->obligation($outside, '2026-04-01', Obligation::STATUS_OPEN);
+        $own = $this->obligation(self::CENTRAL_REGION, '2026-04-01', Obligation::STATUS_OPEN, self::REGIONAL_SENESCHAL);
+        $own->period_end = new Date('2026-06-30');
+
+        $block = [
+            'key' => 'locals',
+            'type' => 'data_block',
+            'source' => 'reports.child_submissions',
+            'scope' => 'region',
+            'period' => 'report_period',
+            'filters' => ['form_ids' => [(int)$this->form->id]],
+        ];
+        $context = (new DataBlocks())->context($own, self::ADMIN_MEMBER_ID, $this->now);
+        $rows = (new ReportDataSources())->rows($block, $context);
+
+        $byBranch = [];
+        foreach ($rows as $row) {
+            $byBranch[$row['cells']['branch']] = $row['values']['status'];
+        }
+        $branches = $this->getTableLocator()->get('Branches');
+        $this->assertSame([
+            $branches->get(self::ELFSEA)->name => 'Filed on time',
+            $branches->get(self::GLASLYN)->name => 'Overdue',
+        ], array_intersect_key($byBranch, array_flip([
+            $branches->get(self::ELFSEA)->name,
+            $branches->get(self::GLASLYN)->name,
+        ])));
+        $this->assertArrayNotHasKey($branches->get($outside)->name, $byBranch);
+        $this->assertArrayNotHasKey($branches->get(self::CENTRAL_REGION)->name, $byBranch, 'Own report left out');
+        $this->assertCount(count($byBranch), $rows, 'One row per branch: the January report is outside the period');
+        $summary = (new ReportDataSources())->summarize($block, $rows);
+        $this->assertSame(count($rows), $summary['count']);
+    }
+
+    public function testPreviousReportShowsChosenAnswersButNeverSensitiveOnes(): void
+    {
+        $earlier = $this->filed(
+            $this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN),
+            '2026-05-05 10:00:00',
+            ['newcomers' => 4, 'summary' => 'Quiet month', 'concerns' => 'A private matter'],
+        );
+        $current = $this->obligation(self::ELFSEA, '2026-05-01', Obligation::STATUS_OPEN);
+        $context = (new DataBlocks())->context($current, self::ELFSEA_SENESCHAL, $this->now);
+        $sources = new ReportDataSources();
+        $block = ['key' => 'last', 'type' => 'data_block', 'source' => 'reports.previous_submission'];
+
+        $rows = $sources->rows($block, $context);
+        $answers = array_column(array_column($rows, 'cells'), 'answer', 'question');
+        $this->assertSame(['Newcomers' => '4', 'Summary' => 'Quiet month'], $answers);
+        $this->assertSame([$earlier->id], array_values(array_unique(array_column($rows, 'entity_id'))));
+
+        $block['filters'] = ['question_keys' => ['summary', 'concerns']];
+        $rows = $sources->rows($block, $context);
+        $this->assertSame(['Summary' => 'Quiet month'], array_column(array_column($rows, 'cells'), 'answer', 'question'));
+
+        $first = $this->obligation(self::ELFSEA, '2026-03-01', Obligation::STATUS_OPEN);
+        $this->assertSame([], $sources->rows($block, (new DataBlocks())->context($first, null, $this->now)));
+    }
+
+    public function testRetentionPolicyInputIsChecked(): void
+    {
+        $sections = ['health' => 'Group health', 'medical' => 'Medical details'];
+
+        [$policy, $errors] = RetentionService::fromInput(['report' => '84', 'sections' => ['medical' => '24']], $sections);
+        $this->assertSame(['report' => 84, 'sections' => ['medical' => 24]], $policy);
+        $this->assertSame([], $errors);
+
+        [$policy] = RetentionService::fromInput(['report' => '', 'sections' => ['medical' => '']], $sections);
+        $this->assertNull($policy);
+
+        [, $errors] = RetentionService::fromInput(['report' => '12', 'sections' => ['medical' => '24']], $sections);
+        $this->assertArrayHasKey('sections.medical', $errors);
+        [, $errors] = RetentionService::fromInput(['report' => '-3'], $sections);
+        $this->assertArrayHasKey('report', $errors);
+        [$policy] = RetentionService::fromInput(['sections' => ['unknown' => '5']], $sections);
+        $this->assertNull($policy);
+    }
+
+    public function testSectionRemovalClearsAnswersRevisionsAndSavedValues(): void
+    {
+        $submission = $this->filed(
+            $this->obligation(self::ELFSEA, '2024-01-01', Obligation::STATUS_OPEN),
+            '2024-02-05 10:00:00',
+            ['newcomers' => 4, 'summary' => 'Quiet month', 'diagnosis' => 'Sprained ankle'],
+        );
+        $this->snapshotRows($submission, 'medical_block');
+        $this->snapshotRows($submission, 'filer');
+        $retention = new RetentionService();
+        $policy = ['report' => null, 'sections' => ['medical' => 12]];
+
+        $this->assertSame(['report' => 0, 'sections' => ['medical' => 1], 'total' => 1], $retention->affected(
+            $this->form,
+            $policy,
+            $this->now,
+        ));
+        $this->setRetention($policy);
+        $this->assertSame(1, $retention->applyDue($this->now));
+        $this->assertSame(0, $retention->applyDue($this->now), 'A removal is never repeated');
+
+        $submission = $this->getTableLocator()->get('Reports.Submissions')->get($submission->id);
+        $this->assertEquals(['newcomers' => 4, 'summary' => 'Quiet month'], $submission->answers);
+        foreach ($this->getTableLocator()->get('Reports.SubmissionRevisions')->find()->where(['submission_id' => $submission->id]) as $revision) {
+            $this->assertArrayNotHasKey('diagnosis', (array)$revision->answers);
+        }
+        $this->assertRecordNotExists('reports_submission_values', ['submission_id' => $submission->id, 'field_key' => 'medical_block']);
+        $this->assertRecordNotExists('reports_submission_references', ['submission_id' => $submission->id, 'field_key' => 'medical_block']);
+        $this->assertRecordExists('reports_submission_values', ['submission_id' => $submission->id, 'field_key' => 'filer']);
+        $this->assertRecordExists('reports_submission_removals', [
+            'submission_id' => $submission->id,
+            'section_key' => 'medical',
+            'reason' => RetentionService::REASON_RETENTION,
+        ]);
+        $this->assertSame(['medical'], array_keys($retention->removals((int)$submission->id)));
+    }
+
+    public function testWholeRemovalKeepsOnlyTheBareRecord(): void
+    {
+        $recent = $this->filed($this->obligation(self::GLASLYN, '2026-04-01', Obligation::STATUS_OPEN), '2026-05-05 10:00:00');
+        $old = $this->filed(
+            $this->obligation(self::ELFSEA, '2018-01-01', Obligation::STATUS_OPEN),
+            '2018-02-05 10:00:00',
+            ['newcomers' => 4, 'summary' => 'Quiet month'],
+        );
+        $this->snapshotRows($old, 'filer');
+        $log = $this->getTableLocator()->get('Reports.ViewLog');
+        $entry = $log->newEmptyEntity();
+        $entry->patch(['submission_id' => $old->id, 'member_id' => 1, 'viewed_at' => $this->now, 'showed_sensitive' => true], ['guard' => false]);
+        $log->saveOrFail($entry);
+        $this->setRetention(['report' => 84, 'sections' => []]);
+
+        $this->assertSame(1, (new RetentionService())->applyDue($this->now));
+
+        $bare = $this->getTableLocator()->get('Reports.Submissions')->get($old->id);
+        $this->assertSame([], $bare->answers);
+        $this->assertSame(self::ELFSEA_SENESCHAL, $bare->submitted_by_member_id);
+        $this->assertNotNull($bare->submitted_at);
+        $this->assertSame(self::ELFSEA, $bare->branch_id);
+        $this->assertSame('2018-01-01', $bare->period_start->format('Y-m-d'));
+        foreach (['reports_submission_revisions', 'reports_submission_values', 'reports_submission_references', 'reports_view_log'] as $table) {
+            $this->assertRecordNotExists($table, ['submission_id' => $old->id]);
+        }
+        $this->assertRecordExists('reports_submission_removals', ['submission_id' => $old->id, 'section_key IS' => null]);
+        $this->assertNotSame([], $this->getTableLocator()->get('Reports.Submissions')->get($recent->id)->answers);
+        $this->assertSame(Obligation::STATUS_SUBMITTED, $this->getTableLocator()->get('Reports.Obligations')
+            ->get($bare->obligation_id)->status, 'Compliance history still shows it was filed');
+    }
+
+    public function testManualRemovalIsRecordedWithItsReason(): void
+    {
+        $submission = $this->filed($this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN), '2026-05-05 10:00:00');
+        $retention = new RetentionService();
+
+        $this->assertTrue($retention->removeSection($submission, 'health', RetentionService::REASON_MANUAL, self::ADMIN_MEMBER_ID, 'Filed in error'));
+        $this->assertFalse($retention->removeSection($submission, 'health', RetentionService::REASON_MANUAL, self::ADMIN_MEMBER_ID, 'Again'));
+        $this->assertFalse($retention->removeSection($submission, 'nope', RetentionService::REASON_MANUAL, self::ADMIN_MEMBER_ID, 'No such section'));
+        $this->assertRecordExists('reports_submission_removals', [
+            'submission_id' => $submission->id,
+            'section_key' => 'health',
+            'reason' => RetentionService::REASON_MANUAL,
+            'actor_member_id' => self::ADMIN_MEMBER_ID,
+            'note' => 'Filed in error',
+        ]);
+    }
+
+    /**
+     * A published form with a health section (one sensitive question) and a medical section.
+     */
+    private function publishedForm(string $name): Form
+    {
+        $service = new FormVersionService();
+        $form = $service->create(['name' => $name]);
+        $this->assertSame([], $service->saveDraft($form, ['sections' => [
+            [
+                'key' => 'health',
+                'title' => 'Group health',
+                'fields' => [
+                    ['key' => 'filer', 'type' => 'data_block', 'label' => 'Filer', 'source' => 'core.submitter'],
+                    ['key' => 'newcomers', 'type' => 'number', 'label' => 'Newcomers'],
+                    ['key' => 'summary', 'type' => 'textarea', 'label' => 'Summary'],
+                    ['key' => 'concerns', 'type' => 'textarea', 'label' => 'Concerns', 'sensitive' => true],
+                ],
+            ],
+            [
+                'key' => 'medical',
+                'title' => 'Medical details',
+                'fields' => [
+                    ['key' => 'diagnosis', 'type' => 'textarea', 'label' => 'Diagnosis'],
+                    ['key' => 'medical_block', 'type' => 'data_block', 'label' => 'Officers', 'source' => 'officers.roster'],
+                ],
+            ],
+        ]]));
+        $this->assertSame([], $service->publish($form, 'First', self::ADMIN_MEMBER_ID));
+
+        /** @var \Reports\Model\Entity\Form */
+        return $this->getTableLocator()->get('Reports.Forms')->get($form->id);
+    }
+
+    /**
+     * A monthly obligation of the local seneschal at a branch, due ten days after the month ends.
+     */
+    private function obligation(
+        int $branchId,
+        string $periodStart,
+        string $status,
+        int $officeId = self::LOCAL_SENESCHAL,
+        ?string $opensAt = null,
+        ?string $dueAt = null,
+    ): Obligation {
+        $start = new Date($periodStart);
+        $end = $start->addMonths(1)->subDays(1);
+        $obligations = $this->getTableLocator()->get('Reports.Obligations');
+        $obligation = $obligations->newEmptyEntity();
+        $obligation->patch([
+            'form_id' => $this->form->id,
+            'office_id' => $officeId,
+            'branch_id' => $branchId,
+            'period_start' => $start,
+            'period_end' => $end,
+            'opens_at' => new DateTime($opensAt ?? $end->format('Y-m-d') . ' 00:00:00'),
+            'due_at' => new DateTime($dueAt ?? $end->addDays(10)->format('Y-m-d') . ' 23:59:00'),
+            'status' => $status,
+        ], ['guard' => false]);
+
+        return $obligations->saveOrFail($obligation);
+    }
+
+    /**
+     * File an obligation's report at a time, with a revision holding the answers.
+     *
+     * @param array<string, mixed> $answers Answers.
+     */
+    private function filed(Obligation $obligation, string $at, array $answers = ['newcomers' => 2]): Submission
+    {
+        $submissions = $this->getTableLocator()->get('Reports.Submissions');
+        $submission = $submissions->newEmptyEntity();
+        $submission->patch([
+            'form_id' => $this->form->id,
+            'form_version_id' => $this->form->current_version_id,
+            'obligation_id' => $obligation->id,
+            'office_id' => $obligation->office_id,
+            'branch_id' => $obligation->branch_id,
+            'submitted_by_member_id' => self::ELFSEA_SENESCHAL,
+            'submitted_capacity' => 'officer',
+            'status' => Submission::STATUS_SUBMITTED,
+            'answers' => $answers,
+            'period_start' => $obligation->period_start,
+            'period_end' => $obligation->period_end,
+            'submitted_at' => new DateTime($at),
+        ], ['guard' => false]);
+        $submissions->saveOrFail($submission);
+        $revisions = $this->getTableLocator()->get('Reports.SubmissionRevisions');
+        $revision = $revisions->newEmptyEntity();
+        $revision->patch([
+            'submission_id' => $submission->id,
+            'revision' => 1,
+            'action' => 'submitted',
+            'answers' => $answers,
+            'actor_member_id' => self::ELFSEA_SENESCHAL,
+        ], ['guard' => false]);
+        $revisions->saveOrFail($revision);
+        $obligation->patch(['status' => Obligation::STATUS_SUBMITTED, 'submission_id' => $submission->id], ['guard' => false]);
+        $this->getTableLocator()->get('Reports.Obligations')->saveOrFail($obligation);
+
+        return $submission;
+    }
+
+    /**
+     * A saved reference and value for a data block of a submission.
+     */
+    private function snapshotRows(Submission $submission, string $fieldKey): void
+    {
+        foreach (['Reports.SubmissionReferences', 'Reports.SubmissionValues'] as $tableName) {
+            $table = $this->getTableLocator()->get($tableName);
+            $row = $table->newEmptyEntity();
+            $data = ['submission_id' => $submission->id, 'field_key' => $fieldKey, 'entity_type' => 'Members', 'entity_id' => 1];
+            $data += $tableName === 'Reports.SubmissionValues' ? ['name' => 'warrantable', 'value' => true] : ['position' => 0];
+            $row->patch($data, ['guard' => false]);
+            $table->saveOrFail($row);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $policy Retention policy.
+     */
+    private function setRetention(array $policy): void
+    {
+        $this->form->patch(['retention' => $policy], ['guard' => false]);
+        $this->getTableLocator()->get('Reports.Forms')->saveOrFail($this->form);
+    }
+
+    /**
+     * A branch outside Central Region.
+     */
+    private function outsideCentral(): int
+    {
+        $branches = $this->getTableLocator()->get('Branches');
+        $inside = array_map('intval', $branches->getAllDecendentIds(self::CENTRAL_REGION));
+        $inside[] = self::CENTRAL_REGION;
+        $outside = array_values(array_diff(
+            array_map('intval', $branches->getAllDecendentIds(self::SOUTHERN_REGION)),
+            $inside,
+        ));
+        $this->assertNotSame([], $outside);
+
+        return $outside[0];
+    }
+}

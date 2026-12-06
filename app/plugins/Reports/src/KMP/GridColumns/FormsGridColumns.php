@@ -36,7 +36,7 @@ class FormsGridColumns extends BaseGridColumns
                 'sortable' => false,
                 'filterable' => true,
                 'filterType' => 'dropdown',
-                'filterDataSource' => 'Officers.Departments',
+                'filterOptionsSource' => 'Officers.Departments',
                 'searchable' => false,
                 'defaultVisible' => true,
                 'renderField' => 'department.name',

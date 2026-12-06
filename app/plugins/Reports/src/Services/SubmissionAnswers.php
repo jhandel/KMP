@@ -28,14 +28,25 @@ final class SubmissionAnswers
      *
      * @param array<string, mixed> $schema Version schema.
      * @param array<string, mixed> $answers Answers by key.
-     * @return list<array{title: string, items: list<array<string, mixed>>}>
+     * @param list<string> $removed Keys of sections whose data was removed; listed with no items.
+     * @return list<array{title: string, key: string, items: list<array<string, mixed>>, removed: bool}>
      */
-    public function forReading(array $schema, array $answers, bool $showSensitive): array
+    public function forReading(array $schema, array $answers, bool $showSensitive, array $removed = []): array
     {
         $names = $this->pickerNames($schema, $answers);
         $valueOf = fn(string $key): mixed => $answers[$key] ?? null;
         $sections = [];
         foreach (array_values(array_filter((array)($schema['sections'] ?? []), 'is_array')) as $section) {
+            $sectionKey = (string)($section['key'] ?? '');
+            if (in_array($sectionKey, $removed, true)) {
+                $sections[] = [
+                    'title' => (string)($section['title'] ?? ''),
+                    'key' => $sectionKey,
+                    'items' => [],
+                    'removed' => true,
+                ];
+                continue;
+            }
             if (isset($section['show_if']) && !AnswerValidator::evaluate($section['show_if'], $valueOf)) {
                 continue;
             }
@@ -64,7 +75,12 @@ final class SubmissionAnswers
                 }
                 $items[] = $item;
             }
-            $sections[] = ['title' => (string)($section['title'] ?? ''), 'items' => $items];
+            $sections[] = [
+                'title' => (string)($section['title'] ?? ''),
+                'key' => $sectionKey,
+                'items' => $items,
+                'removed' => false,
+            ];
         }
 
         return $sections;

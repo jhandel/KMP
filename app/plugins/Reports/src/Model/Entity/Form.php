@@ -16,6 +16,8 @@ use App\Model\Entity\BaseEntity;
  * @property int|null $department_id
  * @property int|null $current_version_id
  * @property \Cake\I18n\DateTime|null $retired_at
+ * @property array{report?: int|null, sections?: array<string, int>}|null $retention Months to keep reports;
+ *   set only through RetentionService::fromInput().
  * @property int|null $created_by
  * @property int|null $modified_by
  * @property \Officers\Model\Entity\Department|null $department

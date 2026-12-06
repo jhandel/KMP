@@ -60,6 +60,8 @@ final class DataBlocks
         return [
             'office_id' => (int)$obligation->office_id,
             'branch_id' => (int)$obligation->branch_id,
+            'form_id' => (int)$obligation->form_id,
+            'obligation_id' => $obligation->id === null ? null : (int)$obligation->id,
             'period_start' => $obligation->period_start,
             'period_end' => $obligation->period_end,
             'due_on' => $obligation->due_at !== null ? $this->periods->localDate($obligation->due_at) : null,
@@ -200,6 +202,9 @@ final class DataBlocks
                         ? [] : ['office' => __('filled since')],
                 ];
             }
+        } elseif ($source === 'reports.previous_submission') {
+            // Every row is a question of the one report it showed.
+            $rows = $ids === [] ? [] : $this->sources->rows($field, $context, [$ids[0]]);
         } elseif ($source === 'core.report_context') {
             $rows = $this->sources->rows($field, $context);
             foreach ($rows as &$row) {

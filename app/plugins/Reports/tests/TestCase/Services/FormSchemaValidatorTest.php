@@ -266,6 +266,32 @@ class FormSchemaValidatorTest extends TestCase
         $this->assertContains("$approved.filters.activity_ids", $paths);
     }
 
+    public function testOversightBlocksTakeFormsAndQuestionKeys(): void
+    {
+        $schema = $this->validSchema();
+        $schema['sections'][0]['fields'][] = [
+            'key' => 'locals',
+            'type' => 'data_block',
+            'source' => 'reports.child_submissions',
+            'scope' => 'region',
+            'region_type' => 'Region',
+            'period' => 'report_period',
+            'filters' => ['form_ids' => [3], 'office_ids' => [31]],
+        ];
+        $schema['sections'][0]['fields'][] = [
+            'key' => 'last',
+            'type' => 'data_block',
+            'source' => 'reports.previous_submission',
+            'filters' => ['question_keys' => ['newcomers', 'summary']],
+        ];
+        $this->assertSame([], $this->validator->validate($schema));
+
+        $last = count($schema['sections'][0]['fields']) - 1;
+        $schema['sections'][0]['fields'][$last]['filters'] = ['question_keys' => [3, 'Bad Key']];
+        $paths = $this->paths($this->validator->validate($schema));
+        $this->assertContains("sections.0.fields.$last.filters.question_keys", $paths);
+    }
+
     public function testRulesCannotTestADataBlock(): void
     {
         $schema = $this->validSchema();

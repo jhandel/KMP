@@ -92,6 +92,19 @@ class SubmissionPolicy extends BasePolicy
     }
 
     /**
+     * Remove a section or the whole report early, with a reason (`Can Remove Report Data` at the report's
+     * branch). Drafts are never removed this way.
+     */
+    public function canRemoveData(KmpIdentityInterface $user, BaseEntity $entity, ...$optionalArgs): bool
+    {
+        if ($entity instanceof Submission && $entity->submitted_at === null) {
+            return false;
+        }
+
+        return $this->_hasPolicy($user, __FUNCTION__, $entity);
+    }
+
+    /**
      * Whether the member submitted the report.
      */
     private function isFiler(KmpIdentityInterface $user, Submission $submission): bool

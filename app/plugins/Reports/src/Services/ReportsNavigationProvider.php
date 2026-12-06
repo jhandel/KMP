@@ -53,6 +53,21 @@ class ReportsNavigationProvider
                     'reports/Submissions/mine',
                     'reports/Submissions/file/*',
                     'reports/Submissions/view/*',
+                ],
+            ],
+            [
+                'type' => 'link',
+                'mergePath' => ['Analytics'],
+                'label' => 'Report Compliance',
+                'order' => 30,
+                'url' => [
+                    'plugin' => 'Reports',
+                    'controller' => 'Obligations',
+                    'action' => 'index',
+                ],
+                'icon' => 'clipboard-list',
+                'activePaths' => [
+                    'reports/Obligations/*',
                     'reports/Submissions/index',
                 ],
             ],

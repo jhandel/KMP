@@ -50,6 +50,16 @@ class FormPolicy extends BasePolicy
     }
 
     /**
+     * Change how long reports of the form are kept. Shortening a period removes data from reports already
+     * filed, so it needs a Global `Manage Report Forms` grant (design section 11).
+     */
+    public function canChangeRetention(KmpIdentityInterface $user, BaseEntity $entity, ...$optionalArgs): bool
+    {
+        return $this->_hasPolicy($user, 'canEdit', $entity)
+            && $this->_getBranchIdsForPolicy($user, 'canEdit') === null;
+    }
+
+    /**
      * Whether a member without a Global grant may still own forms of this department.
      */
     public function canUseDepartment(

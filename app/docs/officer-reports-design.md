@@ -338,7 +338,7 @@ An upline or admin can also exempt a branch from a schedule, with a reason and a
 **Other rules**
 
 - **Mid-period changes:** the obligation belongs to the office, so whoever holds it when it opens gets the to-do. Someone who held the office during the period can still file that period's report (section 9).
-- **Excusing:** an upline or admin can excuse a single obligation with a reason. The screen for it comes in phase 5 with the compliance view; excusing cancels the to-do.
+- **Excusing:** an upline or admin can excuse a single obligation with a reason, from the compliance view. Excusing cancels the to-do; undoing it brings the report and its to-do back.
 - **Schedule edits:** changing a schedule affects obligations that have not opened yet. Open and submitted ones keep their dates.
 
 ## 9. Who can submit
@@ -711,6 +711,7 @@ Decided on 2026-12-05:
 | 20 | Data retention | Retention policies per form and per section of a form (section 11). No default period, so nothing is removed until a kingdom sets one. |
 | 21 | Schedules in phase 3 | Decided 2026-12-06. Phase 3 ships the schedules table and a basic editor. Until the phase 4 generator exists, an obligation for the current period is created when someone who can file it opens My Reports. Uplines therefore see a vacant office's report only after the generator creates it. |
 | 22 | Phase 4 scope | Decided 2026-12-06. The command is `reports_generate`, matching the other scheduler commands. It creates obligations when their period opens rather than ahead of time, so the designer's calendar preview, not upcoming rows, shows what is coming. Extra recipients, conditional recipients, the routing tester and the recipient list before submitting are deferred: phase 4 notifies the filer, the office and the reporting chain. The excusing screen moves to phase 5. The upline digest goes out once a day after 07:00 kingdom time. Email links use the kingdom's primary host. On-demand creation from My Reports stays as a fallback. |
+| 23 | Phase 5 scope | Decided 2026-12-06. Retention periods are whole months from submission, and a section's period must be shorter than the whole report's. Retention runs from the hourly generator, even while the module is off for a kingdom, and each removal happens once. The compliance view lives under Analytics for anyone who oversees an office; excusing needs the office at that branch to be in the member's reach. The warrant warning lists reports still missing from the officer's current term in the roster approval. The previous-report block shows the last report of the same form, office and branch; answer columns for the regional rollup are deferred. |
 
 Open:
 

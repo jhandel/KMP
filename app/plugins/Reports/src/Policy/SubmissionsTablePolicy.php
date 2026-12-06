@@ -4,11 +4,12 @@ declare(strict_types=1);
 namespace Reports\Policy;
 
 use App\KMP\KmpIdentityInterface;
-use App\Model\Entity\Permission;
+use App\Model\Entity\BaseEntity;
 use App\Policy\BasePolicy;
 use Cake\ORM\Query\SelectQuery;
+use Cake\ORM\Table;
 use Reports\Model\Entity\Submission;
-use Reports\Services\OfficeReach;
+use Reports\Services\OversightScope;
 
 /**
  * Lists of reports. Uses the same readers as {@see SubmissionPolicy}.
@@ -23,30 +24,12 @@ class SubmissionsTablePolicy extends BasePolicy
      */
     public function scopeIndex(KmpIdentityInterface $user, $query): SelectQuery
     {
-        $memberId = (int)$user->getIdentifier();
-        $reach = (new OfficeReach())->below($user);
-        if ($reach === null) {
+        $visible = (new OversightScope())->conditions($user, 'Submissions');
+        if ($visible === null) {
             return $query;
         }
-        $visible = [];
-        foreach ($reach as $entry) {
-            $condition = ['Submissions.office_id IN' => $entry['office_ids']];
-            if ($entry['branch_ids'] !== null) {
-                if ($entry['branch_ids'] === []) {
-                    continue;
-                }
-                $condition['Submissions.branch_id IN'] = $entry['branch_ids'];
-            }
-            $visible[] = $condition;
-        }
-        $allBranches = $this->viewAllBranches($user);
-        if ($allBranches === null) {
-            $visible[] = ['1 = 1'];
-        } elseif ($allBranches !== []) {
-            $visible[] = ['Submissions.branch_id IN' => $allBranches];
-        }
 
-        $or = [['Submissions.submitted_by_member_id' => $memberId]];
+        $or = [['Submissions.submitted_by_member_id' => (int)$user->getIdentifier()]];
         if ($visible !== []) {
             $or[] = ['Submissions.status !=' => Submission::STATUS_DRAFT, 'OR' => $visible];
         }
@@ -55,25 +38,30 @@ class SubmissionsTablePolicy extends BasePolicy
     }
 
     /**
-     * Branches where the member holds "Can View All Submitted Reports" (null for every branch).
+     * The reports list and its grid data and answer export.
      *
-     * The permission is mapped to `SubmissionPolicy`, so it is looked up there.
-     *
-     * @return list<int>|null
+     * @param \Cake\ORM\Query\SelectQuery $query Submissions query.
      */
-    private function viewAllBranches(KmpIdentityInterface $user): ?array
+    public function scopeGridData(KmpIdentityInterface $user, $query): SelectQuery
     {
-        if ($user->isSuperUser()) {
-            return null;
-        }
-        $data = $user->getPolicies()[SubmissionPolicy::class]['canViewAllSubmitted'] ?? null;
-        if ($data === null) {
-            return [];
-        }
-        if (($data->scoping_rule ?? null) === Permission::SCOPE_GLOBAL) {
-            return null;
-        }
+        return $this->scopeIndex($user, $query);
+    }
 
-        return array_map('intval', (array)($data->branch_ids ?? []));
+    /**
+     * Grid CSV: any member, of the rows the scope gives them.
+     *
+     * @param \Cake\ORM\Table|\App\Model\Entity\BaseEntity $entity Submissions table.
+     */
+    public function canExport(KmpIdentityInterface $user, BaseEntity|Table $entity, ...$optionalArgs): bool
+    {
+        return true;
+    }
+
+    /**
+     * @param \Cake\ORM\Query\SelectQuery $query Submissions query.
+     */
+    public function scopeExportAnswers(KmpIdentityInterface $user, $query): SelectQuery
+    {
+        return $this->scopeIndex($user, $query);
     }
 }

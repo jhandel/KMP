@@ -13,9 +13,13 @@ declare(strict_types=1);
  * @var bool $canMarkReviewed
  * @var bool $canFile
  * @var \Cake\I18n\Date|null $dueOn
+ * @var array<string, array{removed_at: \Cake\I18n\DateTime, reason: string}> $removals By section key; '' is
+ *   the whole report.
+ * @var bool $canRemoveData
  */
 
 use Reports\Model\Entity\Submission;
+use Reports\Services\RetentionService;
 use Reports\Services\SubmissionAnswers;
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -24,7 +28,16 @@ echo $this->KMP->startBlock('title');
 echo $this->KMP->getAppSetting('KMP.ShortSiteTitle') . ': ' . h($submission->form->name);
 $this->KMP->endBlock();
 
-$sections = (new SubmissionAnswers())->forReading($schema, (array)$submission->answers, $showSensitive);
+$wholeRemoved = $removals[''] ?? null;
+$sections = $wholeRemoved !== null ? [] : (new SubmissionAnswers())->forReading(
+    $schema,
+    (array)$submission->answers,
+    $showSensitive,
+    array_values(array_filter(array_map('strval', array_keys($removals)))),
+);
+$removalText = fn(array $removal): string => $removal['reason'] === RetentionService::REASON_RETENTION
+    ? __('Removed under the retention policy on {0}.', $this->Timezone->format($removal['removed_at'], 'j M Y'))
+    : __('Removed on {0}.', $this->Timezone->format($removal['removed_at'], 'j M Y'));
 $statusLabels = [
     Submission::STATUS_DRAFT => __('Draft'),
     Submission::STATUS_SUBMITTED => __('Submitted'),
@@ -97,13 +110,25 @@ $actionLabels = [
     </div>
 </div>
 
-<?php if (!$showSensitive && (new SubmissionAnswers())->sensitiveKeys($schema) !== []) : ?>
+<?php if ($wholeRemoved === null && !$showSensitive && (new SubmissionAnswers())->sensitiveKeys($schema) !== []) : ?>
     <p class="small text-body-secondary"><?= __('Sensitive answers are withheld from you.') ?></p>
+<?php endif; ?>
+
+<?php if ($wholeRemoved !== null) : ?>
+    <div class="alert alert-secondary" role="status">
+        <?= h($removalText($wholeRemoved)) ?>
+        <?= __('Only the record that this report was filed is kept.') ?>
+    </div>
 <?php endif; ?>
 
 <?php foreach ($sections as $i => $section) : ?>
     <section class="mb-4" aria-labelledby="report-section-<?= $i ?>">
         <h4 class="h5" id="report-section-<?= $i ?>"><?= h($section['title']) ?></h4>
+        <?php if ($section['removed']) : ?>
+            <p class="text-body-secondary"><?= h($removalText($removals[$section['key']])) ?></p>
+        </section>
+            <?php continue;
+        endif; ?>
         <dl class="row">
             <?php foreach ($section['items'] as $item) :
                 $field = $item['field'];
@@ -176,6 +201,43 @@ $actionLabels = [
                 'required' => true,
             ]) ?>
             <?= $this->Form->button(__('Return report'), ['class' => 'btn-outline-warning btn-sm']) ?>
+            <?= $this->Form->end() ?>
+        </div>
+    </section>
+<?php endif; ?>
+
+<?php if ($canRemoveData && $wholeRemoved === null) :
+    $parts = ['' => __('The whole report (keeps only its bare record)')];
+    foreach ($sections as $section) {
+        if (!$section['removed'] && $section['key'] !== '') {
+            $parts[$section['key']] = __('Section: {0}', $section['title']);
+        }
+    } ?>
+    <section class="card mb-4 border-danger-subtle" aria-labelledby="remove-heading">
+        <div class="card-body">
+            <h4 class="h6 card-title" id="remove-heading"><?= __('Remove report data') ?></h4>
+            <p class="small"><?= __('Removes answers from the report and its history now, ahead of any '
+                . 'retention policy. This can\'t be undone.') ?></p>
+            <?= $this->Form->create(null, ['url' => ['action' => 'removeData', $submission->id]]) ?>
+            <?= $this->Form->control('part', [
+                'type' => 'select',
+                'options' => $parts,
+                'label' => __('What to remove'),
+            ]) ?>
+            <?= $this->Form->control('reason', [
+                'type' => 'textarea',
+                'rows' => 2,
+                'label' => __('Why'),
+                'required' => true,
+            ]) ?>
+            <?= $this->Form->button(__('Remove data'), [
+                'class' => 'btn-outline-danger btn-sm',
+                'data-controller' => 'confirmation',
+                'data-action' => 'confirmation#confirm',
+                'data-confirmation-message-value' => __('Remove this data now? It can\'t be undone.'),
+                'data-confirmation-title-value' => __('Remove report data'),
+                'data-confirmation-confirm-label-value' => __('Remove'),
+            ]) ?>
             <?= $this->Form->end() ?>
         </div>
     </section>

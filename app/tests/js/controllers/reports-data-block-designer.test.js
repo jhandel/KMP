@@ -1,6 +1,7 @@
 import {
     applyBlockEdit,
     newDataBlock,
+    questionChoices,
     resetForSource,
 } from '../../../plugins/Reports/assets/js/data-block-designer.js';
 
@@ -101,5 +102,21 @@ describe('data block designer', () => {
         const noColumns = boxes('display.columns', ['name', 'start'], []);
         applyBlockEdit(field, noColumns.firstChild, catalogue, noColumns);
         expect(field).not.toHaveProperty('display');
+    });
+
+    test('the previous-report block offers the form\'s own questions and keeps their keys as text', () => {
+        const schema = { sections: [{ key: 'health', fields: [
+            { key: 'intro', type: 'heading', text: 'Intro' },
+            { key: 'newcomers', type: 'number', label: 'Newcomers' },
+            { key: 'concerns', type: 'textarea', label: 'Concerns', sensitive: true },
+            { key: 'filer', type: 'data_block', source: 'core.submitter' },
+            { key: 'summary', type: 'textarea' },
+        ] }] };
+        expect(questionChoices(schema)).toEqual([['newcomers', 'Newcomers'], ['summary', 'summary']]);
+
+        const field = { key: 'last', type: 'data_block', source: 'reports.previous_submission' };
+        const questions = boxes('filters.question_keys', ['newcomers', 'summary'], ['summary']);
+        applyBlockEdit(field, questions.firstChild, catalogue, questions);
+        expect(field.filters).toEqual({ question_keys: ['summary'] });
     });
 });

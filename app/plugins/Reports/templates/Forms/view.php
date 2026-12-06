@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Report form designer: Fields, Logic, Data blocks, Preview, When it's due and Versions tabs.
+ * Report form designer: Fields, Logic, Data blocks, Preview, When it's due, Retention and Versions tabs.
  *
  * @var \App\View\AppView $this
  * @var \Reports\Model\Entity\Form $form
@@ -19,6 +19,8 @@ declare(strict_types=1);
  * @var list<array<string, mixed>> $schedules Schedules with the report each would open now.
  * @var array<string, mixed> $dataSources Data block sources and their settings.
  * @var array<int, string> $sampleBranches Branches to fill a data block sample for.
+ * @var array<string, string> $retentionSections Section key => title, for the Retention tab.
+ * @var bool $canChangeRetention
  */
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -40,6 +42,7 @@ $tabs = [
     'blocks' => __('Data blocks'),
     'preview' => __('Preview'),
     'schedules' => __('When it\'s due'),
+    'retention' => __('Retention'),
     'versions' => __('Versions'),
 ];
 ?>
@@ -205,6 +208,11 @@ $tabs = [
         <div class="tab-pane fade" id="nav-schedules" role="tabpanel" aria-labelledby="nav-schedules-tab"
             data-detail-tabs-target="tabContent">
             <?= $this->element('Reports.form_schedules', compact('form', 'schedules', 'canEdit', 'sampleBranches')) ?>
+        </div>
+
+        <div class="tab-pane fade" id="nav-retention" role="tabpanel" aria-labelledby="nav-retention-tab"
+            data-detail-tabs-target="tabContent">
+            <?= $this->element('Reports.form_retention', compact('form', 'retentionSections', 'canChangeRetention')) ?>
         </div>
 
         <div class="tab-pane fade" id="nav-versions" role="tabpanel" aria-labelledby="nav-versions-tab"

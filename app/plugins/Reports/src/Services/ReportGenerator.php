@@ -56,7 +56,8 @@ final class ReportGenerator
     /**
      * Run once.
      *
-     * @return array{created: int, opened: int, todos: int, reminders: int, overdue: int, digests: int, skipped: bool}
+     * @return array{created: int, opened: int, todos: int, reminders: int, overdue: int, digests: int, removed: int,
+     *   skipped: bool}
      */
     public function run(?DateTime $now = null): array
     {
@@ -67,14 +68,21 @@ final class ReportGenerator
             'reminders' => 0,
             'overdue' => 0,
             'digests' => 0,
+            'removed' => 0,
             'skipped' => false,
         ];
+        $now ??= DateTime::now();
+        // Retention keeps running while the module is off, so data a kingdom stopped using still ages out.
+        try {
+            $stats['removed'] = (new RetentionService())->applyDue($now);
+        } catch (Throwable $e) {
+            Log::error('Reports: retention failed: ' . $e->getMessage());
+        }
         if (!ModuleAvailability::enabled('Reports')) {
             $stats['skipped'] = true;
 
             return $stats;
         }
-        $now ??= DateTime::now();
 
         $stats['created'] = $this->createObligations($now);
         $stats['opened'] = $this->openUpcoming($now);

@@ -13,6 +13,8 @@ use Cake\I18n\DateTime;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Cake\ORM\Query\SelectQuery;
 use Officers\Model\Entity\Officer;
+use Reports\Model\Entity\Obligation;
+use Reports\Model\Entity\Submission;
 use Waivers\Services\GatheringWaiverSummaryService;
 
 /**
@@ -185,6 +187,39 @@ final class ReportDataSources
             'with' => [],
             'filters' => ['office_ids', 'department_ids'],
         ],
+        'reports.child_submissions' => [
+            'label' => 'Reports from offices below',
+            'module' => null,
+            'entity_type' => 'Reports.Obligations',
+            'scoped' => true,
+            'periodic' => true,
+            'columns' => [
+                'form' => 'Report',
+                'branch' => 'Branch',
+                'office' => 'Office',
+                'period' => 'Period',
+                'status' => 'Status',
+                'submitted_on' => 'Filed',
+            ],
+            'values' => ['status', 'submitted_on'],
+            'pii' => [],
+            'summary' => ['count' => 'Expected reports', 'count_by:status' => 'By status'],
+            'with' => [],
+            'filters' => ['form_ids', 'office_ids'],
+        ],
+        'reports.previous_submission' => [
+            'label' => 'Previous report',
+            'module' => null,
+            'entity_type' => 'Reports.Submissions',
+            'scoped' => false,
+            'periodic' => false,
+            'columns' => ['period' => 'Period', 'question' => 'Question', 'answer' => 'Answer'],
+            'values' => [],
+            'pii' => [],
+            'summary' => [],
+            'with' => [],
+            'filters' => ['question_keys'],
+        ],
     ];
 
     /**
@@ -209,7 +244,8 @@ final class ReportDataSources
      * Rows for a block in its report context, or for the given record ids (a filed report).
      *
      * @param array<string, mixed> $block Data block field from the schema.
-     * @param array<string, mixed> $context office_id, branch_id, period_start, period_end, due_on, member_id, now.
+     * @param array<string, mixed> $context office_id, branch_id, form_id, obligation_id, period_start, period_end,
+     *   due_on, member_id, now.
      * @param list<int>|null $ids Only these records, ignoring scope and period.
      * @return list<array{entity_id: int, cells: array<string, string>, values: array<string, mixed>, member_id?: int|null}>
      */
@@ -226,6 +262,8 @@ final class ReportDataSources
             'activities.authorizations_approved' => $this->approvals($block, $context, $ids),
             'officers.roster' => $this->roster($block, $context, $ids),
             'officers.vacancies' => $this->vacancies($block, $context),
+            'reports.child_submissions' => $this->childSubmissions($block, $context, $ids),
+            'reports.previous_submission' => $this->previousSubmission($block, $context, $ids),
             default => [],
         };
     }
@@ -738,6 +776,163 @@ final class ReportDataSources
                     'values' => ['branch_id' => (int)$branch->id, 'vacant' => true],
                 ];
             }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Expected reports of the other offices in scope for the period (a regional rollup), with whether each
+     * came in. The report's own office at its own branch is left out.
+     *
+     * @param array<string, mixed> $block
+     * @param array<string, mixed> $context
+     * @param list<int>|null $ids
+     * @return list<array{entity_id: int, cells: array<string, string>, values: array<string, mixed>}>
+     */
+    private function childSubmissions(array $block, array $context, ?array $ids): array
+    {
+        $now = $context['now'] instanceof DateTime ? $context['now'] : DateTime::now();
+        $query = $this->fetchTable('Reports.Obligations')->find()
+            ->contain([
+                'Forms' => ['fields' => ['id', 'name']],
+                'Offices' => ['fields' => ['id', 'name', 'department_id']],
+                'Branches' => ['fields' => ['id', 'name']],
+                'Submissions' => ['fields' => ['id', 'submitted_at']],
+            ])
+            ->orderBy(['Branches.name' => 'ASC', 'Offices.name' => 'ASC', 'Obligations.due_at' => 'ASC']);
+        if ($ids !== null) {
+            $query->where(['Obligations.id IN' => $ids ?: [0]]);
+        } else {
+            $query->where([
+                'Obligations.status !=' => Obligation::STATUS_CANCELLED,
+                'Obligations.opens_at <=' => $now,
+                'NOT' => [
+                    'Obligations.office_id' => (int)($context['office_id'] ?? 0),
+                    'Obligations.branch_id' => (int)($context['branch_id'] ?? 0),
+                ],
+            ]);
+            $this->limitBranches($query, 'Obligations.branch_id', $block, $context);
+            $this->limitOffices($query, $block);
+            $forms = array_values(array_filter((array)($block['filters']['form_ids'] ?? []), 'is_int'));
+            if ($forms !== []) {
+                $query->where(['Obligations.form_id IN' => $forms]);
+            }
+            $range = $this->periodRange($block, $context);
+            if ($range !== null) {
+                [$start, $end] = $range;
+                $query->where(['OR' => [
+                    ['Obligations.period_start <=' => $end, 'Obligations.period_end >=' => $start],
+                    [
+                        'Obligations.period_start IS' => null,
+                        'Obligations.due_at >=' => new DateTime($start->format('Y-m-d')),
+                        'Obligations.due_at <' => new DateTime($end->addDays(1)->format('Y-m-d')),
+                    ],
+                ]]);
+            }
+        }
+
+        $periods = new ReportPeriods();
+        $rows = [];
+        foreach ($query->all() as $obligation) {
+            $submittedAt = $obligation->submission?->submitted_at;
+            $status = Compliance::LABELS[Compliance::status($obligation, $submittedAt, $now)];
+            $filedOn = $submittedAt === null ? null : $periods->localDate($submittedAt)->format('Y-m-d');
+            $rows[] = [
+                'entity_id' => (int)$obligation->id,
+                'cells' => [
+                    'form' => (string)($obligation->form->name ?? ''),
+                    'branch' => (string)($obligation->branch->name ?? ''),
+                    'office' => (string)($obligation->office->name ?? ''),
+                    'period' => ReportPeriods::label($obligation->period_start, $obligation->period_end),
+                    'status' => __($status),
+                    'submitted_on' => self::day($filedOn),
+                ],
+                'values' => ['status' => $status, 'submitted_on' => $filedOn],
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Chosen answers of the last report this office filed at this branch on the same form, one row per
+     * answered question. Sensitive answers are never shown.
+     *
+     * @param array<string, mixed> $block
+     * @param array<string, mixed> $context
+     * @param list<int>|null $ids
+     * @return list<array{entity_id: int, cells: array<string, string>, values: array<string, mixed>}>
+     */
+    private function previousSubmission(array $block, array $context, ?array $ids): array
+    {
+        $submissions = $this->fetchTable('Reports.Submissions');
+        $query = $submissions->find()
+            ->contain(['FormVersions' => ['fields' => ['id', 'schema']]])
+            ->where([
+                'Submissions.status !=' => Submission::STATUS_DRAFT,
+                'Submissions.submitted_at IS NOT' => null,
+            ]);
+        if ($ids !== null) {
+            $query->where(['Submissions.id' => (int)($ids[0] ?? 0)]);
+        } else {
+            if (empty($context['form_id'])) {
+                return [];
+            }
+            $query->where([
+                'Submissions.form_id' => (int)$context['form_id'],
+                'Submissions.office_id' => (int)($context['office_id'] ?? 0),
+                'Submissions.branch_id' => (int)($context['branch_id'] ?? 0),
+            ])->orderBy(['Submissions.submitted_at' => 'DESC', 'Submissions.id' => 'DESC']);
+            if (!empty($context['obligation_id'])) {
+                $query->where(['OR' => [
+                    'Submissions.obligation_id IS' => null,
+                    'Submissions.obligation_id !=' => (int)$context['obligation_id'],
+                ]]);
+            }
+            if ($context['period_start'] instanceof Date) {
+                $query->where(['OR' => [
+                    'Submissions.period_start IS' => null,
+                    'Submissions.period_start <' => $context['period_start'],
+                ]]);
+            }
+        }
+        /** @var \Reports\Model\Entity\Submission|null $submission */
+        $submission = $query->first();
+        if ($submission === null) {
+            return [];
+        }
+
+        $schema = (array)($submission->form_version->schema ?? []);
+        $answers = (new SubmissionAnswers())->forExport($schema, (array)$submission->answers);
+        $labels = [];
+        foreach (FormSchema::fields($schema) as $entry) {
+            $field = $entry['field'];
+            if (
+                is_string($field['key'] ?? null) && empty($field['sensitive'])
+                && FormSchema::isInput((string)($field['type'] ?? ''))
+            ) {
+                $labels[$field['key']] = trim((string)($field['label'] ?? '')) ?: $field['key'];
+            }
+        }
+        $wanted = array_values(array_filter((array)($block['filters']['question_keys'] ?? []), 'is_string'));
+        $keys = $wanted === [] ? array_keys($labels) : array_values(array_intersect($wanted, array_keys($labels)));
+        $period = ReportPeriods::label($submission->period_start, $submission->period_end);
+
+        $rows = [];
+        foreach ($keys as $key) {
+            if (!array_key_exists($key, $answers) || $answers[$key] === null) {
+                continue;
+            }
+            $rows[] = [
+                'entity_id' => (int)$submission->id,
+                'cells' => [
+                    'period' => $period,
+                    'question' => $labels[$key],
+                    'answer' => SubmissionAnswerExport::cell($answers[$key] ?? null),
+                ],
+                'values' => [],
+            ];
         }
 
         return $rows;

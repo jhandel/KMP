@@ -3,12 +3,17 @@ declare(strict_types=1);
 
 namespace Reports\Controller;
 
+use App\Controller\DataverseGridTrait;
 use App\KMP\KmpIdentityInterface;
+use App\Services\CsvExportService;
 use Cake\Http\Exception\BadRequestException;
 use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Response;
 use Cake\I18n\DateTime;
+use Cake\ORM\Query\SelectQuery;
+use Cake\Utility\Text;
 use InvalidArgumentException;
+use Reports\KMP\GridColumns\SubmissionsGridColumns;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Submission;
 use Reports\Services\DataBlocks;
@@ -18,6 +23,8 @@ use Reports\Services\ReportEligibilityService;
 use Reports\Services\ReportNotifier;
 use Reports\Services\ReportPeriods;
 use Reports\Services\ReportTodos;
+use Reports\Services\RetentionService;
+use Reports\Services\SubmissionAnswerExport;
 use Reports\Services\SubmissionAnswers;
 use Reports\Services\SubmissionService;
 
@@ -29,6 +36,8 @@ use Reports\Services\SubmissionService;
  */
 class SubmissionsController extends AppController
 {
+    use DataverseGridTrait;
+
     /**
      * Reports the member can file now, and the ones they filed recently.
      */
@@ -59,18 +68,88 @@ class SubmissionsController extends AppController
     }
 
     /**
-     * Submitted reports the member can read.
+     * Submitted reports the member can read, as a grid.
      */
     public function index(): void
     {
-        $query = $this->Submissions->find()
-            ->contain(['Forms', 'Offices', 'Branches', 'SubmittedBy' => ['fields' => ['id', 'sca_name']]])
-            ->where(['Submissions.status !=' => Submission::STATUS_DRAFT])
-            ->orderBy(['Submissions.submitted_at' => 'DESC', 'Submissions.id' => 'DESC'])
-            ->limit(200);
-        $submissions = $this->Authorization->applyScope($query, 'index')->all()->toList();
+        $this->authorizeCurrentUrl();
+        $forms = $this->fetchTable('Reports.Forms')->find('list')
+            ->where(['Forms.id IN' => $this->readableQuery()->select(['Submissions.form_id'])->distinct()])
+            ->orderBy(['Forms.name' => 'ASC'])
+            ->toArray();
+        $this->set('exportForms', $forms);
+    }
 
-        $this->set(compact('submissions'));
+    /**
+     * Grid rows for the reports list.
+     *
+     * @param \App\Services\CsvExportService $csvExportService CSV export.
+     * @return \Cake\Http\Response|null|void
+     */
+    public function gridData(CsvExportService $csvExportService)
+    {
+        $this->authorizeCurrentUrl();
+        $query = $this->readableQuery('gridData')->contain([
+            'Forms',
+            'Offices',
+            'Branches',
+            'SubmittedBy' => ['fields' => ['id', 'sca_name']],
+            'Obligations' => ['fields' => ['id', 'due_at']],
+        ]);
+        $result = $this->processDataverseGrid([
+            'gridKey' => 'Reports.Submissions.index.main',
+            'gridColumnsClass' => SubmissionsGridColumns::class,
+            'baseQuery' => $query,
+            'tableName' => 'Submissions',
+            'defaultSort' => ['Submissions.submitted_at' => 'desc'],
+            'defaultPageSize' => 25,
+            'showAllTab' => true,
+            'canAddViews' => true,
+            'canFilter' => true,
+            'canExportCsv' => true,
+        ]);
+        if (!empty($result['isCsvExport'])) {
+            return $this->handleCsvExport(
+                $result,
+                $csvExportService,
+                'reports',
+                'Reports.Submissions',
+                $result['query']->all(),
+            );
+        }
+        $this->renderDataverseGridResponse($result, 'reports-grid');
+    }
+
+    /**
+     * Answers of one form's submitted reports as CSV, without sensitive answers.
+     *
+     * @param \App\Services\CsvExportService $csvExportService CSV export.
+     */
+    public function exportAnswers(CsvExportService $csvExportService): Response
+    {
+        $this->authorizeCurrentUrl();
+        $formId = (string)$this->request->getQuery('form_id');
+        if (!ctype_digit($formId)) {
+            throw new BadRequestException();
+        }
+        $form = $this->fetchTable('Reports.Forms')->get((int)$formId);
+        $submissions = $this->readableQuery('exportAnswers')
+            ->contain([
+                'Offices',
+                'Branches',
+                'SubmittedBy' => ['fields' => ['id', 'sca_name']],
+                'Obligations' => ['fields' => ['id', 'due_at']],
+            ])
+            ->where(['Submissions.form_id' => $form->id])
+            ->orderBy(['Submissions.submitted_at' => 'ASC', 'Submissions.id' => 'ASC'])
+            ->all()
+            ->toList();
+        $rows = (new SubmissionAnswerExport())->rows($submissions);
+
+        return $csvExportService->outputCsv(
+            $rows,
+            Text::slug(strtolower((string)$form->name)) . '-answers-' . date('Y-m-d') . '.csv',
+        );
     }
 
     /**
@@ -175,7 +254,42 @@ class SubmissionsController extends AppController
             'canFile' => $submission->isEditable() && $this->Authorization->can($submission, 'file'),
             'dueOn' => $submission->obligation
                 ? (new ReportPeriods())->localDate($submission->obligation->due_at) : null,
+            'removals' => (new RetentionService())->removals((int)$submission->id),
+            'canRemoveData' => $this->Authorization->can($submission, 'removeData'),
         ]);
+    }
+
+    /**
+     * Remove a section or the whole report early, with a reason. Recorded like a retention removal.
+     *
+     * @param string|null $id Submission id.
+     */
+    public function removeData(?string $id = null): Response
+    {
+        $this->request->allowMethod(['post']);
+        $submission = $this->loadSubmission($id);
+        $this->Authorization->authorize($submission, 'removeData');
+        $reason = trim((string)$this->request->getData('reason'));
+        $part = (string)$this->request->getData('part');
+        if ($reason === '') {
+            $this->Flash->error(__('Say why the data is being removed.'));
+
+            return $this->redirect(['action' => 'view', $submission->id]);
+        }
+        $retention = new RetentionService();
+        $actorId = (int)$this->identity()->getIdentifier();
+        $removed = $part === ''
+            ? $retention->removeWhole($submission, RetentionService::REASON_MANUAL, $actorId, $reason)
+            : $retention->removeSection($submission, $part, RetentionService::REASON_MANUAL, $actorId, $reason);
+        if ($removed) {
+            $this->Flash->success($part === ''
+                ? __('The report\'s contents were removed. Its bare record stays.')
+                : __('The section was removed from the report and its history.'));
+        } else {
+            $this->Flash->error(__('Nothing was removed: that data is already gone.'));
+        }
+
+        return $this->redirect(['action' => 'view', $submission->id]);
     }
 
     /**
@@ -216,6 +330,17 @@ class SubmissionsController extends AppController
         $this->Flash->success(__('The report is marked reviewed.'));
 
         return $this->redirect(['action' => 'view', $submission->id]);
+    }
+
+    /**
+     * Submitted (not draft) reports the member can read, scoped for an action.
+     */
+    private function readableQuery(string $action = 'index'): SelectQuery
+    {
+        return $this->Authorization->applyScope(
+            $this->Submissions->find()->where(['Submissions.status !=' => Submission::STATUS_DRAFT]),
+            $action,
+        );
     }
 
     /**

@@ -15,6 +15,7 @@ use App\Services\ServiceResult;
 use App\Services\WarrantManager\WarrantManagerInterface;
 use App\Services\WarrantManager\WarrantRequest;
 use App\Services\WorkflowEngine\TriggerDispatcher;
+use Cake\Collection\CollectionInterface;
 use Cake\Datasource\Exception\RecordNotFoundException;
 use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Exception\NotFoundException;
@@ -25,6 +26,7 @@ use Cake\Log\Log;
 use Cake\ORM\TableRegistry;
 use Officers\KMP\GridColumns\OfficersGridColumns;
 use Officers\Model\Entity\Officer;
+use Reports\Services\Compliance;
 use Throwable;
 use Traversable;
 
@@ -976,8 +978,33 @@ class OfficersController extends AppController
                 ]);
             }
 
+            if ($type === 'current' && ($queryContext === null || $queryContext->loadsColumn('reports_overdue'))) {
+                $query->formatResults(fn(CollectionInterface $rows) => self::withOverdueReports($rows));
+            }
+
             return $query;
         };
+    }
+
+    /**
+     * Mark each current officer row with the overdue reports of its office at its branch.
+     *
+     * @param \Cake\Collection\CollectionInterface $rows Officer rows of one grid page.
+     */
+    private static function withOverdueReports(CollectionInterface $rows): CollectionInterface
+    {
+        $seats = [];
+        foreach ($rows as $row) {
+            $seats[$row->office_id . ':' . $row->branch_id] = [(int)$row->office_id, (int)$row->branch_id];
+        }
+        $overdue = (new Compliance())->overdueBySeat(array_values($seats));
+
+        return $rows->map(function ($row) use ($overdue) {
+            $row->set('reports_overdue', $overdue[$row->office_id . ':' . $row->branch_id] ?? 0);
+            $row->setDirty('reports_overdue', false);
+
+            return $row;
+        });
     }
 
     /**

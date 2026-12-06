@@ -282,10 +282,16 @@ class FormSchemaValidator
                     $this->error("$path.filters", $key, sprintf('"%s" is not a filter for this data block.', $name));
                     continue;
                 }
-                $valid = str_ends_with((string)$name, '_ids')
-                    ? is_array($value) && array_is_list($value)
-                        && array_filter($value, fn($v) => !is_int($v) || $v < 1) === []
-                    : is_bool($value);
+                $valid = match (true) {
+                    $name === 'question_keys' => is_array($value) && array_is_list($value)
+                        && array_filter(
+                            $value,
+                            fn($v) => !is_string($v) || !preg_match(FormSchema::KEY_PATTERN, $v),
+                        ) === [],
+                    str_ends_with((string)$name, '_ids') => is_array($value) && array_is_list($value)
+                        && array_filter($value, fn($v) => !is_int($v) || $v < 1) === [],
+                    default => is_bool($value),
+                };
                 if (!$valid) {
                     $this->error("$path.filters.$name", $key, sprintf('The "%s" filter has an invalid value.', $name));
                 }

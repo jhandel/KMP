@@ -108,6 +108,57 @@ final class ObligationService
     }
 
     /**
+     * Excuse an open report with a reason (design section 8). Its to-do is cancelled. Reports already filed
+     * can't be excused.
+     *
+     * @return bool Whether the report was excused.
+     */
+    public function excuse(Obligation $obligation, int $actorId, string $reason, ?ReportTodos $todos = null): bool
+    {
+        $reason = trim($reason);
+        if (!$obligation->acceptsFiling() || $reason === '') {
+            return false;
+        }
+        $obligation->patch([
+            'status' => Obligation::STATUS_EXCUSED,
+            'excused_by' => $actorId,
+            'excused_reason' => $reason,
+            'excused_at' => DateTime::now(),
+        ], ['guard' => false]);
+        $this->fetchTable('Reports.Obligations')->saveOrFail($obligation);
+        ($todos ?? new ReportTodos())->cancel((int)$obligation->id, $actorId);
+
+        return true;
+    }
+
+    /**
+     * Undo an excuse: the report is expected again and its to-do comes back.
+     *
+     * @return bool Whether the report was reinstated.
+     */
+    public function reinstate(Obligation $obligation, int $actorId, ?ReportTodos $todos = null): bool
+    {
+        if ($obligation->status !== Obligation::STATUS_EXCUSED) {
+            return false;
+        }
+        $obligation->patch([
+            'status' => $obligation->opens_at > DateTime::now() ? Obligation::STATUS_UPCOMING : Obligation::STATUS_OPEN,
+            'excused_by' => null,
+            'excused_reason' => null,
+            'excused_at' => null,
+        ], ['guard' => false]);
+        $this->fetchTable('Reports.Obligations')->saveOrFail($obligation);
+        $todos ??= new ReportTodos();
+        if ($todos->item((int)$obligation->id) === null) {
+            $todos->materialize($obligation);
+        } else {
+            $todos->reopen((int)$obligation->id, $actorId);
+        }
+
+        return true;
+    }
+
+    /**
      * @param array{period_start: \Cake\I18n\Date} $period Period dates.
      */
     private function find(int $scheduleId, int $branchId, array $period): ?Obligation
