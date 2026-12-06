@@ -322,8 +322,10 @@ ER parity is built in the Officers module as part of this branch, before report 
 
 - **Model:** an office gets an `allows_emergency_replacement` setting. An ER is an assignment **to the primary office itself**, flagged `is_emergency_replacement` on `officers_officers`. Being in the same office gives parity by construction: the same granted role, the same reporting fields, and the same office-based policy checks. Examples are `getPositionPermissions`, the `canWorkWith*` supervision checks, `officesMemberCanWork` and reporting-tree access.
 - **Limits:** at most one current ER per office per branch. `only_one_per_branch` and roster "the officer" displays count only the primary assignment. Rosters show "Rapier Marshal (ER)".
-- **Appointment:** the current primary officer appoints their own ER, through the normal warrant workflow (the warrant requirement comes from the office). Admins with hire permission can also appoint or release one.
-- **Parity:** full view and permissions for as long as the ER is warranted. If the office becomes vacant, the ER is already able to act. Report to-dos go to both the officer and the ER.
+- **Appointment and warrant:** the current primary officer appoints their own ER. The ER gets their own warrant at appointment, through the normal warrant workflow (the requirement comes from the office), so it is already active when they need to step in. The warrant approval is the only approval needed. Admins with hire permission can also appoint or release one.
+- **Parity:** full view and permissions for as long as the ER is warranted. Report to-dos go to both the officer and the ER.
+- **When the primary leaves:** the ER continues alone, still with full parity, and becomes the office's only officer for to-dos, reports and supervision. The ER's assignment ends when a new primary is hired. The new primary can then appoint an ER, including the same person again.
+- **Promoting the ER:** ERs are often promoted into the office. The hire screen offers **Promote ER to primary**, prefilled with the ER, office and branch. It uses the normal primary hire and warrant workflow, and ends the ER assignment when the promotion takes effect.
 - **Audit:** appointments and releases are logged like other officer changes. Places that need "primary only" filter on the flag explicitly; they are listed and tested.
 
 ## 10. To-dos and notifications
@@ -504,7 +506,7 @@ This work builds on `claude/plugin-integration`, which ends the plugin architect
 | 1 | Module skeleton (folder, routes, `ModuleAvailability` entry off by default, core-stream migrations, `AGENTS.md`); forms and versions; schema validator; form renderer with logic, tables, record pickers and attestation; designer **Fields**, **Logic**, **Preview** and **Versions** tabs; `Manage Report Forms` permission with department ownership | PHPUnit for the validator and publish checks; Jest for the renderer and designer; keyboard-only designer walkthrough |
 | 2 | Data blocks: `ReportDataSources` with scope, period, filters, `with` and display settings; core and Officers sources; designer **Data blocks** tab; submission references and live rendering with per-viewer field access; submit, draft and view for current officers | One real form (Local Chatelaine) end to end; source tests over branch and branch-and-children scopes; reference round trip |
 | 3 | Schedules; obligation generator command and platform schedule; to-dos via ActionItems; office email notifications; designer **When it's due** tab with calendar preview | Command tests over month, quarter and anchor edge cases; mail templates |
-| 4 | Officers: Emergency Replacement (`allows_emergency_replacement`, `is_emergency_replacement`, appointment by the primary, one per branch, full parity, roster display, audit) | Parity tests across permissions, supervision checks and reporting tree; one-per-branch and primary-only filters |
+| 4 | Officers: Emergency Replacement (`allows_emergency_replacement`, `is_emergency_replacement`, appointment by the primary with its own warrant, one per branch, full parity, continuing alone after the primary leaves and ending when a new primary is hired, Promote ER to primary, roster display, audit) | Parity tests across permissions, supervision checks and reporting tree; one-per-branch and primary-only filters; lifecycle tests (primary leaves, new primary hired, ER promoted) |
 | 5 | Eligibility: officer and ER, deputies, stand-in policies, uplines; vacant-office obligations | Rapier `no_one` vs `authorized_for_activity` scenario tests |
 | 6 | Visibility policy and scope (all uplines, steward setting); submissions grid; compliance view; roster overdue badge; warrant-renewal warning; CSV export; return for revision; `reports.child_submissions` and `reports.previous_submission` sources | Policy tests over a three-level tree and two tenants; regional rollup test |
 | 7 | Catalog: filing rules, File a report page, gathering and branch anchors, `route_to` with fallback, answer-based and picked-office routing; conditional recipients with `ancestor_of_type` and branch-type conditions; recipient preview for filers; designer **Confirmation** and **Who files and who receives** tabs with the routing tester; sensitive fields; Activities, Waivers and Awards sources | Self-reported injury → Rapier Marshal and Crown test; visiting marshal → sponsoring branch test |
@@ -521,7 +523,7 @@ Decided on 2026-12-05:
 | # | Topic | Decision |
 | --- | --- | --- |
 | 1 | Stand-ins | Per-schedule `stand_in_policy`: `no_one`, `upline_only`, `other_officer`, `authorized_for_activity` or `any_member`. With `no_one`, another group sponsors the activity. |
-| 2 | ER | Emergency Replacement with full parity, built in this branch (section 9). Appointed by the primary officer, one per office per branch, full access for as long as they are warranted. |
+| 2 | ER | Emergency Replacement with full parity, built in this branch (section 9). Appointed by the primary officer, one per office per branch, warranted at appointment, full access for as long as they are warranted. Continues alone after the primary leaves, and ends when a new primary is hired; can be promoted into the office. |
 | 3 | To-dos | Scheduled to-dos go only to the officer and ER. Triggered to-dos are shared by everyone responsible. |
 | 4 | Upline visibility | All uplines to the kingdom |
 | 5 | Designer access | Department heads (kingdom-level office in the owning department) plus Global permission holders |
@@ -537,7 +539,4 @@ Decided on 2026-12-05:
 | 15 | Application to hire | First follow-up after the first merge |
 | — | Sponsor | Recorded per gathering activity (`sponsoring_branch_id`) |
 
-Still open:
-
-1. **ER when the primary leaves.** When the primary's assignment ends, does the ER continue alone until a new primary is hired? Does a new primary keep the existing ER, or appoint their own?
-2. **ER warrant.** Does an ER need its own warrant on the same roster as the primary? Should appointing an ER need upline approval beyond the warrant?
+No questions are open.
