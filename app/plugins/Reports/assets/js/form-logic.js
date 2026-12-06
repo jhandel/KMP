@@ -4,7 +4,7 @@
  * Reports\Services\FormSchemaValidator; the server stays the authority.
  */
 
-export const INPUT_TYPES_WITHOUT_ANSWER = ['heading', 'display_text'];
+export const INPUT_TYPES_WITHOUT_ANSWER = ['heading', 'display_text', 'data_block'];
 
 export const PICKER_TYPES = ['member', 'branch', 'office', 'gathering', 'activity'];
 

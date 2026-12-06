@@ -37,6 +37,9 @@ final class FormSchema
     /** Display-only content: no answer is stored. */
     public const DISPLAY_TYPES = ['heading', 'display_text'];
 
+    /** A block of KMP records (see `ReportDataSources`). Placed like a field but has no answer. */
+    public const DATA_BLOCK = 'data_block';
+
     /** Column types allowed inside a table. */
     public const TABLE_COLUMN_TYPES = ['text', 'number', 'date', 'yes_no', 'select', 'member'];
 

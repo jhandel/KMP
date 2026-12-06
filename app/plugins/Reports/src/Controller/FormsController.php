@@ -8,20 +8,26 @@ use App\KMP\KmpIdentityInterface;
 use App\Services\CsvExportService;
 use Cake\Http\Exception\BadRequestException;
 use Cake\Http\Response;
+use Cake\I18n\Date;
+use Cake\I18n\DateTime;
 use Cake\Routing\Router;
 use InvalidArgumentException;
 use JsonException;
 use Reports\KMP\GridColumns\FormsGridColumns;
 use Reports\Model\Entity\Form;
+use Reports\Model\Entity\Obligation;
 use Reports\Policy\FormPolicy;
+use Reports\Services\DataBlocks;
 use Reports\Services\FormSchema;
 use Reports\Services\FormSchemaValidator;
 use Reports\Services\FormVersionService;
 use Reports\Services\PickerOptions;
+use Reports\Services\ReportDataSources;
+use Reports\Services\ReportPeriods;
 
 /**
  * Report form designer: the forms list, form details and the designer tabs (Fields, Logic,
- * Preview, Versions). Answers and filing arrive in a later phase.
+ * Preview, When it's due, Versions). Schedules are edited in `SchedulesController`.
  *
  * @property \Reports\Model\Table\FormsTable $Forms
  */
@@ -162,7 +168,55 @@ class FormsController extends AppController
             'canDelete' => !$form->hasPublishedVersion() && $this->Authorization->can($form, 'delete'),
             'typeLabels' => FormSchema::TYPE_LABELS,
             'designerChoices' => (new PickerOptions())->designerChoices(),
+            'schedules' => $this->scheduleRows($form),
+            'dataSources' => $this->dataSourceCatalogue(),
+            'sampleBranches' => (new PickerOptions())->branches(),
         ]);
+    }
+
+    /**
+     * Data blocks of the posted schema filled in for a chosen branch, as a sample. Nothing is saved.
+     *
+     * Uses the office of the form's first schedule and the period that schedule has open now, or last
+     * calendar month when the form has no schedule yet.
+     *
+     * @param string|null $id Form id.
+     */
+    public function blockSample(?string $id = null): void
+    {
+        $this->request->allowMethod(['post']);
+        $form = $this->loadForm($id);
+        $this->Authorization->authorize($form, 'view');
+        $schema = $this->schemaFromRequest();
+        $branchId = (int)$this->request->getData('branch_id');
+        $problems = (new FormSchemaValidator())->validate($schema);
+        $blocks = [];
+        $fields = DataBlocks::fieldsOf($schema);
+        if ($problems === [] && $branchId > 0 && $fields !== []) {
+            $schedule = $this->fetchTable('Reports.Schedules')->find()
+                ->where(['Schedules.form_id' => $form->id])
+                ->orderBy(['Schedules.id' => 'ASC'])
+                ->first();
+            $periods = new ReportPeriods();
+            $period = $schedule !== null ? $periods->latestOpened($schedule) : null;
+            $lastMonth = new Date('first day of last month');
+            $obligation = new Obligation([
+                'office_id' => $schedule?->office_id ?? 0,
+                'branch_id' => $branchId,
+                'period_start' => $period['period_start'] ?? $lastMonth,
+                'period_end' => $period['period_end'] ?? $lastMonth->addMonths(1)->subDays(1),
+                'due_at' => $period['due_at'] ?? DateTime::now(),
+            ], ['guard' => false]);
+            $user = $this->identity();
+            $resolver = new DataBlocks();
+            $context = $resolver->context($obligation, (int)$user->getIdentifier());
+            foreach ($fields as $key => $field) {
+                $blocks[$key] = $resolver->live($field, $context, $user);
+            }
+        }
+
+        $this->viewBuilder()->disableAutoLayout();
+        $this->set(compact('form', 'problems', 'fields', 'blocks', 'branchId'));
     }
 
     /**
@@ -407,6 +461,71 @@ class FormsController extends AppController
         }
 
         return $this->redirect($this->viewUrl($form, 'versions'));
+    }
+
+    /**
+     * Data block sources for the designer: what each shows and the settings it takes.
+     *
+     * @return array<string, mixed>
+     */
+    private function dataSourceCatalogue(): array
+    {
+        $catalogue = new ReportDataSources();
+        $pairs = fn(array $list): array => array_map(fn($k, $v) => [$k, __($v)], array_keys($list), $list);
+        $sources = [];
+        foreach (ReportDataSources::SOURCES as $key => $source) {
+            $sources[$key] = [
+                'label' => __($source['label']),
+                'available' => $catalogue->available($key),
+                'scoped' => $source['scoped'],
+                'periodic' => $source['periodic'],
+                'columns' => $pairs($source['columns']),
+                'summary' => $pairs($source['summary']),
+                'with' => array_map(fn($w) => [$w, __(ucfirst($w))], $source['with']),
+                'filters' => $source['filters'],
+            ];
+        }
+        $options = new PickerOptions();
+        $list = fn(string $table): array => $this->fetchTable($table)->find()
+            ->select(['id', 'name'])
+            ->orderBy(['name' => 'ASC'])
+            ->enableHydration(false)
+            ->all()
+            ->map(fn($row) => [(int)$row['id'], (string)$row['name']])
+            ->toList();
+
+        return [
+            'sources' => $sources,
+            'scopes' => $pairs(ReportDataSources::SCOPES),
+            'periods' => $pairs(ReportDataSources::PERIODS),
+            'choices' => [
+                'gathering_types' => $list('GatheringTypes'),
+                'activities' => $list('Activities.Activities'),
+                'offices' => array_map(fn($k, $v) => [$k, $v], array_keys($options->offices()), $options->offices()),
+                'departments' => $list('Officers.Departments'),
+            ],
+        ];
+    }
+
+    /**
+     * The form's schedules, each with the report it would open now.
+     *
+     * @return list<array{schedule: \Reports\Model\Entity\Schedule, current: array<string, mixed>|null}>
+     */
+    private function scheduleRows(Form $form): array
+    {
+        $periods = new ReportPeriods();
+        $rows = [];
+        $schedules = $this->fetchTable('Reports.Schedules')->find()
+            ->contain(['Offices'])
+            ->where(['Schedules.form_id' => $form->id])
+            ->orderBy(['Offices.name' => 'ASC'])
+            ->all();
+        foreach ($schedules as $schedule) {
+            $rows[] = ['schedule' => $schedule, 'current' => $periods->latestOpened($schedule)];
+        }
+
+        return $rows;
     }
 
     /**

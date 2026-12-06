@@ -355,7 +355,7 @@ class OfficesTable extends BaseTable
      * @param int $officeId The office ID.
      * @return array<int>
      */
-    private function getDeputyOffices(int $officeId): array
+    public function getDeputyOffices(int $officeId): array
     {
         $results = $this->find()
             ->where(['deputy_to_id' => $officeId])
@@ -372,7 +372,7 @@ class OfficesTable extends BaseTable
      * @param int $officeId The office ID.
      * @return array<int>
      */
-    private function getDirectReportOffices(int $officeId): array
+    public function getDirectReportOffices(int $officeId): array
     {
         $results = $this->find()
             ->where([
@@ -394,7 +394,7 @@ class OfficesTable extends BaseTable
      * @param int $rootOfficeId The starting office ID whose reporting tree will be traversed; the returned list excludes this root.
      * @return array<int> An array of office IDs encountered in breadth-first order, excluding the root office.
      */
-    private function getReportingTreeOffices(int $rootOfficeId): array
+    public function getReportingTreeOffices(int $rootOfficeId): array
     {
         $allOfficeIds = [];
         $visited = [];

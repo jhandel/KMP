@@ -1,0 +1,198 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * One report as filed, with its history and the reviewer's actions.
+ *
+ * @var \App\View\AppView $this
+ * @var \Reports\Model\Entity\Submission $submission
+ * @var array<string, mixed> $schema
+ * @var bool $showSensitive
+ * @var array<string, array<string, mixed>> $blocks
+ * @var bool $canReturn
+ * @var bool $canMarkReviewed
+ * @var bool $canFile
+ * @var \Cake\I18n\Date|null $dueOn
+ */
+
+use Reports\Model\Entity\Submission;
+use Reports\Services\SubmissionAnswers;
+
+$this->extend('/layout/TwitterBootstrap/dashboard');
+
+echo $this->KMP->startBlock('title');
+echo $this->KMP->getAppSetting('KMP.ShortSiteTitle') . ': ' . h($submission->form->name);
+$this->KMP->endBlock();
+
+$sections = (new SubmissionAnswers())->forReading($schema, (array)$submission->answers, $showSensitive);
+$statusLabels = [
+    Submission::STATUS_DRAFT => __('Draft'),
+    Submission::STATUS_SUBMITTED => __('Submitted'),
+    Submission::STATUS_RETURNED => __('Returned to the filer'),
+];
+$late = $submission->submitted_at !== null && $submission->obligation !== null
+    && $submission->submitted_at > $submission->obligation->due_at;
+$actionLabels = [
+    'submitted' => __('Submitted'),
+    'resubmitted' => __('Submitted again'),
+    'returned' => __('Returned'),
+    'reviewed' => __('Marked reviewed'),
+    'corrected' => __('Corrected'),
+];
+?>
+<div class="row align-items-start mb-3">
+    <div class="col">
+        <h3><?= $this->element('backButton') ?> <?= h($submission->form->name) ?></h3>
+        <p class="mb-1">
+            <?= h($submission->office->name) ?>, <?= h($submission->branch->name) ?>
+            <?php if ($submission->period_start) : ?>
+                <?php $periodText = __(
+                    '{0} to {1}',
+                    $submission->period_start->format('j M Y'),
+                    $submission->period_end?->format('j M Y'),
+                ); ?>
+                · <?= $periodText ?>
+            <?php endif; ?>
+            <?php if ($dueOn !== null) : ?>
+                · <?= __('Due {0}', $dueOn->format('j M Y')) ?>
+            <?php endif; ?>
+        </p>
+        <p class="mb-0">
+            <?php $badge = $submission->status === Submission::STATUS_RETURNED ? 'warning' : 'secondary'; ?>
+            <span class="badge text-bg-<?= $badge ?>">
+                <?= h($statusLabels[$submission->status] ?? $submission->status) ?>
+            </span>
+            <?php if ($late) : ?>
+                <span class="badge text-bg-danger"><?= __('Filed late') ?></span>
+            <?php endif; ?>
+            <?php if ($submission->reviewed_at !== null) : ?>
+                <span class="badge text-bg-success">
+                    <?= __('Reviewed by {0}', h($submission->reviewed_by->sca_name ?? '')) ?>
+                </span>
+            <?php endif; ?>
+            <?php if ($submission->submitted_at !== null) : ?>
+                <?= __(
+                    'Filed by {0} on {1}',
+                    h($submission->submitted_by->sca_name ?? ''),
+                    h($this->Timezone->format($submission->submitted_at, 'j M Y g:i A')),
+                ) ?>
+                <?php if (!in_array($submission->submitted_capacity, ['officer', null], true)) : ?>
+                    <?php $capacity = $submission->submitted_capacity; ?>
+                    (<?= h(Submission::CAPACITIES[$capacity] ?? $capacity) ?>)
+                <?php endif; ?>
+            <?php endif; ?>
+        </p>
+    </div>
+    <div class="col-auto d-flex flex-wrap gap-2">
+        <?php if ($canFile) : ?>
+            <?= $this->Html->link(__('Change and submit again'), ['action' => 'file', $submission->obligation_id], [
+                'class' => 'btn btn-primary btn-sm',
+            ]) ?>
+        <?php endif; ?>
+        <?php if ($canMarkReviewed && $submission->reviewed_at === null) : ?>
+            <?= $this->Form->postLink(__('Mark reviewed'), ['action' => 'markReviewed', $submission->id], [
+                'class' => 'btn btn-outline-success btn-sm',
+            ]) ?>
+        <?php endif; ?>
+    </div>
+</div>
+
+<?php if (!$showSensitive && (new SubmissionAnswers())->sensitiveKeys($schema) !== []) : ?>
+    <p class="small text-body-secondary"><?= __('Sensitive answers are withheld from you.') ?></p>
+<?php endif; ?>
+
+<?php foreach ($sections as $i => $section) : ?>
+    <section class="mb-4" aria-labelledby="report-section-<?= $i ?>">
+        <h4 class="h5" id="report-section-<?= $i ?>"><?= h($section['title']) ?></h4>
+        <dl class="row">
+            <?php foreach ($section['items'] as $item) :
+                $field = $item['field'];
+                if ($item['kind'] === 'display_text') :
+                    continue;
+                endif;
+                if ($item['kind'] === 'heading') : ?>
+                        <dt class="col-12"><h5 class="h6 mt-2 mb-0"><?= h($field['text'] ?? '') ?></h5></dt>
+                <?php elseif ($item['kind'] === 'data_block') : ?>
+                        <div class="col-12">
+                            <?= $this->element('Reports.data_block', [
+                                'field' => $field,
+                                'block' => $blocks[$field['key']] ?? null,
+                            ]) ?>
+                        </div>
+                <?php else : ?>
+                        <dt class="col-sm-4"><?= h($item['label']) ?></dt>
+                        <dd class="col-sm-8">
+                            <?php if ($item['withheld']) : ?>
+                                <em><?= __('Sensitive answer withheld') ?></em>
+                            <?php elseif ($item['value'] === null) : ?>
+                                <span class="text-body-secondary"><?= __('Not answered') ?></span>
+                            <?php elseif (is_array($item['value']) && isset($item['value']['rows'])) : ?>
+                                <div class="table-responsive">
+                                    <table class="table table-sm mb-0">
+                                        <caption class="visually-hidden"><?= h($item['label']) ?></caption>
+                                        <thead>
+                                            <tr>
+                                                <?php foreach ($item['value']['columns'] as $column) : ?>
+                                                    <th scope="col"><?= h($column) ?></th>
+                                                <?php endforeach; ?>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($item['value']['rows'] as $row) : ?>
+                                                <tr>
+                                                    <?php foreach ($row as $cell) : ?>
+                                                        <td><?= h($cell) ?></td>
+                                                    <?php endforeach; ?>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <?php elseif (is_array($item['value'])) : ?>
+                                <ul class="mb-0">
+                                    <?php foreach ($item['value'] as $value) : ?>
+                                        <li><?= h($value) ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php else : ?>
+                                <?= nl2br(h($item['value'])) ?>
+                            <?php endif; ?>
+                        </dd>
+                <?php endif;
+            endforeach; ?>
+        </dl>
+    </section>
+<?php endforeach; ?>
+
+<?php if ($canReturn) : ?>
+    <section class="card mb-4" aria-labelledby="return-heading">
+        <div class="card-body">
+            <h4 class="h6 card-title" id="return-heading"><?= __('Return to the filer') ?></h4>
+            <?= $this->Form->create(null, ['url' => ['action' => 'returnReport', $submission->id]]) ?>
+            <?= $this->Form->control('comment', [
+                'type' => 'textarea',
+                'rows' => 3,
+                'label' => __('What needs changing'),
+                'required' => true,
+            ]) ?>
+            <?= $this->Form->button(__('Return report'), ['class' => 'btn-outline-warning btn-sm']) ?>
+            <?= $this->Form->end() ?>
+        </div>
+    </section>
+<?php endif; ?>
+
+<section aria-labelledby="history-heading">
+    <h4 class="h6" id="history-heading"><?= __('History') ?></h4>
+    <ol class="list-unstyled">
+        <?php foreach ((array)$submission->submission_revisions as $revision) : ?>
+            <li class="mb-1">
+                <?= h($this->Timezone->format($revision->created, 'j M Y g:i A')) ?>:
+                <?= h($actionLabels[$revision->action] ?? $revision->action) ?>
+                <?= __('by {0}', h($revision->actor->sca_name ?? '')) ?>
+                <?php if ($revision->comment) : ?>
+                    <div class="small ms-3">“<?= h($revision->comment) ?>”</div>
+                <?php endif; ?>
+            </li>
+        <?php endforeach; ?>
+    </ol>
+</section>

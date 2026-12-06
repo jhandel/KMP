@@ -213,14 +213,73 @@ class FormSchemaValidatorTest extends TestCase
         $this->assertContains('sections.0.fields.13.filter.department_ids', $paths);
     }
 
-    public function testDataBlocksAreNotAvailableYet(): void
+    public function testDataBlockWithKnownSourceAndSettingsIsValid(): void
     {
         $schema = $this->validSchema();
-        $schema['sections'][0]['fields'][] = ['key' => 'events', 'type' => 'data_block', 'source' => 'core.gatherings'];
+        $schema['sections'][0]['fields'][] = [
+            'key' => 'events',
+            'type' => 'data_block',
+            'label' => 'Events and waivers',
+            'source' => 'waivers.gathering_compliance',
+            'scope' => 'branch_and_children',
+            'period' => 'report_period',
+            'filters' => ['exclude_gathering_type_ids' => [3]],
+            'display' => ['mode' => 'table_and_summary', 'columns' => ['name', 'waiver_status'], 'summary' => ['count']],
+        ];
 
-        $errors = $this->validator->validate($schema);
+        $this->assertSame([], $this->validator->validate($schema));
+    }
 
-        $this->assertSame('Data blocks are not available yet.', $errors[0]['message']);
+    public function testDataBlockSettingsMustSuitTheSource(): void
+    {
+        $schema = $this->validSchema();
+        $schema['sections'][0]['fields'][] = ['key' => 'unknown', 'type' => 'data_block', 'source' => 'core.nothing'];
+        $schema['sections'][0]['fields'][] = [
+            'key' => 'me',
+            'type' => 'data_block',
+            'source' => 'core.submitter',
+            'scope' => 'kingdom',
+            'required' => true,
+            'display' => ['mode' => 'summary', 'columns' => ['dates']],
+            'filters' => ['activity_ids' => [1]],
+        ];
+        $schema['sections'][0]['fields'][] = [
+            'key' => 'approved',
+            'type' => 'data_block',
+            'source' => 'activities.authorizations_approved',
+            'period' => 'rolling',
+            'filters' => ['activity_ids' => ['rapier']],
+        ];
+
+        $paths = $this->paths($this->validator->validate($schema));
+        $base = 'sections.0.fields.' . (count($schema['sections'][0]['fields']) - 3);
+        [$unknown, $me, $approved] = [$base, 'sections.0.fields.' . (count($schema['sections'][0]['fields']) - 2),
+            'sections.0.fields.' . (count($schema['sections'][0]['fields']) - 1)];
+
+        $this->assertContains("$unknown.source", $paths);
+        $this->assertContains("$me.scope", $paths);
+        $this->assertContains("$me.required", $paths);
+        $this->assertContains("$me.display.mode", $paths);
+        $this->assertContains("$me.display.columns", $paths);
+        $this->assertContains("$me.filters", $paths);
+        $this->assertContains("$approved.rolling_days", $paths);
+        $this->assertContains("$approved.filters.activity_ids", $paths);
+    }
+
+    public function testRulesCannotTestADataBlock(): void
+    {
+        $schema = $this->validSchema();
+        $schema['sections'][0]['fields'][] = ['key' => 'roster', 'type' => 'data_block', 'source' => 'officers.roster'];
+        $schema['sections'][0]['fields'][] = [
+            'key' => 'notes',
+            'type' => 'text',
+            'label' => 'Notes',
+            'show_if' => ['field' => 'roster', 'not_empty' => true],
+        ];
+
+        $messages = array_column($this->validator->validate($schema), 'message');
+
+        $this->assertContains('"roster" is display text and has no answer to test.', $messages);
     }
 
     public function testPublishNeedsAQuestion(): void

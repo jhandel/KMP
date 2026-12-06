@@ -167,8 +167,12 @@ class FormSchemaValidator
         }
         $key = $this->key($path, $field['key'] ?? null);
         $type = $field['type'] ?? null;
-        if ($type === 'data_block') {
-            $this->error("$path.type", $key, 'Data blocks are not available yet.');
+        if ($type === FormSchema::DATA_BLOCK) {
+            if (array_key_exists('show_if', $field)) {
+                $this->condition("$path.show_if", $key, $field['show_if'], 0);
+            }
+            $this->dataBlock($path, $key, $field);
+            $this->remember($key, $field);
 
             return;
         }
@@ -219,6 +223,123 @@ class FormSchemaValidator
         };
 
         $this->remember($key, $field);
+    }
+
+    /**
+     * A data block: a known source and settings that source accepts (design section 7).
+     *
+     * @param array<string, mixed> $field
+     */
+    private function dataBlock(string $path, ?string $key, array $field): void
+    {
+        $sourceKey = $field['source'] ?? null;
+        if (!is_string($sourceKey) || !ReportDataSources::has($sourceKey)) {
+            $this->error("$path.source", $key, 'Choose what the data block shows.');
+
+            return;
+        }
+        $source = ReportDataSources::SOURCES[$sourceKey];
+        $this->text("$path.label", $key, $field['label'] ?? null, 'Title', FormSchema::MAX_LABEL_LENGTH, false);
+        $this->text("$path.help", $key, $field['help'] ?? null, 'Help text', FormSchema::MAX_TEXT_LENGTH, false);
+        foreach (['required', 'sensitive'] as $flag) {
+            if (!empty($field[$flag])) {
+                $this->error("$path.$flag", $key, sprintf('A data block can\'t be %s.', $flag));
+            }
+        }
+
+        if (array_key_exists('scope', $field)) {
+            if (!$source['scoped']) {
+                $this->error("$path.scope", $key, 'This data block always shows the report\'s own details.');
+            } elseif (!is_string($field['scope']) || !isset(ReportDataSources::SCOPES[$field['scope']])) {
+                $this->error("$path.scope", $key, 'Choose which branches the data block covers.');
+            } elseif ($field['scope'] === 'region') {
+                $this->text("$path.region_type", $key, $field['region_type'] ?? null, 'Region branch type', 100, true);
+            }
+        }
+        if (array_key_exists('period', $field)) {
+            if (!$source['periodic']) {
+                $this->error("$path.period", $key, 'This data block always shows records as they are now.');
+            } elseif (!is_string($field['period']) || !isset(ReportDataSources::PERIODS[$field['period']])) {
+                $this->error("$path.period", $key, 'Choose which dates the data block covers.');
+            } elseif (
+                $field['period'] === 'rolling'
+                && (
+                    !is_int($field['rolling_days'] ?? null)
+                    || $field['rolling_days'] < 1
+                    || $field['rolling_days'] > 731
+                )
+            ) {
+                $this->error("$path.rolling_days", $key, 'Enter a number of days from 1 to 731.');
+            }
+        }
+
+        $filters = $field['filters'] ?? [];
+        if (!is_array($filters) || (array_is_list($filters) && $filters !== [])) {
+            $this->error("$path.filters", $key, 'The filters must be an object.');
+        } else {
+            foreach ($filters as $name => $value) {
+                if (!in_array($name, $source['filters'], true)) {
+                    $this->error("$path.filters", $key, sprintf('"%s" is not a filter for this data block.', $name));
+                    continue;
+                }
+                $valid = str_ends_with((string)$name, '_ids')
+                    ? is_array($value) && array_is_list($value)
+                        && array_filter($value, fn($v) => !is_int($v) || $v < 1) === []
+                    : is_bool($value);
+                if (!$valid) {
+                    $this->error("$path.filters.$name", $key, sprintf('The "%s" filter has an invalid value.', $name));
+                }
+            }
+        }
+
+        $this->subset("$path.with", $key, $field['with'] ?? [], $source['with'], 'extra detail');
+        $display = $field['display'] ?? [];
+        if (!is_array($display) || (array_is_list($display) && $display !== [])) {
+            $this->error("$path.display", $key, 'The display settings must be an object.');
+
+            return;
+        }
+        if (
+            array_key_exists('mode', $display)
+            && !in_array($display['mode'], ['table', 'summary', 'table_and_summary'], true)
+        ) {
+            $this->error("$path.display.mode", $key, 'Choose a table, a summary or both.');
+        }
+        if (($display['mode'] ?? 'table') !== 'table' && $source['summary'] === []) {
+            $this->error("$path.display.mode", $key, 'This data block has no summary. Show it as a table.');
+        }
+        $columns = array_keys($source['columns']);
+        $summary = array_keys($source['summary']);
+        $this->subset("$path.display.columns", $key, $display['columns'] ?? [], $columns, 'column');
+        $this->subset("$path.display.summary", $key, $display['summary'] ?? [], $summary, 'summary');
+        $this->text(
+            "$path.display.empty_text",
+            $key,
+            $display['empty_text'] ?? null,
+            'Text when there is nothing to show',
+            FormSchema::MAX_LABEL_LENGTH,
+            false,
+        );
+    }
+
+    /**
+     * A list whose items must come from an allowed set.
+     *
+     * @param list<string> $allowed
+     */
+    private function subset(string $path, ?string $key, mixed $value, array $allowed, string $noun): void
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            $this->error($path, $key, sprintf('Choose each %s from the list.', $noun));
+
+            return;
+        }
+        foreach ($value as $item) {
+            if (!is_string($item) || !in_array($item, $allowed, true)) {
+                $name = is_scalar($item) ? (string)$item : '';
+                $this->error($path, $key, sprintf('"%s" is not a %s this data block offers.', $name, $noun));
+            }
+        }
     }
 
     /**

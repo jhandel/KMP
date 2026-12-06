@@ -1,0 +1,129 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * "My reports": reports the member can file now and the ones they filed recently.
+ *
+ * @var \App\View\AppView $this
+ * @var list<array{obligation: \Reports\Model\Entity\Obligation, capacity: string}> $fileable
+ * @var list<\Reports\Model\Entity\Submission> $recent
+ * @var \Reports\Services\ReportPeriods $periods
+ * @var \Cake\I18n\DateTime $now
+ */
+
+use Reports\Model\Entity\Submission;
+
+$this->extend('/layout/TwitterBootstrap/dashboard');
+
+echo $this->KMP->startBlock('title');
+echo $this->KMP->getAppSetting('KMP.ShortSiteTitle') . ': ' . __('My Reports');
+$this->KMP->endBlock();
+
+$period = fn($start, $end): string => $start && $end
+    ? $start->format('j M Y') . ' – ' . $end->format('j M Y') : '';
+?>
+<h3><?= __('My Reports') ?></h3>
+
+<section class="mb-4" aria-labelledby="reports-to-file">
+    <h4 id="reports-to-file" class="h5"><?= __('Reports to file') ?></h4>
+    <?php if ($fileable === []) : ?>
+        <p><?= __('You have no reports to file right now.') ?></p>
+    <?php else : ?>
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <caption class="visually-hidden"><?= __('Reports you can file') ?></caption>
+                <thead>
+                    <tr>
+                        <th scope="col"><?= __('Report') ?></th>
+                        <th scope="col"><?= __('Office') ?></th>
+                        <th scope="col"><?= __('Period') ?></th>
+                        <th scope="col"><?= __('Due') ?></th>
+                        <th scope="col"><?= __('Status') ?></th>
+                        <th scope="col"><span class="visually-hidden"><?= __('Actions') ?></span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($fileable as $row) :
+                        $obligation = $row['obligation'];
+                        $submission = $obligation->submission;
+                        $overdue = $obligation->isOverdue($now);
+                        $returned = $submission?->status === Submission::STATUS_RETURNED;
+                        $draft = $submission?->status === Submission::STATUS_DRAFT;
+                        ?>
+                        <tr>
+                            <th scope="row"><?= h($obligation->form->name) ?></th>
+                            <td>
+                                <?= h($obligation->office->name) ?>, <?= h($obligation->branch->name) ?>
+                                <?php if ($row['capacity'] !== 'officer') : ?>
+                                    <div class="small text-body-secondary">
+                                        <?= __(
+                                            'You can file as: {0}',
+                                            h(Submission::CAPACITIES[$row['capacity']] ?? $row['capacity']),
+                                        ) ?>
+                                    </div>
+                                <?php endif; ?>
+                            </td>
+                            <td><?= h($period($obligation->period_start, $obligation->period_end)) ?></td>
+                            <td><?= h($periods->localDate($obligation->due_at)->format('j M Y')) ?></td>
+                            <td>
+                                <?php if ($returned) : ?>
+                                    <span class="badge text-bg-warning"><?= __('Returned to you') ?></span>
+                                <?php elseif ($draft) : ?>
+                                    <span class="badge text-bg-info"><?= __('Draft saved') ?></span>
+                                <?php else : ?>
+                                    <span class="badge text-bg-light border"><?= __('Not started') ?></span>
+                                <?php endif; ?>
+                                <?php if ($overdue) : ?>
+                                    <span class="badge text-bg-danger"><?= __('Overdue') ?></span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="text-end">
+                                <?= $this->Html->link(
+                                    $draft || $returned ? __('Continue') : __('Start'),
+                                    ['action' => 'file', $obligation->id],
+                                    [
+                                        'class' => 'btn btn-primary btn-sm',
+                                        'aria-label' => __(
+                                            '{0} {1} for {2}',
+                                            $draft || $returned ? __('Continue') : __('Start'),
+                                            $obligation->form->name,
+                                            $obligation->branch->name,
+                                        ),
+                                    ],
+                                ) ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
+
+<section aria-labelledby="reports-filed">
+    <h4 id="reports-filed" class="h5"><?= __('Reports you filed') ?></h4>
+    <?php if ($recent === []) : ?>
+        <p><?= __('You haven\'t filed any reports yet.') ?></p>
+    <?php else : ?>
+        <ul class="list-group">
+            <?php foreach ($recent as $submission) : ?>
+                <li class="list-group-item d-flex flex-wrap justify-content-between gap-2">
+                    <span>
+                        <?= $this->Html->link($submission->form->name, ['action' => 'view', $submission->id]) ?>
+                        · <?= h($submission->office->name) ?>, <?= h($submission->branch->name) ?>
+                        · <?= h($period($submission->period_start, $submission->period_end)) ?>
+                    </span>
+                    <span>
+                        <?php if ($submission->reviewed_at !== null) : ?>
+                            <span class="badge text-bg-success"><?= __('Reviewed') ?></span>
+                        <?php endif; ?>
+                        <?php if ($submission->submitted_at) : ?>
+                            <?= h($this->Timezone->format($submission->submitted_at, 'j M Y')) ?>
+                        <?php endif; ?>
+                    </span>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    <?php endif; ?>
+    <p class="mt-3"><?= $this->Html->link(__('All reports you can read'), ['action' => 'index']) ?></p>
+</section>

@@ -708,6 +708,7 @@ Decided on 2026-12-05:
 | 18 | First release | Scheduled reports first (Release 1), then the ad hoc catalog, gathering triggers and sharing |
 | 19 | Reports about a person | No access for the person a report is about, or a minor's guardian, unless they filed it or qualify another way |
 | 20 | Data retention | Retention policies per form and per section of a form (section 11). No default period, so nothing is removed until a kingdom sets one. |
+| 21 | Schedules in phase 3 | Decided 2026-12-06. Phase 3 ships the schedules table and a basic editor. Until the phase 4 generator exists, an obligation for the current period is created when someone who can file it opens My Reports. Uplines therefore see a vacant office's report only after the generator creates it. |
 
 Open:
 

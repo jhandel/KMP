@@ -35,6 +35,25 @@ class ReportsNavigationProvider
                     'reports/Forms/view/*',
                     'reports/Forms/designer/*',
                     'reports/Forms/add',
+                    'reports/Schedules/*',
+                ],
+            ],
+            [
+                'type' => 'link',
+                'mergePath' => ['Action Items'],
+                'label' => 'My Reports',
+                'order' => 20,
+                'url' => [
+                    'plugin' => 'Reports',
+                    'controller' => 'Submissions',
+                    'action' => 'mine',
+                ],
+                'icon' => 'clipboard-list',
+                'activePaths' => [
+                    'reports/Submissions/mine',
+                    'reports/Submissions/file/*',
+                    'reports/Submissions/view/*',
+                    'reports/Submissions/index',
                 ],
             ],
         ];

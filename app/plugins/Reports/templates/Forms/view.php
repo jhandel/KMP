@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Report form designer: Fields, Logic, Preview and Versions tabs.
+ * Report form designer: Fields, Logic, Data blocks, Preview, When it's due and Versions tabs.
  *
  * @var \App\View\AppView $this
  * @var \Reports\Model\Entity\Form $form
@@ -16,6 +16,9 @@ declare(strict_types=1);
  * @var bool $canDelete
  * @var array<string, string> $typeLabels
  * @var array<string, mixed> $designerChoices Departments, branch types and activity groups for picker limits.
+ * @var list<array<string, mixed>> $schedules Schedules with the report each would open now.
+ * @var array<string, mixed> $dataSources Data block sources and their settings.
+ * @var array<int, string> $sampleBranches Branches to fill a data block sample for.
  */
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -34,7 +37,9 @@ $choices = [
 $tabs = [
     'fields' => __('Fields'),
     'logic' => __('Logic'),
+    'blocks' => __('Data blocks'),
     'preview' => __('Preview'),
+    'schedules' => __('When it\'s due'),
     'versions' => __('Versions'),
 ];
 ?>
@@ -85,7 +90,9 @@ $tabs = [
     data-reports-form-designer-editable-value="<?= $canEdit ? 'true' : 'false' ?>"
     data-reports-form-designer-save-url-value="<?= h($this->Url->build(['action' => 'saveDraft', $form->id])) ?>"
     data-reports-form-designer-publish-url-value="<?= h($this->Url->build(['action' => 'publish', $form->id])) ?>"
-    data-reports-form-designer-preview-url-value="<?= h($this->Url->build(['action' => 'preview', $form->id])) ?>">
+    data-reports-form-designer-preview-url-value="<?= h($this->Url->build(['action' => 'preview', $form->id])) ?>"
+    data-reports-form-designer-sample-url-value="<?= h($this->Url->build(['action' => 'blockSample', $form->id])) ?>"
+    data-reports-form-designer-data-sources-value="<?= $jsonAttr($dataSources) ?>">
 
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <?php if ($canEdit) : ?>
@@ -148,6 +155,35 @@ $tabs = [
             <div data-reports-form-designer-target="logic"></div>
         </div>
 
+        <div class="tab-pane fade" id="nav-blocks" role="tabpanel" aria-labelledby="nav-blocks-tab"
+            data-detail-tabs-target="tabContent">
+            <h2 class="h5"><?= __('Data blocks on this form') ?></h2>
+            <p class="text-body-secondary">
+                <?= __('A data block fills part of the report from KMP records, so officers don\'t retype what KMP '
+                    . 'knows. Filers can\'t change it; what it shows is saved with the report when it is submitted.') ?>
+            </p>
+            <div data-reports-form-designer-target="blocks"></div>
+            <h3 class="h6 mt-4"><?= __('Sample') ?></h3>
+            <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+                <div>
+                    <label class="form-label" for="reports-sample-branch"><?= __('Show the blocks for') ?></label>
+                    <select class="form-select form-select-sm" id="reports-sample-branch"
+                        data-reports-form-designer-target="sampleBranch">
+                        <option value=""><?= __('Choose a branch') ?></option>
+                        <?php foreach ($sampleBranches as $branchId => $branchName) : ?>
+                            <option value="<?= (int)$branchId ?>"><?= h($branchName) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                    data-action="reports-form-designer#loadBlockSample"><?= __('Show sample') ?></button>
+            </div>
+            <div class="border rounded p-3" data-reports-form-designer-target="blockSample" aria-live="polite"
+                aria-busy="false">
+                <p class="text-body-secondary mb-0"><?= __('Choose a branch to see a sample.') ?></p>
+            </div>
+        </div>
+
         <div class="tab-pane fade" id="nav-preview" role="tabpanel" aria-labelledby="nav-preview-tab"
             data-detail-tabs-target="tabContent">
             <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
@@ -164,6 +200,11 @@ $tabs = [
             </div>
             <div class="reports-preview border rounded p-3" data-reports-form-designer-target="preview"
                 aria-busy="false"></div>
+        </div>
+
+        <div class="tab-pane fade" id="nav-schedules" role="tabpanel" aria-labelledby="nav-schedules-tab"
+            data-detail-tabs-target="tabContent">
+            <?= $this->element('Reports.form_schedules', compact('form', 'schedules', 'canEdit')) ?>
         </div>
 
         <div class="tab-pane fade" id="nav-versions" role="tabpanel" aria-labelledby="nav-versions-tab"

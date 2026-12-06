@@ -1,0 +1,28 @@
+<?php
+declare(strict_types=1);
+
+namespace Reports\Policy;
+
+use App\KMP\KmpIdentityInterface;
+use App\Model\Entity\BaseEntity;
+use App\Policy\BasePolicy;
+use Reports\Model\Entity\Obligation;
+use Reports\Services\ReportEligibilityService;
+
+/**
+ * An expected report. Filing it follows `ReportEligibilityService` (design section 9).
+ */
+class ObligationPolicy extends BasePolicy
+{
+    private ?ReportEligibilityService $eligibility = null;
+
+    /**
+     * Start or continue the report: anyone who can file it while it is open.
+     */
+    public function canFile(KmpIdentityInterface $user, BaseEntity $entity, ...$optionalArgs): bool
+    {
+        return $entity instanceof Obligation
+            && $entity->acceptsFiling()
+            && ($this->eligibility ??= new ReportEligibilityService())->capacityFor($user, $entity) !== null;
+    }
+}

@@ -38,6 +38,10 @@ class FormsTable extends BaseTable
             'className' => 'Officers.Departments',
             'foreignKey' => 'department_id',
         ]);
+        $this->hasMany('Schedules', [
+            'className' => 'Reports.Schedules',
+            'foreignKey' => 'form_id',
+        ]);
         $this->belongsTo('CurrentVersions', [
             'className' => 'Reports.FormVersions',
             'foreignKey' => 'current_version_id',

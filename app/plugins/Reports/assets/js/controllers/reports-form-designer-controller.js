@@ -18,6 +18,7 @@ import {
     ruleProblems,
     testsForType,
 } from "../form-logic.js";
+import { applyBlockEdit, blockProperties, newDataBlock } from "../data-block-designer.js";
 
 const TEST_WORDS = { equals: "is", in: "is one of", includes: "includes", not_empty: "is answered" };
 
@@ -72,7 +73,8 @@ function uid(prefix) {
 class ReportsFormDesignerController extends Controller {
     static targets = [
         "outline", "properties", "logic", "preview", "errors", "status", "saveButton", "publishSummary",
-        "fieldsTab", "logicTab", "previewTab", "versionsTab",
+        "fieldsTab", "logicTab", "previewTab", "versionsTab", "blocksTab", "schedulesTab", "blocks", "blockSample",
+        "sampleBranch",
     ];
 
     static values = {
@@ -84,6 +86,8 @@ class ReportsFormDesignerController extends Controller {
         saveUrl: String,
         publishUrl: String,
         previewUrl: String,
+        dataSources: Object,
+        sampleUrl: String,
     };
 
     connect() {
@@ -132,6 +136,7 @@ class ReportsFormDesignerController extends Controller {
     }
 
     typeLabel(type) {
+        if (type === "data_block") return "Data block";
         return (this.typeLabelsValue || {})[type] || type;
     }
 
@@ -141,6 +146,7 @@ class ReportsFormDesignerController extends Controller {
         this.renderOutline();
         this.renderProperties();
         this.renderLogic();
+        this.renderBlocks();
     }
 
     renderOutline() {
@@ -205,6 +211,10 @@ class ReportsFormDesignerController extends Controller {
                         type: "button", className: "btn btn-outline-primary btn-sm",
                         "data-action": "reports-form-designer#addField", "data-section": s,
                     }, "Add question", el("span", { className: "visually-hidden", text: ` to ${sectionName}` })),
+                    el("button", {
+                        type: "button", className: "btn btn-outline-secondary btn-sm",
+                        "data-action": "reports-form-designer#addDataBlock", "data-section": s,
+                    }, "Add data block", el("span", { className: "visually-hidden", text: ` to ${sectionName}` })),
                 ));
             }
             list.append(item);
@@ -262,7 +272,10 @@ class ReportsFormDesignerController extends Controller {
             return;
         }
         const panel = el("fieldset", { disabled: !this.editableValue, className: "reports-properties" });
-        panel.append(el("legend", { className: "fs-6 fw-semibold", text: this.selected.field === null ? "Section properties" : `${this.typeLabel(item.type)} question properties` }));
+        const legend = this.selected.field === null
+            ? "Section properties"
+            : (item.type === "data_block" ? "Data block properties" : `${this.typeLabel(item.type)} question properties`);
+        panel.append(el("legend", { className: "fs-6 fw-semibold", text: legend }));
         if (this.selected.field === null) {
             panel.append(
                 this.textProp("Title", "title", item, { required: true }),
@@ -284,6 +297,15 @@ class ReportsFormDesignerController extends Controller {
 
     fieldProperties(panel, field) {
         const type = field.type;
+        if (type === "data_block") {
+            panel.append(
+                this.textProp("Title", "label", field, { help: "Shown above the block. Defaults to what it shows." }),
+                this.keyProp(field),
+                this.textProp("Help text", "help", field, { multiline: true, help: "Optional. Shown under the title." }),
+                ...blockProperties(field, this.dataSourcesValue || {}, el, uid),
+            );
+            return;
+        }
         if (type === "heading" || type === "display_text") {
             panel.append(this.textProp("Text", "text", field, { required: true, multiline: type === "display_text" }), this.keyProp(field));
             return;
@@ -626,6 +648,94 @@ class ReportsFormDesignerController extends Controller {
         this.selected = { section: s, field: this.schema.sections[s].fields.length - 1 };
         this.changed(`Added a ${this.typeLabel(type)} question to ${this.schema.sections[s].title}.`, { properties: true });
         this.focusFirstProperty();
+    }
+
+    addDataBlock(event) {
+        const s = Number(event.currentTarget.dataset.section);
+        const catalogue = this.dataSourcesValue || {};
+        const sourceKey = Object.keys(catalogue.sources || {})[0] || "core.report_context";
+        const label = catalogue.sources?.[sourceKey]?.label || "Data block";
+        const field = newDataBlock(sourceKey, catalogue, keyFromLabel(label, allKeys(this.schema)));
+        this.schema.sections[s].fields.push(field);
+        this.autoKeys.add(field);
+        this.selected = { section: s, field: this.schema.sections[s].fields.length - 1 };
+        this.changed(`Added a data block to ${this.schema.sections[s].title}.`, { properties: true });
+        this.focusFirstProperty();
+    }
+
+    updateBlock(event) {
+        const field = this.selectedItem();
+        if (!field || field.type !== "data_block") return;
+        const input = event.currentTarget;
+        const { rerender } = applyBlockEdit(field, input, this.dataSourcesValue || {}, this.propertiesTarget);
+        if (input.dataset.blockProp === "source" && this.autoKeys.has(field)) {
+            field.key = keyFromLabel(field.label, allKeys(this.schema).filter((k) => k !== field.key));
+        }
+        this.changed(null, { properties: Boolean(rerender), outline: input.dataset.blockProp === "source" });
+        if (rerender) {
+            const selector = `[data-block-prop="${input.dataset.blockProp}"]`;
+            this.propertiesTarget.querySelector(selector)?.focus();
+        }
+    }
+
+    /** The Data blocks tab: blocks placed on the form and what each shows. */
+    renderBlocks() {
+        if (!this.hasBlocksTarget) return;
+        const catalogue = this.dataSourcesValue || {};
+        const placed = flattenItems(this.schema).filter((entry) => entry.kind === "field" && entry.type === "data_block");
+        if (!placed.length) {
+            this.blocksTarget.replaceChildren(el("p", {
+                text: "This form has no data blocks yet. Add one to a section on the Fields tab with Add data block.",
+            }));
+            return;
+        }
+        const list = el("ul", { className: "list-group mb-3" });
+        placed.forEach((entry) => {
+            const source = catalogue.sources?.[entry.item.source];
+            const section = this.schema.sections[entry.section];
+            list.append(el("li", { className: "list-group-item d-flex flex-wrap justify-content-between gap-2" },
+                el("span", {},
+                    el("strong", { text: entry.label || entry.key }),
+                    ` · ${source ? source.label : "Unknown source"} · in ${section.title || section.key}`,
+                    source && !source.available ? el("span", { className: "badge text-bg-warning ms-2", text: "Not available in this kingdom" }) : null),
+                el("button", {
+                    type: "button", className: "btn btn-link btn-sm p-0", "data-section": entry.section, "data-field": entry.field,
+                    "data-action": "reports-form-designer#editBlock",
+                }, "Edit", el("span", { className: "visually-hidden", text: ` ${entry.label || entry.key}` }))));
+        });
+        this.blocksTarget.replaceChildren(list);
+    }
+
+    editBlock(event) {
+        this.selected = { section: Number(event.currentTarget.dataset.section), field: Number(event.currentTarget.dataset.field) };
+        this.showTab("fields");
+        this.renderOutline();
+        this.renderProperties();
+        this.focusFirstProperty();
+    }
+
+    async loadBlockSample() {
+        if (!this.hasBlockSampleTarget || !this.sampleUrlValue) return;
+        const branchId = this.hasSampleBranchTarget ? this.sampleBranchTarget.value : "";
+        if (!branchId) {
+            this.blockSampleTarget.replaceChildren(el("p", { className: "text-body-secondary", text: "Choose a branch to see a sample." }));
+            return;
+        }
+        this.blockSampleTarget.setAttribute("aria-busy", "true");
+        try {
+            const response = await fetch(this.sampleUrlValue, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "text/html", "X-Requested-With": "XMLHttpRequest", "X-CSRF-Token": this.csrfToken() },
+                body: JSON.stringify({ schema: this.schema, branch_id: Number(branchId) }),
+            });
+            if (!response.ok) throw new Error(String(response.status));
+            this.blockSampleTarget.innerHTML = await response.text();
+            this.setStatus("Sample updated.");
+        } catch {
+            this.blockSampleTarget.replaceChildren(el("p", { className: "text-danger", text: "The sample could not be loaded. Fix any problems in the form and try again." }));
+        } finally {
+            this.blockSampleTarget.setAttribute("aria-busy", "false");
+        }
     }
 
     moveSection(event) {
@@ -979,7 +1089,10 @@ class ReportsFormDesignerController extends Controller {
     changed(message, { outline = true, properties = false, logic = "auto" } = {}) {
         this.dirty = true;
         this.setStatus(message ? `${message} Unsaved changes.` : "Unsaved changes.");
-        if (outline) this.renderOutline();
+        if (outline) {
+            this.renderOutline();
+            this.renderBlocks();
+        }
         if (properties) this.renderProperties();
         if (logic === true || (logic === "auto" && !this.logicTarget?.contains(document.activeElement))) this.renderLogic();
     }

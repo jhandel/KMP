@@ -15,6 +15,7 @@ declare(strict_types=1);
  * @var array<string, array<int, string>>|null $pickerChoices Branch, office and activity choices by key.
  * @var string|null $gatheringSearchUrl Search endpoint for gathering pickers.
  * @var string|null $idPrefix Prefix that keeps control ids unique on the page.
+ * @var array<string, array<string, mixed>>|null $blocks Resolved data blocks by field key (see `DataBlocks`).
  */
 
 $answers ??= [];
@@ -22,6 +23,7 @@ $errors ??= [];
 $pickerChoices ??= [];
 $gatheringSearchUrl ??= null;
 $idPrefix ??= 'report';
+$blocks ??= null;
 $sections = array_values(array_filter((array)($schema['sections'] ?? []), 'is_array'));
 ?>
 <div class="reports-form"
@@ -43,7 +45,9 @@ $sections = array_values(array_filter((array)($schema['sections'] ?? []), 'is_ar
             <?php endif; ?>
             <?php foreach (array_values(array_filter((array)($section['fields'] ?? []), 'is_array')) as $field) :
                 $key = (string)($field['key'] ?? '');
-                $fieldHtml = $this->element('Reports.form_field', [
+                $fieldHtml = ($field['type'] ?? null) === 'data_block'
+                    ? $this->element('Reports.data_block', ['field' => $field, 'block' => $blocks[$key] ?? null])
+                    : $this->element('Reports.form_field', [
                     'field' => $field,
                     'value' => $answers[$key] ?? null,
                     'messages' => $errors[$key] ?? [],

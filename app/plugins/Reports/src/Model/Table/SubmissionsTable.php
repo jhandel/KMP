@@ -1,0 +1,96 @@
+<?php
+declare(strict_types=1);
+
+namespace Reports\Model\Table;
+
+use App\Model\Table\BaseTable;
+use Reports\Model\Entity\Submission;
+
+/**
+ * Filed and draft reports (`reports_submissions`). Answers are keyed by field key.
+ *
+ * @method \Reports\Model\Entity\Submission get(mixed $primaryKey, array|string $finder = 'all', \Psr\SimpleCache\CacheInterface|string|null $cache = null, \Closure|string|null $cacheKey = null, mixed ...$args)
+ * @method \Reports\Model\Entity\Submission newEmptyEntity()
+ */
+class SubmissionsTable extends BaseTable
+{
+    /**
+     * @inheritDoc
+     */
+    public function initialize(array $config): void
+    {
+        parent::initialize($config);
+
+        $this->setTable('reports_submissions');
+        $this->setPrimaryKey('id');
+        $this->setEntityClass(Submission::class);
+
+        $this->addBehavior('Timestamp');
+        $this->addBehavior('Muffin/Footprint.Footprint');
+
+        $this->setDisplayField('id');
+
+        $this->belongsTo('Forms', [
+            'className' => 'Reports.Forms',
+            'foreignKey' => 'form_id',
+            'joinType' => 'INNER',
+        ]);
+        $this->belongsTo('FormVersions', [
+            'className' => 'Reports.FormVersions',
+            'foreignKey' => 'form_version_id',
+            'joinType' => 'INNER',
+        ]);
+        $this->belongsTo('Obligations', [
+            'className' => 'Reports.Obligations',
+            'foreignKey' => 'obligation_id',
+        ]);
+        $this->belongsTo('Offices', [
+            'className' => 'Officers.Offices',
+            'foreignKey' => 'office_id',
+            'joinType' => 'INNER',
+        ]);
+        $this->belongsTo('Branches', [
+            'className' => 'Branches',
+            'foreignKey' => 'branch_id',
+            'joinType' => 'INNER',
+        ]);
+        $this->belongsTo('Officers', [
+            'className' => 'Officers.Officers',
+            'foreignKey' => 'officer_id',
+        ]);
+        $this->belongsTo('SubmittedBy', [
+            'className' => 'Members',
+            'foreignKey' => 'submitted_by_member_id',
+            'propertyName' => 'submitted_by',
+        ]);
+        $this->belongsTo('ReviewedBy', [
+            'className' => 'Members',
+            'foreignKey' => 'reviewed_by_member_id',
+            'propertyName' => 'reviewed_by',
+        ]);
+        $this->hasMany('SubmissionReferences', [
+            'className' => 'Reports.SubmissionReferences',
+            'foreignKey' => 'submission_id',
+            'sort' => ['SubmissionReferences.position' => 'ASC'],
+            'dependent' => true,
+        ]);
+        $this->hasMany('SubmissionValues', [
+            'className' => 'Reports.SubmissionValues',
+            'foreignKey' => 'submission_id',
+            'dependent' => true,
+        ]);
+        $this->hasMany('SubmissionRevisions', [
+            'className' => 'Reports.SubmissionRevisions',
+            'foreignKey' => 'submission_id',
+            'sort' => ['SubmissionRevisions.revision' => 'ASC'],
+            'dependent' => true,
+        ]);
+        $this->hasMany('ViewLog', [
+            'className' => 'Reports.ViewLog',
+            'foreignKey' => 'submission_id',
+            'dependent' => true,
+        ]);
+
+        $this->setJsonColumnTypesIfPresent(['answers']);
+    }
+}
