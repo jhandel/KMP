@@ -63,22 +63,21 @@ final class MemberSearchProvider extends TableSearchProvider
      */
     protected function matchQuery(Table $table, string $term, Member $viewer): SelectQuery
     {
-        $nameMatches = $this->scaNameContains('Members.sca_name', $term);
+        $nameMatches = $this->everyWord($term, [], ['Members.sca_name']);
 
         // Private fields match only inside the same scope the member API uses, so a hidden
         // email or legal name cannot be confirmed through search results.
         $readablePrivateIds = $viewer->applyScope('viewPii', $table->find()->select(['Members.id']));
-        $privateMatches = [];
-        foreach (self::PRIVATE_FIELDS as $field) {
-            $privateMatches[] = $this->contains($field, $term);
-        }
+        // Every word within the private fields alone, never mixed with the SCA name, so a
+        // private value cannot be confirmed by pairing it with a public one.
+        $privateMatches = $this->everyWord($term, self::PRIVATE_FIELDS);
 
         $query = $table->find();
         // 0: SCA name starts with the text, 1: SCA name contains it, 2: only a private field matched.
         $rank = $query->expr()->case()
             ->when(CaseInsensitiveQuery::startsWith('Members.sca_name', self::literal($term)))
             ->then(0)
-            ->when(['OR' => $nameMatches])
+            ->when($nameMatches)
             ->then(1)
             ->else(self::RANK_PRIVATE_FIELD);
         $query
@@ -93,8 +92,8 @@ final class MemberSearchProvider extends TableSearchProvider
             ->contain(['Branches' => ['fields' => ['Branches.id', 'Branches.name']]])
             ->where([
                 'OR' => [
-                    ...$nameMatches,
-                    ['Members.id IN' => $readablePrivateIds, 'OR' => $privateMatches],
+                    $nameMatches,
+                    ['Members.id IN' => $readablePrivateIds, $privateMatches],
                 ],
             ])
             ->orderBy(['match_rank' => 'ASC', 'Members.sca_name' => 'ASC', 'Members.id' => 'ASC']);

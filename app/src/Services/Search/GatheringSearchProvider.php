@@ -109,10 +109,8 @@ final class GatheringSearchProvider extends TableSearchProvider
             ])
             ->contain(['Branches' => ['fields' => ['Branches.id', 'Branches.name']]])
             ->where([
-                'OR' => [
-                    $this->contains('Gatherings.name', $term),
-                    $this->contains('Gatherings.location', $term),
-                ],
+                // The host branch counts, so "Stargate practice" finds Stargate's practices.
+                $this->everyWord($term, ['Gatherings.name', 'Gatherings.location', 'Branches.name']),
             ]);
 
         $now = DateTime::now();

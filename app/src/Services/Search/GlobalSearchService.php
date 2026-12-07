@@ -93,7 +93,6 @@ final class GlobalSearchService
             new SubmissionSearchProvider(),
             new WarrantSearchProvider(),
             new WarrantRosterSearchProvider(),
-            new NavigationSearchProvider(),
             // Setup records, for members who manage them.
             new AwardSearchProvider(),
             new OfficeSearchProvider(),
@@ -162,6 +161,42 @@ final class GlobalSearchService
     }
 
     /**
+     * The kinds of record this viewer may search, in display order, for the search box's type list.
+     *
+     * Asks no more than a search does: module availability and each provider's
+     * `isAvailableTo()`, which must not query.
+     *
+     * @return list<array{key: string, label: string}>
+     */
+    public function kinds(Member $viewer): array
+    {
+        $kinds = [];
+        foreach ($this->providers as $provider) {
+            $module = $provider->module();
+            if ($module !== null && !ModuleAvailability::enabled($module)) {
+                continue;
+            }
+            if ($provider->isAvailableTo($viewer)) {
+                $kinds[] = ['key' => $provider->key(), 'label' => $provider->label()];
+            }
+        }
+
+        return $kinds;
+    }
+
+    /** Heading of the provider with this key, or null when there is none. */
+    public function label(string $key): ?string
+    {
+        foreach ($this->providers as $provider) {
+            if ($provider->key() === $key) {
+                return $provider->label();
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether a provider with this key exists, for validating a requested filter.
      */
     public function hasProvider(string $key): bool
@@ -202,7 +237,8 @@ final class GlobalSearchService
             if (!$provider->isAvailableTo($viewer)) {
                 continue;
             }
-            if ($suggestions && !$provider->inSuggestions()) {
+            // A kind left to the results page still runs when the viewer picked it.
+            if ($suggestions && $onlyKey === null && !$provider->inSuggestions()) {
                 $resultsPageOnly[] = $provider->label();
                 continue;
             }

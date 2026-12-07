@@ -99,12 +99,11 @@ final class OfficerSearchProvider extends TableSearchProvider
             ])
             ->where([
                 'Officers.status' => ActiveWindowBaseEntity::CURRENT_STATUS,
-                'OR' => [
-                    $this->contains('Offices.name', $term),
-                    $this->contains('Branches.name', $term),
-                    $this->contains('Officers.deputy_description', $term),
-                    ...$this->scaNameContains('Members.sca_name', $term),
-                ],
+                $this->everyWord(
+                    $term,
+                    ['Offices.name', 'Branches.name', 'Officers.deputy_description'],
+                    ['Members.sca_name'],
+                ),
             ]);
 
         return $this->prefixFirst($query, 'Offices.name', $term)

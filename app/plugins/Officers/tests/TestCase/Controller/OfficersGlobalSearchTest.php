@@ -41,6 +41,17 @@ class OfficersGlobalSearchTest extends HttpIntegrationTestCase
         $this->assertResponseContains('Local Seneschal — Barony of Stargate');
     }
 
+    public function testBranchAndOfficeWordsCombine(): void
+    {
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->get('/search/suggest?q=Stargate+Seneschal');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('Local Seneschal — Barony of Stargate');
+        $this->assertResponseNotContains('Kingdom Seneschal — Ansteorra');
+    }
+
     public function testAnEmergencyReplacementIsLabelledER(): void
     {
         $this->getTableLocator()->get('Officers.Officers')->updateAll(

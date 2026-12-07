@@ -11,6 +11,8 @@
  * @var list<\App\Services\Search\SearchGroup> $groups
  * @var bool $truncated True when the suggestions budget skipped kinds of records
  * @var list<string> $resultsPageOnly Kinds searched only on the full results page
+ * @var string|null $onlyKey Kind the member picked in the search box, or null for any
+ * @var string|null $onlyLabel Heading of that kind
  * @var bool $limited
  * @var int $minLength
  *
@@ -27,6 +29,8 @@ if ($limited) {
     $message = __('Too many searches. Wait a moment and try again.');
 } elseif ($term === null) {
     $message = __('Type at least {0} characters to search.', $minLength);
+} elseif ($resultCount === 0 && $onlyLabel !== null) {
+    $message = __('No {0} for "{1}".', $onlyLabel, $term);
 } elseif ($resultCount === 0 && !$truncated && $alsoOnPage === null) {
     $message = __('No results for "{0}".', $term);
 } elseif ($resultCount === 0) {
@@ -101,9 +105,12 @@ if ($limited) {
         <a class="dropdown-item global-search-option border-top" role="option" aria-selected="false"
             id="global-search-option-all"
             href="<?= $this->Url->build([
-                'controller' => 'Search', 'action' => 'index', 'plugin' => null, '?' => ['q' => $term],
+                'controller' => 'Search', 'action' => 'index', 'plugin' => null,
+                '?' => array_filter(['q' => $term, 'type' => $onlyKey]),
             ]) ?>">
-            <?= h(__('See all results for "{0}"', $term)) ?>
+            <?= h($onlyLabel === null
+                ? __('See all results for "{0}"', $term)
+                : __('See all {0} for "{1}"', $onlyLabel, $term)) ?>
             <?php if ($truncated) : ?>
                 <span class="global-search-subtitle"><?= h(__('More kinds of records may match')) ?></span>
             <?php elseif ($alsoOnPage !== null) : ?>

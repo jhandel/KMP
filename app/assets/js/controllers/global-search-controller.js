@@ -17,33 +17,44 @@ const CACHE_TTL_MS = 60000;
  * Answers are kept in memory for a minute, for this page only, so going back to text already
  * searched shows its suggestions without asking the server again.
  *
+ * The type list beside the field narrows the search to one kind of record. Its options (the
+ * kinds this member may search) are loaded the first time the member focuses or points at the
+ * search box, unless the page already rendered them. Changing it searches the current text
+ * again for that kind without moving focus.
+ *
  * Targets:
  * - input: the search field (combobox)
  * - panel: the dropdown that holds the listbox and the empty message
  * - listbox: receives the suggested options
  * - empty: visible message when there is nothing to choose
  * - status: polite live region that announces the outcome
+ * - kind: the type list (optional)
  *
  * Values:
  * - url: suggestions endpoint
  * - minLength: fewest characters that start a search
  * - delay: milliseconds to wait after typing stops
  * - errorMessage: text shown when suggestions cannot be loaded
+ * - kindsUrl: endpoint returning the kinds this member may search, as JSON
+ * - kindsLoaded: true when the page already rendered the type list's options
  */
 class GlobalSearchController extends Controller {
-    static targets = ["input", "panel", "listbox", "empty", "status"]
+    static targets = ["input", "panel", "listbox", "empty", "status", "kind"]
 
     static values = {
         url: String,
         minLength: { type: Number, default: 2 },
         delay: { type: Number, default: 250 },
         errorMessage: { type: String, default: "Search is not available right now. Try again." },
+        kindsUrl: String,
+        kindsLoaded: { type: Boolean, default: false },
     }
 
     connect() {
         this.lifecycle = createControllerScope();
         this.activeIndex = -1;
         this.loadedTerm = null;
+        this.loadedKind = null;
         this.responses = new Map();
         this.lifecycle.listen(document, "keydown", event => this.focusShortcut(event));
         this.lifecycle.listen(document, "click", event => {
@@ -77,43 +88,45 @@ class GlobalSearchController extends Controller {
             this.reset();
             return;
         }
-        const cached = this.cached(term);
+        const kind = this.kind();
+        const cached = this.cached(this.cacheKey(term, kind));
         if (cached !== null) {
             this.request = null;
             this.inputTarget.removeAttribute("aria-busy");
-            this.render(cached, term);
+            this.render(cached, term, kind);
             return;
         }
-        this.timer = this.lifecycle.setTimeout(() => this.load(term), this.delayValue);
+        this.timer = this.lifecycle.setTimeout(() => this.load(term, kind), this.delayValue);
     }
 
     /** Load suggestions, ignoring any answer that a newer search has replaced. */
-    async load(term) {
+    async load(term, kind = this.kind()) {
         const request = new AbortController();
         this.request = request;
         this.inputTarget.setAttribute("aria-busy", "true");
         try {
             const url = new URL(this.urlValue, window.location.href);
             url.searchParams.set("q", term);
+            if (kind !== "") url.searchParams.set("type", kind);
             const response = await this.lifecycle.fetch(url, {
                 headers: { Accept: "text/html", "X-Requested-With": "XMLHttpRequest" },
                 credentials: "same-origin",
                 signal: request.signal,
             });
             const html = response.ok || response.status === 429 ? await response.text() : "";
-            if (this.request !== request || term !== this.term()) return;
-            if (response.ok) this.remember(term, html);
-            this.render(html, term);
+            if (this.request !== request || term !== this.term() || kind !== this.kind()) return;
+            if (response.ok) this.remember(this.cacheKey(term, kind), html);
+            this.render(html, term, kind);
         } catch (error) {
             if (error?.name === "AbortError" || this.request !== request) return;
-            this.render("", term);
+            this.render("", term, kind);
         } finally {
             if (this.request === request) this.inputTarget.removeAttribute("aria-busy");
         }
     }
 
     /** Show the server-rendered options, or a message when there are none. */
-    render(html, term) {
+    render(html, term, kind = this.kind()) {
         const template = document.createElement("template");
         template.innerHTML = html;
         const results = template.content.querySelector("[data-global-search-results]");
@@ -123,6 +136,7 @@ class GlobalSearchController extends Controller {
         this.activeIndex = -1;
         this.inputTarget.removeAttribute("aria-activedescendant");
         this.loadedTerm = term;
+        this.loadedKind = kind;
         this.statusTarget.textContent = message;
 
         const hasOptions = this.options().length > 0;
@@ -134,9 +148,40 @@ class GlobalSearchController extends Controller {
 
     /** Reopen the suggestions already loaded for the current text. */
     reopen() {
-        if (this.loadedTerm !== null && this.loadedTerm === this.term() && this.options().length > 0) {
+        if (this.isCurrent() && this.options().length > 0) {
             this.panelTarget.classList.add("show");
             this.inputTarget.setAttribute("aria-expanded", "true");
+        } else if (this.loadedTerm !== null && !this.isCurrent()) {
+            this.queue();
+        }
+    }
+
+    /** Search the current text again for the kind just picked. Focus stays on the list. */
+    changeKind() {
+        this.queue();
+    }
+
+    /** Fill the type list with the kinds this member may search, once per page. */
+    async loadKinds() {
+        if (this.kindsLoadedValue || this.kindsRequest || !this.hasKindTarget || !this.kindsUrlValue) return;
+        this.kindsRequest = true;
+        try {
+            const response = await this.lifecycle.fetch(new URL(this.kindsUrlValue, window.location.href), {
+                headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+                credentials: "same-origin",
+            });
+            if (!response.ok) return;
+            const { kinds } = await response.json();
+            if (!Array.isArray(kinds)) return;
+            const select = this.kindTarget;
+            const chosen = select.value;
+            const any = select.options[0];
+            select.replaceChildren(any, ...kinds.map(({ key, label }) => new Option(label, key, false, key === chosen)));
+            this.kindsLoadedValue = true;
+        } catch (error) {
+            // The list stays at "Any"; the next focus tries again.
+        } finally {
+            this.kindsRequest = false;
         }
     }
 
@@ -147,7 +192,7 @@ class GlobalSearchController extends Controller {
         switch (event.key) {
             case "ArrowDown":
             case "ArrowUp": {
-                if (options.length === 0 || this.loadedTerm !== this.term()) return;
+                if (options.length === 0 || !this.isCurrent()) return;
                 event.preventDefault();
                 if (!open) this.reopen();
                 const step = event.key === "ArrowDown" ? 1 : -1;
@@ -214,6 +259,7 @@ class GlobalSearchController extends Controller {
         this.emptyTarget.hidden = true;
         this.statusTarget.textContent = "";
         this.loadedTerm = null;
+        this.loadedKind = null;
         this.inputTarget.removeAttribute("aria-busy");
     }
 
@@ -239,6 +285,20 @@ class GlobalSearchController extends Controller {
 
     term() {
         return this.inputTarget.value.trim().replace(/\s+/g, " ");
+    }
+
+    /** Key of the kind picked in the type list, or "" for any. */
+    kind() {
+        return this.hasKindTarget ? this.kindTarget.value : "";
+    }
+
+    /** Whether the loaded suggestions are for the text and kind now chosen. */
+    isCurrent() {
+        return this.loadedTerm !== null && this.loadedTerm === this.term() && this.loadedKind === this.kind();
+    }
+
+    cacheKey(term, kind = this.kind()) {
+        return `${kind}\n${term}`;
     }
 
     options() {

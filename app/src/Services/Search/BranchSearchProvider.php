@@ -52,10 +52,7 @@ final class BranchSearchProvider extends TableSearchProvider
         $query = $table->find()
             ->select(['Branches.id', 'Branches.public_id', 'Branches.name', 'Branches.type', 'Branches.location'])
             ->where([
-                'OR' => [
-                    $this->contains('Branches.name', $term),
-                    $this->contains('Branches.location', $term),
-                ],
+                $this->everyWord($term, ['Branches.name', 'Branches.location']),
             ]);
 
         return $this->prefixFirst($query, 'Branches.name', $term)

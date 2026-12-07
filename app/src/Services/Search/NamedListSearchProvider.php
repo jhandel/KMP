@@ -74,17 +74,17 @@ abstract class NamedListSearchProvider extends TableSearchProvider
     {
         $alias = $table->getAlias();
         $select = [$alias . '.id'];
-        $conditions = [];
+        $searched = [];
         foreach ($this->fields() as $field) {
             $select[] = $alias . '.' . $field;
-            $conditions[] = $this->contains($alias . '.' . $field, $term);
+            $searched[] = $alias . '.' . $field;
         }
         if ($table->hasField('branch_id')) {
             // The view policy decides by branch for these records.
             $select[] = $alias . '.branch_id';
         }
 
-        $query = $this->related($table->find()->select($select))->where(['OR' => $conditions]);
+        $query = $this->related($table->find()->select($select))->where([$this->everyWord($term, $searched)]);
         if ($table->hasField('deleted') && !$table->hasBehavior('Trash')) {
             $query->where([$alias . '.deleted IS' => null]);
         }

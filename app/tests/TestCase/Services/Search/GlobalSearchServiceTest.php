@@ -202,6 +202,35 @@ class GlobalSearchServiceTest extends BaseTestCase
         $this->assertSame([], $page->resultsPageOnly);
     }
 
+    public function testAKindLeftToTheResultsPageRunsInTheBoxWhenPicked(): void
+    {
+        $service = new GlobalSearchService([
+            $this->provider('upcoming', ['Next practice']),
+            $this->provider('past', ['Last coronation'], suggests: false),
+        ]);
+
+        $outcome = $service->search('term', new Member(), 5, 'past', suggestions: true);
+
+        $this->assertSame(['past'], array_column($outcome->groups, 'key'));
+        $this->assertSame([], $outcome->resultsPageOnly);
+    }
+
+    public function testKindsListsWhatTheViewerMaySearchInOrder(): void
+    {
+        $service = new GlobalSearchService([
+            $this->provider('first', []),
+            $this->provider('admin-only', [], available: false),
+            $this->provider('past', [], suggests: false),
+        ]);
+
+        $this->assertSame(
+            [['key' => 'first', 'label' => 'First'], ['key' => 'past', 'label' => 'Past']],
+            $service->kinds(new Member()),
+        );
+        $this->assertSame('First', $service->label('first'));
+        $this->assertNull($service->label('missing'));
+    }
+
     public function testQueriesRunUnderAStatementTimeoutThatIsRestoredAfterwards(): void
     {
         $connection = $this->separateConnection();
@@ -253,7 +282,7 @@ class GlobalSearchServiceTest extends BaseTestCase
         );
 
         $this->assertSame(array_values(array_unique($keys)), $keys);
-        foreach (['members', 'officers', 'recommendations', 'submitted-reports', 'pages', 'roles'] as $key) {
+        foreach (['members', 'officers', 'recommendations', 'submitted-reports', 'roles'] as $key) {
             $this->assertContains($key, $keys);
         }
     }

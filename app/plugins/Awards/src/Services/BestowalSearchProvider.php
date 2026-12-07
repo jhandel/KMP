@@ -83,7 +83,7 @@ final class BestowalSearchProvider extends TableSearchProvider
                 'Bestowals.created',
             ])
             ->contain(['Awards' => ['fields' => ['Awards.id', 'Awards.name', 'Awards.branch_id']]])
-            ->where(['OR' => $this->scaNameContains('Bestowals.member_sca_name', $term)]);
+            ->where([$this->everyWord($term, [], ['Bestowals.member_sca_name'])]);
 
         return $this->prefixFirst($query, 'Bestowals.member_sca_name', $term)
             ->orderBy(['Bestowals.created' => 'DESC', 'Bestowals.id' => 'DESC']);

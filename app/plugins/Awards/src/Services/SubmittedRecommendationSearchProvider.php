@@ -99,10 +99,7 @@ final class SubmittedRecommendationSearchProvider extends TableSearchProvider
             ])
             ->contain(['Awards' => ['fields' => ['Awards.id', 'Awards.name']]])
             ->where([
-                'OR' => [
-                    ...$this->scaNameContains('Recommendations.member_sca_name', $term),
-                    $this->contains('Awards.name', $term),
-                ],
+                $this->everyWord($term, ['Awards.name'], ['Recommendations.member_sca_name']),
             ]);
 
         return $this->prefixFirst($query, 'Recommendations.member_sca_name', $term)

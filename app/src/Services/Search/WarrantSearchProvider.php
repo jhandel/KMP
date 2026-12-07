@@ -95,12 +95,7 @@ final class WarrantSearchProvider extends TableSearchProvider
                     ['Warrants.status' => Warrant::CURRENT_STATUS, 'Warrants.expires_on >=' => $today],
                 ],
             ])
-            ->where([
-                'OR' => [
-                    $this->contains('Warrants.name', $term),
-                    ...$this->scaNameContains('Members.sca_name', $term),
-                ],
-            ]);
+            ->where([$this->everyWord($term, ['Warrants.name'], ['Members.sca_name'])]);
 
         return $this->prefixFirst($query, 'Warrants.name', $term)
             ->orderBy(['Warrants.start_on' => 'DESC', 'Warrants.id' => 'DESC']);

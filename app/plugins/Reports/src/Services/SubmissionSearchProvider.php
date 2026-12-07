@@ -94,12 +94,11 @@ final class SubmissionSearchProvider extends TableSearchProvider
             ])
             ->where([
                 'Submissions.status !=' => Submission::STATUS_DRAFT,
-                'OR' => [
-                    $this->contains('Forms.name', $term),
-                    $this->contains('Offices.name', $term),
-                    $this->contains('Branches.name', $term),
-                    ...$this->scaNameContains('SubmittedBy.sca_name', $term),
-                ],
+                $this->everyWord(
+                    $term,
+                    ['Forms.name', 'Offices.name', 'Branches.name'],
+                    ['SubmittedBy.sca_name'],
+                ),
             ]);
 
         return $this->prefixFirst($query, 'Forms.name', $term)

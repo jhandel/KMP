@@ -124,6 +124,35 @@ abstract class TableSearchProvider implements SearchProviderInterface
     }
 
     /**
+     * Condition that every word of the term appears in at least one of the fields.
+     *
+     * Words may come in any order and match different fields, so "Stargate practice" finds a
+     * practice hosted by the Barony of Stargate. Stop words and punctuation are dropped first
+     * ({@see \App\Services\Search\SearchWords}).
+     *
+     * @param string $term Search text.
+     * @param list<string> $fields Trusted plain-text field identifiers.
+     * @param list<string> $scaNameFields Trusted SCA name field identifiers (thorn and "th" aware).
+     * @return array<string, mixed> One condition for `where()`.
+     */
+    protected function everyWord(string $term, array $fields, array $scaNameFields = []): array
+    {
+        $everyWord = [];
+        foreach (SearchWords::of($term) as $word) {
+            $anyField = [];
+            foreach ($fields as $field) {
+                $anyField[] = $this->contains($field, $word);
+            }
+            foreach ($scaNameFields as $field) {
+                array_push($anyField, ...$this->scaNameContains($field, $word));
+            }
+            $everyWord[] = ['OR' => $anyField];
+        }
+
+        return ['AND' => $everyWord];
+    }
+
+    /**
      * Case-insensitive "contains" condition that treats the term as literal text.
      *
      * @return array<string, string|\Cake\Database\ExpressionInterface>

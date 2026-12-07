@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Model\Entity\Member;
 use App\Services\Search\GlobalSearchService;
 use App\Services\Search\SearchBudget;
 use App\Services\Search\SearchOutcome;
@@ -11,7 +12,7 @@ use Cake\Http\Response;
 use Cake\Log\Log;
 
 /**
- * Global search: one box that finds members, officers, gatherings, reports, pages, and more.
+ * Global search: one box that finds members, officers, gatherings, reports, and more.
  *
  * Results are private to the signed-in member, so responses are never cached or shared.
  */
@@ -23,12 +24,15 @@ class SearchController extends AppController
     /** Full results page. `type` narrows the page to one kind of record. */
     public function index(GlobalSearchService $search, RequestRateLimiter $rateLimiter): ?Response
     {
-        $type = $this->request->getQuery('type');
-        $onlyKey = is_string($type) && $search->hasProvider($type) ? $type : null;
+        $onlyKey = $this->requestedKind($search);
         $this->runSearch($search, $rateLimiter, GlobalSearchService::PAGE_LIMIT, $onlyKey, null);
         $this->set('onlyKey', $onlyKey);
-        // The header search box keeps the text, so the member can change it and search again.
-        $this->set('globalSearchTerm', $this->viewBuilder()->getVar('typedTerm'));
+        // The header search box keeps the text and kind, so the member can change them and search again.
+        $this->set([
+            'globalSearchTerm' => $this->viewBuilder()->getVar('typedTerm'),
+            'globalSearchType' => $onlyKey,
+            'globalSearchKinds' => $search->kinds($this->viewer()),
+        ]);
 
         return null;
     }
@@ -37,16 +41,52 @@ class SearchController extends AppController
     public function suggest(GlobalSearchService $search, RequestRateLimiter $rateLimiter): ?Response
     {
         $this->viewBuilder()->setLayout('ajax');
+        $onlyKey = $this->requestedKind($search);
         $this->runSearch(
             $search,
             $rateLimiter,
             GlobalSearchService::SUGGEST_LIMIT,
-            null,
+            $onlyKey,
             SearchBudget::suggestions(),
             true,
         );
+        $this->set(['onlyKey' => $onlyKey, 'onlyLabel' => $onlyKey === null ? null : $search->label($onlyKey)]);
 
         return null;
+    }
+
+    /**
+     * The kinds of record the viewer may search, for the search box's type list, as JSON.
+     *
+     * Loaded when the member first uses the search box, so ordinary pages do not pay for it.
+     */
+    public function kinds(GlobalSearchService $search): Response
+    {
+        $this->request->allowMethod(['get']);
+        $this->authorizeCurrentUrl();
+
+        return $this->response
+            ->withHeader('Cache-Control', 'no-store, private')
+            ->withHeader('Vary', 'Cookie')
+            ->withType('application/json')
+            ->withStringBody((string)json_encode(['kinds' => $search->kinds($this->viewer())]));
+    }
+
+    /** The `type` filter from the address, when it names a kind of record. */
+    private function requestedKind(GlobalSearchService $search): ?string
+    {
+        $type = $this->request->getQuery('type');
+
+        return is_string($type) && $type !== '' && $search->hasProvider($type) ? $type : null;
+    }
+
+    /** The signed-in member searching. */
+    private function viewer(): Member
+    {
+        $viewer = $this->request->getAttribute('identity');
+        assert($viewer instanceof Member);
+
+        return $viewer;
     }
 
     /**
@@ -71,8 +111,7 @@ class SearchController extends AppController
         $outcome = new SearchOutcome();
         $limited = false;
         if ($term !== null) {
-            /** @var \App\Model\Entity\Member $viewer */
-            $viewer = $this->request->getAttribute('identity');
+            $viewer = $this->viewer();
             $attempt = $rateLimiter->attempt(
                 RequestRateLimiter::BUCKET_GLOBAL_SEARCH,
                 (string)$viewer->getIdentifier(),

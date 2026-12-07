@@ -1,14 +1,19 @@
 # Global search
 
 One search box in the page header finds members, officers, gatherings, branches, award recommendations and bestowals,
-the recommendations a member sent, submitted reports, warrants, menu pages, and the setup records that administrators
+the recommendations a member sent, submitted reports, warrants, and the setup records that administrators
 manage. It runs inside the kingdom's own PostgreSQL database on the request's tenant connection, so there is no search
 service, no index to keep in sync, and no copy of member data outside the database.
 
 ## How a search runs
 
 1. `templates/element/search/global_search_box.php` renders the header form. It is an ARIA combobox driven by
-   `global-search-controller.js`, and without JavaScript it submits to the results page.
+   `global-search-controller.js`, and without JavaScript it submits to the results page. A type list beside the
+   field ("Any", then each kind the member may search, from `GlobalSearchService::kinds()`) narrows both the
+   suggestions and the results page with `type=<provider key>`; choosing one kind runs only that provider, so it
+   is also cheaper. The results page renders the list; other pages load it from `Search/kinds` (JSON) the first time
+   the member focuses or points at the search box, so ordinary pages pay nothing for it. A kind left to the results
+   page (Past gatherings) still runs in the box when picked.
 2. `SearchController::suggest` returns listbox options for the box; `SearchController::index` renders the full
    results page ("Search Results") at `/search?q=...`, optionally narrowed with `type=<provider key>`. The page has
    no search form of its own: it sets `globalSearchTerm`, so the header box keeps the text for searching again.
@@ -31,15 +36,14 @@ Search text shorter than 2 characters searches nothing. Each member may run 120 
 | --- | --- | --- | --- | --- |
 | Members | `MemberSearchProvider` | Members list `index` and scope | SCA name; legal name, email and membership number only within `viewPii` | Member page |
 | Officers | `Officers\Services\OfficerSearchProvider` | Every signed-in member, as the branch Officers tab | Office, branch, holder's SCA name, deputy description; current officers only | Branch page, Officers tab |
-| Upcoming gatherings | `GatheringSearchProvider` | Gatherings list (every signed-in member); not yet over | Name, location | Gathering page, else its public page |
-| Past gatherings | `GatheringSearchProvider(past: true)` | The same, once over; full results page only | Name, location | Gathering page, else its public page |
+| Upcoming gatherings | `GatheringSearchProvider` | Gatherings list (every signed-in member); not yet over | Name, location, host branch | Gathering page, else its public page |
+| Past gatherings | `GatheringSearchProvider(past: true)` | The same, once over; full results page only | Name, location, host branch | Gathering page, else its public page |
 | Branches | `BranchSearchProvider` | Every signed-in member | Name, location | Branch page |
 | Award recommendations | `Awards\Services\RecommendationSearchProvider` | Recommendations list `index` and scope | Recipient's SCA name | Recommendation |
 | Recommendations I submitted | `Awards\Services\SubmittedRecommendationSearchProvider` | Every signed-in member, only their own submissions, as their Submitted Award Recs tab | Recipient's SCA name, award name; shows recipient, award and date sent only, never state or reason | The viewer's Submitted Award Recs tab |
 | Bestowals | `Awards\Services\BestowalSearchProvider` | Bestowals list `index` and scope | Recipient's SCA name | Bestowal |
 | Submitted reports | `Reports\Services\SubmissionSearchProvider` | Every signed-in member, within `SubmissionsTablePolicy::scopeIndex`; never drafts | Form, office, branch, filer's SCA name | Report |
 | Warrants | `WarrantSearchProvider` | Warrants list (`index` on the table and on a warrant) | Warrant name, holder's SCA name; pending, current and upcoming only | Its roster, else the member |
-| Menu pages | `NavigationSearchProvider` | Items in the viewer's own menu | Label | The page |
 | Setup records | `NamedListSearchProvider` subclasses | Holders of that list's `index` grant | Name (and short identifiers) | Record page |
 
 Setup records are warrant rosters, awards, offices, activities, roles, permissions, gathering types, gathering
@@ -60,7 +64,8 @@ email template subjects and bodies, report form recipients, rules and routing, a
 | Authorizations | No general list: they show per member behind that member's `view` check. Find the member. |
 | Notes, RSVPs, gathering staff, approvals, to-dos | Per-row or owner-only visibility; no list page to mirror. |
 | App settings | The list's own search matches masked secret values. |
-| Compliance, warrant periods | No record page; the Compliance page is found through menu search. |
+| Compliance, warrant periods | No record page to link to. |
+| Menu pages | Members find pages through the menu; search is for records. |
 | Service principals, backups, workflows, platform admin | Integration credentials, super-user tools, or outside the kingdom's database. |
 
 ## Security rules
@@ -100,15 +105,17 @@ Every provider must follow these. They are the reason search needs no access rul
    - A list with no row scope that is not a simple named list: extend `TableSearchProvider` and override `scope()`
      to return the query unchanged. The default scope filters by `Branches.id` and fails on a table that is not
      joined to branches.
-   - Records that are not rows of one table: implement `SearchProviderInterface` (see `NavigationSearchProvider`).
+   - Records that are not rows of one table: implement `SearchProviderInterface` directly.
 
    Say in the class docblock which rule it mirrors and why, whenever it is not the default.
 3. **Pick fields.** Match names and short identifiers, never long free text, reasons, notes, answers, or secrets.
-   Use `contains()` for plain text and `scaNameContains()` for SCA names. Show only what the list page shows.
+   Match with `everyWord($term, $fields, $scaNameFields)` so each typed word may hit any field; use
+   `scaNameContains()` and `contains()` only for single-field checks such as ranking. Show only what the list page
+   shows.
 4. **Keep it to one query.** Load everything a result shows in `matchQuery()` with `contain()` and selected
    fields. `canSearch()` must not query; `toHit()` may call `checkCan('view', $row)` and nothing else that queries.
 5. **Register it.** For a module, return the module name from `module()`; `GlobalSearchService` decides whether the
-   module is on. Add the class to `GlobalSearchService::providers()`: everyday records before menu pages, setup
+   module is on. Add the class to `GlobalSearchService::providers()`: everyday records first, setup
    records after. Order is also the suggestions priority. There is no registry.
 6. **Test it.** `SearchProviderContractTest` covers every listed provider automatically: icon and module, which
    kinds a member with no roles may use (adding a key to `OPEN_TO_EVERY_MEMBER` is a security decision), branch-scoped
@@ -122,8 +129,8 @@ Every provider must follow these. They are the reason search needs no access rul
 Measured on the development stack (about 1,500 members; Xdebug on, OPcache off), one provider's query takes
 0.05–3 ms and adds about 4–5 ms to a request, and the request itself costs about 25–35 ms before any provider runs.
 A provider the viewer cannot use costs nothing: its check is answered from the permissions already loaded, before
-any query. A member with no roles runs 7 providers on the results page and 6 in the search box; an administrator runs up
-to 28. On the same stack the
+any query. A member with no roles runs 6 providers on the results page and 5 in the search box; an administrator runs up
+to 27. On the same stack the
 suggestions request averaged 56 ms with 6 providers and 89 ms with 26 (December 2026, a mix of administrator and
 member searches, measured server-side by the request metrics).
 
@@ -165,6 +172,16 @@ When to do more, in order:
 Providers match with `CaseInsensitiveQuery`, so text is case-insensitive and SCA names also ignore accents and
 thorn/"th" spelling. Wildcard characters in the search text match literally. Matches that start with the search text
 sort first.
+
+Each word of the search text must appear somewhere in the record, in any order and in any of the provider's searched
+fields (`TableSearchProvider::everyWord()`). `SearchWords` makes the words: it splits on spaces, commas, semicolons,
+slashes and bars, drops punctuation at the ends of a word (keeping it inside, so "Queen's" and email addresses stay
+whole), drops common English stop words such as "the", "of" and "and" (but not name particles like "de" or "von"),
+and keeps at most six. Search operators (`+`, `-`, quotes) have no special meaning. So "Stargate practice" finds practices hosted by the
+Barony of Stargate, "Stargate seneschal" finds that branch's seneschal, and "Demoer Agatha" finds "Agatha Local MoAS
+Demoer". A member's private fields are matched as their own set: every word must appear in the legal name, email, or
+membership number, never some words there and the rest in the SCA name, so a public word cannot help confirm a
+private value. Gatherings also match their host branch's name.
 
 Gatherings sort by time instead, because a member searching for one usually wants the next one. Upcoming gatherings
 (not yet over, so one under way counts) come soonest first. Only the next occurrence of a repeating gathering (same

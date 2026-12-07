@@ -24,4 +24,10 @@ class SearchControllerPolicy extends BasePolicy
     {
         return $this->canIndex($user, $resource, ...$optionalArgs);
     }
+
+    /** Allow the list of kinds the viewer may search. Each kind is still checked when searched. */
+    public function canKinds(KmpIdentityInterface $user, mixed $resource, ...$optionalArgs): bool
+    {
+        return $this->canIndex($user, $resource, ...$optionalArgs);
+    }
 }

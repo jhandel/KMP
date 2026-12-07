@@ -53,15 +53,15 @@ class SearchControllerTest extends HttpIntegrationTestCase
         $this->assertResponseNotContains('Matches private details');
     }
 
-    public function testSuggestionsFindAPageFromTheMenu(): void
+    public function testMenuPagesAreNotSearched(): void
     {
         $this->authenticateAsSuperUser();
 
         $this->get('/search/suggest?q=App+Settings');
 
         $this->assertResponseOk();
-        $this->assertResponseContains('id="global-search-group-pages"');
-        $this->assertResponseContains('App Settings');
+        $this->assertResponseNotContains('id="global-search-group-pages"');
+        $this->assertResponseNotContains('/app-settings"');
     }
 
     public function testShortTextSearchesNothing(): void
@@ -131,6 +131,84 @@ class SearchControllerTest extends HttpIntegrationTestCase
 
         $this->assertResponseOk();
         $this->assertResponseNotContains('global-search-group-');
+    }
+
+    public function testKindsListOnlyWhatTheMemberMaySearch(): void
+    {
+        $this->get('/search/kinds');
+        $this->assertRedirectContains('/members/login');
+
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+        $this->get('/search/kinds');
+
+        $this->assertResponseOk();
+        $this->assertHeader('Cache-Control', 'no-store, private');
+        $this->assertContentType('application/json');
+        $keys = array_column(json_decode((string)$this->_response->getBody(), true)['kinds'], 'key');
+        $this->assertContains('gatherings', $keys);
+        $this->assertContains('past-gatherings', $keys);
+        $this->assertNotContains('members', $keys);
+        $this->assertNotContains('roles', $keys);
+    }
+
+    public function testSuggestionsCanBeNarrowedToOneKind(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=Stargate&type=branches');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="global-search-group-branches"');
+        $this->assertResponseNotContains('id="global-search-group-officers"');
+        $this->assertResponseContains('See all Branches for &quot;Stargate&quot;');
+        $this->assertResponseContains('q=Stargate&amp;type=branches');
+    }
+
+    public function testPastGatheringsShowInTheBoxWhenPicked(): void
+    {
+        $gatherings = TableRegistry::getTableLocator()->get('Gatherings');
+        $gathering = $gatherings->find()->where(['end_date <' => DateTime::now()])->firstOrFail();
+        $gathering->set('name', 'Zephyr Bygone Revel');
+        $gatherings->saveOrFail($gathering, ['checkRules' => false]);
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=Zephyr+Bygone&type=past-gatherings');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="global-search-group-past-gatherings"');
+        $this->assertResponseContains('Zephyr Bygone Revel');
+    }
+
+    public function testAKindWithNoMatchesSaysSo(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=zzqqxxnomatch&type=branches');
+
+        $this->assertResponseContains('No Branches for &quot;zzqqxxnomatch&quot;.');
+    }
+
+    public function testTheResultsPageKeepsThePickedKindInTheHeader(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search?q=Stargate&type=branches');
+
+        $this->assertResponseOk();
+        $this->assertResponseRegExp('/<option value="branches" selected>\s*Branches\s*<\/option>/');
+        $this->assertResponseContains('<option value="past-gatherings">');
+        $this->assertResponseContains('data-global-search-kinds-loaded-value="true"');
+    }
+
+    public function testOtherPagesLoadTheKindsLater(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/branches');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('data-global-search-kinds-loaded-value="false"');
+        $this->assertResponseNotContains('<option value="branches"');
     }
 
     public function testResultsPageListsGroupsWithHeadings(): void
@@ -217,6 +295,38 @@ class SearchControllerTest extends HttpIntegrationTestCase
         $this->assertResponseNotContains('id="global-search-group-members"');
     }
 
+    public function testALegalNameMatchesAcrossFirstAndLastNameButNeverMixedWithTheScaName(): void
+    {
+        $members = TableRegistry::getTableLocator()->get('Members');
+        $agatha = $members->get(self::TEST_MEMBER_AGATHA_ID);
+        $agatha->set(['first_name' => 'Zelda', 'last_name' => 'Quillfeather']);
+        $members->saveOrFail($agatha, ['checkRules' => false, 'validate' => false]);
+
+        $this->authenticateAsSuperUser();
+        $this->get('/search/suggest?q=Quillfeather+Zelda');
+        $this->assertResponseContains('Agatha Local MoAS Demoer');
+        $this->assertResponseContains('Matches private details');
+
+        // One public word and one private word must not combine into a match.
+        $this->get('/search/suggest?q=MoAS+Quillfeather');
+        $this->assertResponseNotContains('Agatha Local MoAS Demoer');
+
+        $this->authenticateAsMember(self::TEST_MEMBER_EIRIK_ID);
+        $this->get('/search/suggest?q=Zelda+Quillfeather');
+        $this->assertResponseNotContains('Agatha Local MoAS Demoer');
+        $this->get('/search/suggest?q=MoAS+Quillfeather');
+        $this->assertResponseNotContains('Agatha Local MoAS Demoer');
+    }
+
+    public function testScaNameWordsMatchInAnyOrderAndWithWordsBetween(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=Demoer+Agatha');
+
+        $this->assertResponseContains('Agatha Local MoAS Demoer');
+    }
+
     public function testAMemberWithoutTheMembersListFindsNoOtherMembers(): void
     {
         $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
@@ -227,16 +337,6 @@ class SearchControllerTest extends HttpIntegrationTestCase
         $this->assertResponseNotContains('id="global-search-group-members"');
         $this->assertResponseNotContains('/members/view/' . self::TEST_MEMBER_BRYCE_ID . '"');
         // His office is public on the branch Officers tab, so he may still appear as an officer.
-    }
-
-    public function testAMemberOnlyFindsPagesTheirMenuShows(): void
-    {
-        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
-
-        $this->get('/search/suggest?q=App+Settings');
-
-        $this->assertResponseOk();
-        $this->assertResponseNotContains('id="global-search-group-pages"');
     }
 
     public function testAGatheringTheViewerCannotOpenHasNoLink(): void

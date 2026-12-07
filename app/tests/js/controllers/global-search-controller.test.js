@@ -76,7 +76,7 @@ describe('GlobalSearchController', () => {
 
     test('registers on window.Controllers with its targets', () => {
         expect(window.Controllers['global-search']).toBe(GlobalSearchController);
-        expect(GlobalSearchController.targets).toEqual(['input', 'panel', 'listbox', 'empty', 'status']);
+        expect(GlobalSearchController.targets).toEqual(['input', 'panel', 'listbox', 'empty', 'status', 'kind']);
     });
 
     test('does not search until the minimum length is typed', async () => {
@@ -271,5 +271,101 @@ describe('GlobalSearchController', () => {
         controller.disconnect();
         expect(shortcut().defaultPrevented).toBe(false);
         expect(document.activeElement).not.toBe(controller.inputTarget);
+    });
+
+    describe('type list', () => {
+        const KINDS = { kinds: [{ key: 'gatherings', label: 'Upcoming gatherings' }, { key: 'branches', label: 'Branches' }] };
+        let select;
+
+        beforeEach(() => {
+            select = document.createElement('select');
+            select.innerHTML = '<option value="">Any</option>';
+            controller.element.prepend(select);
+            controller.hasKindTarget = true;
+            controller.kindTarget = select;
+            controller.kindsUrlValue = '/search/kinds';
+            controller.kindsLoadedValue = false;
+        });
+
+        const choose = key => {
+            if (![...select.options].some(option => option.value === key)) select.add(new Option(key, key));
+            select.value = key;
+        };
+
+        test('sends the picked kind and keeps answers apart per kind', async () => {
+            type('ad');
+            await settle();
+            choose('branches');
+            controller.changeKind();
+            await settle();
+
+            expect(window.fetch).toHaveBeenCalledTimes(2);
+            expect(window.fetch.mock.calls[0][0].searchParams.has('type')).toBe(false);
+            expect(window.fetch.mock.calls[1][0].searchParams.get('type')).toBe('branches');
+
+            choose('');
+            controller.changeKind();
+            await settle();
+            expect(window.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('an answer for a kind no longer picked is discarded', async () => {
+            let finish;
+            window.fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+            choose('branches');
+            type('ad');
+            jest.runOnlyPendingTimers();
+            choose('');
+            finish({ ok: true, status: 200, text: () => Promise.resolve(RESULTS) });
+            for (let i = 0; i < 6; i++) await Promise.resolve();
+
+            expect(controller.options()).toHaveLength(0);
+        });
+
+        test('focusing the field after changing kind searches again', async () => {
+            type('ad');
+            await settle();
+            select.value = 'branches';
+            choose('branches');
+
+            controller.reopen();
+            await settle();
+
+            expect(window.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        test('loads the kinds once, keeping the current choice', async () => {
+            choose('branches');
+            window.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(KINDS) }));
+
+            await controller.loadKinds();
+            await controller.loadKinds();
+
+            expect(window.fetch).toHaveBeenCalledTimes(1);
+            expect(window.fetch.mock.calls[0][0].pathname).toBe('/search/kinds');
+            expect([...select.options].map(option => option.value)).toEqual(['', 'gatherings', 'branches']);
+            expect(select.value).toBe('branches');
+            expect(select.options[1].textContent).toBe('Upcoming gatherings');
+        });
+
+        test('does not ask for kinds the page already rendered', async () => {
+            controller.kindsLoadedValue = true;
+
+            await controller.loadKinds();
+
+            expect(window.fetch).not.toHaveBeenCalled();
+        });
+
+        test('a failed kinds request leaves the list at Any and tries again later', async () => {
+            window.fetch = jest.fn()
+                .mockImplementationOnce(() => Promise.resolve({ ok: false, json: () => Promise.resolve({}) }))
+                .mockImplementationOnce(() => Promise.resolve({ ok: true, json: () => Promise.resolve(KINDS) }));
+
+            await controller.loadKinds();
+            expect(select.options).toHaveLength(1);
+
+            await controller.loadKinds();
+            expect(select.options).toHaveLength(3);
+        });
     });
 });

@@ -64,6 +64,18 @@ class GatheringSearchProviderTest extends BaseTestCase
         $this->assertSame([$stargate, $kingdom, $stargateLater], $this->resultIds('Quokka'));
     }
 
+    public function testEveryWordMustMatchInAnyOrderAndTheHostBranchCounts(): void
+    {
+        $stargatePractice = $this->gathering('Quokka Practice', 3);
+        $this->gathering('Quokka Practice', 4, branchId: self::KINGDOM_BRANCH_ID);
+        $this->gathering('Quokka Revel', 5);
+
+        $this->assertSame([$stargatePractice], $this->resultIds('Stargate Quokka Practice'));
+        $this->assertSame([$stargatePractice], $this->resultIds('practice  STARGATE quokka'));
+        $this->assertSame([], $this->resultIds('Stargate Quokka Zeppelin'));
+        $this->assertSame([$stargatePractice], $this->resultIds('"Quokka practice" at the Barony of Stargate!'));
+    }
+
     /**
      * @return list<string> Public ids of the results, in order.
      */

@@ -38,7 +38,6 @@ class SearchProviderContractTest extends BaseTestCase
         'branches',
         'my-recommendations',
         'submitted-reports',
-        'pages',
     ];
 
     /** Members whose grants are limited to some branches. */

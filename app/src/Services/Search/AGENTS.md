@@ -12,7 +12,7 @@ search from showing anything a member could not already find on a list page.
 - `TableSearchProvider` searches one table with the list page's `index` check and scope; `NamedListSearchProvider`
   covers setup lists that have no row scope. Core providers live here; module providers live in the module's
   `src/Services`.
-- `SearchController`, `templates/Search`, `templates/element/search`, `global-search-controller.js`, and `search-results-controller.js` render
+- `SearchController`, `templates/Search`, `templates/element/search`, `global-search-controller.js` (with its type list, fed by `Search/kinds`), and `search-results-controller.js` render
   results. Full contract and procedure: `app/docs/global-search.md`.
 
 ## Local Contracts
@@ -22,6 +22,9 @@ search from showing anything a member could not already find on a list page.
   loads the rows before writing one.
 - The default `scope()` filters by `Branches.id`. A list with no row scope must use `NamedListSearchProvider` or
   override `scope()` to return the query unchanged, saying why in the docblock.
+- Match with `everyWord()`: every typed word (from `SearchWords`, without stop words or edge punctuation) must hit
+  one of the searched fields, in any order. Keep a member's
+  private fields a separate set, never mixed with public ones.
 - Match names and short identifiers only. Never search or show reasons, notes, answers, secrets, contact addresses,
   or other free text, and never the private value that matched.
 - One query per provider. `canSearch()` must not query; load what a result shows in `matchQuery()`; `toHit()` may

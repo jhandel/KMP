@@ -85,7 +85,7 @@ final class RecommendationSearchProvider extends TableSearchProvider
             ->contain(['Awards' => ['fields' => ['Awards.id', 'Awards.name', 'Awards.branch_id']]])
             ->where([
                 'Recommendations.recommendation_group_id IS' => null,
-                'OR' => $this->scaNameContains('Recommendations.member_sca_name', $term),
+                $this->everyWord($term, [], ['Recommendations.member_sca_name']),
             ]);
         $query = (new RecommendationQueryService())->applyHiddenStateVisibility(
             $query,
