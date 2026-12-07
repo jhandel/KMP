@@ -11,10 +11,10 @@ use Reports\Model\Entity\Obligation;
 use Throwable;
 
 /**
- * The hourly work for scheduled reports in one kingdom (design section 8). Creates each schedule's opened
- * periods at every expected branch, gives open reports their to-do, and sends the open, reminder and overdue
- * notices and the daily upline digest. Every step checks what was already done, so running it more often
- * changes nothing.
+ * The hourly work for scheduled and triggered reports in one kingdom (design sections 8 and 12). Creates each
+ * schedule's opened periods at every expected branch, reconciles reports expected after gatherings
+ * (`TriggerSync`), gives open reports their to-do, and sends the open, reminder and overdue notices and the daily
+ * upline digest. Every step checks what was already done, so running it more often changes nothing.
  */
 final class ReportGenerator
 {
@@ -56,13 +56,14 @@ final class ReportGenerator
     /**
      * Run once.
      *
-     * @return array{created: int, opened: int, todos: int, reminders: int, overdue: int, digests: int, removed: int,
-     *   skipped: bool}
+     * @return array{created: int, triggered: int, opened: int, todos: int, reminders: int, overdue: int,
+     *   digests: int, removed: int, skipped: bool}
      */
     public function run(?DateTime $now = null): array
     {
         $stats = [
             'created' => 0,
+            'triggered' => 0,
             'opened' => 0,
             'todos' => 0,
             'reminders' => 0,
@@ -85,6 +86,13 @@ final class ReportGenerator
         }
 
         $stats['created'] = $this->createObligations($now);
+        try {
+            $sync = (new TriggerSync($this->periods, $this->todos))->syncAll($now);
+            $stats['triggered'] = $sync['created'] + $sync['updated'] + $sync['removed'] + $sync['cancelled']
+                + $sync['restored'];
+        } catch (Throwable $e) {
+            Log::error('Reports: gathering triggers failed: ' . $e->getMessage());
+        }
         $stats['opened'] = $this->openUpcoming($now);
         foreach ($this->openObligations() as $obligation) {
             try {
@@ -155,7 +163,7 @@ final class ReportGenerator
     }
 
     /**
-     * Open scheduled obligations with what notices need.
+     * Open scheduled and triggered obligations with what notices need.
      *
      * @return iterable<\Reports\Model\Entity\Obligation>
      */
@@ -163,7 +171,7 @@ final class ReportGenerator
     {
         return $this->fetchTable('Reports.Obligations')->find()
             ->contain(['Forms', 'Offices', 'Branches', 'Schedules'])
-            ->where(['Obligations.status' => Obligation::STATUS_OPEN, 'Obligations.schedule_id IS NOT' => null])
+            ->where(['Obligations.status' => Obligation::STATUS_OPEN])
             ->orderBy(['Obligations.id' => 'ASC'])
             ->all();
     }
@@ -217,7 +225,7 @@ final class ReportGenerator
      */
     private function dueReminder(Obligation $obligation, DateTime $now): ?array
     {
-        $days = array_values(array_filter((array)($obligation->schedule->reminder_days ?? []), 'is_int'));
+        $days = array_values(array_filter((array)($obligation->schedule?->reminder_days ?? []), 'is_int'));
         if ($days === []) {
             return null;
         }

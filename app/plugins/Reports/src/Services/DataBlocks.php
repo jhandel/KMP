@@ -59,7 +59,8 @@ final class DataBlocks
     {
         return [
             'office_id' => (int)$obligation->office_id,
-            'branch_id' => (int)$obligation->branch_id,
+            // A report after a gathering covers the branch that ran it, which may sit below the owning office.
+            'branch_id' => (int)($obligation->anchor_branch_id ?? $obligation->branch_id),
             'form_id' => (int)$obligation->form_id,
             'obligation_id' => $obligation->id === null ? null : (int)$obligation->id,
             'period_start' => $obligation->period_start,
@@ -67,7 +68,7 @@ final class DataBlocks
             'due_on' => $obligation->due_at !== null ? $this->periods->localDate($obligation->due_at) : null,
             'member_id' => $memberId,
             'now' => $now ?? DateTime::now(),
-            'gathering_id' => null,
+            'gathering_id' => $obligation->gathering_id === null ? null : (int)$obligation->gathering_id,
             'submission_id' => null,
         ];
     }
@@ -94,7 +95,9 @@ final class DataBlocks
             ], ['guard' => false]);
         }
         $context = $this->context($obligation, $memberId, $now);
-        $context['gathering_id'] = $submission->gathering_id === null ? null : (int)$submission->gathering_id;
+        if ($submission->gathering_id !== null) {
+            $context['gathering_id'] = (int)$submission->gathering_id;
+        }
         $context['submission_id'] = $submission->id === null ? null : (int)$submission->id;
 
         return $context;

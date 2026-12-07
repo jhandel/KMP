@@ -12,6 +12,7 @@ use App\Model\Entity\Permission;
 use Awards\Services\AwardsViewCellProvider;
 use Cake\Datasource\EntityInterface;
 use Officers\Services\OfficersViewCellProvider;
+use Reports\Services\ReportsViewCellProvider;
 use Waivers\Services\WaiversViewCellProvider;
 
 /**
@@ -95,6 +96,7 @@ final class ModuleTabs
         return self::compose($gathering, [
             'Awards' => fn(): array => AwardsViewCellProvider::gatheringTabs($gathering, $viewer),
             'Waivers' => fn(): array => WaiversViewCellProvider::gatheringTabs($gathering, $viewer),
+            'Reports' => fn(): array => ReportsViewCellProvider::gatheringTabs($gathering, $viewer),
         ]);
     }
 

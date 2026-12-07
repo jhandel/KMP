@@ -14,6 +14,7 @@ declare(strict_types=1);
  */
 
 use Reports\Model\Entity\Submission;
+use Reports\Services\ObligationLabels;
 use Reports\Services\ReportPeriods;
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -24,6 +25,7 @@ $this->KMP->endBlock();
 
 $period = fn($start, $end): string => $start && $end
     ? $start->format('j M Y') . ' – ' . $end->format('j M Y') : '';
+$labels = new ObligationLabels();
 ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
     <h3 class="mb-0"><?= __('My Reports') ?></h3>
@@ -75,7 +77,9 @@ $period = fn($start, $end): string => $start && $end
                                     </div>
                                 <?php endif; ?>
                             </td>
-                            <td><?= h($period($obligation->period_start, $obligation->period_end)) ?></td>
+                            <td><?= h($obligation->isTriggered()
+                                ? $labels->label($obligation)
+                                : $period($obligation->period_start, $obligation->period_end)) ?></td>
                             <td><?= h($periods->localDate($obligation->due_at)->format('j M Y')) ?></td>
                             <td>
                                 <?php if ($returned) : ?>

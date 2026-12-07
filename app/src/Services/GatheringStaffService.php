@@ -184,6 +184,83 @@ class GatheringStaffService
     }
 
     /**
+     * What a staff entry at the gathering can be responsible for: its activities (by their link to the gathering)
+     * and its scheduled entries for an activity, in the order the gathering shows them.
+     *
+     * @return array{activities: list<\App\Model\Entity\GatheringsGatheringActivity>, scheduled: list<\App\Model\Entity\GatheringScheduledActivity>}
+     */
+    public function responsibilityChoices(int $gatheringId): array
+    {
+        $activities = $this->fetchTable('GatheringsGatheringActivities')->find()
+            ->contain(['GatheringActivities' => ['fields' => ['id', 'name']]])
+            ->where(['GatheringsGatheringActivities.gathering_id' => $gatheringId])
+            ->orderBy(['GatheringsGatheringActivities.sort_order' => 'ASC', 'GatheringActivities.name' => 'ASC'])
+            ->all()
+            ->toList();
+        $scheduled = $this->fetchTable('GatheringScheduledActivities')->find()
+            ->contain(['GatheringActivities' => ['fields' => ['id', 'name']]])
+            ->where([
+                'GatheringScheduledActivities.gathering_id' => $gatheringId,
+                'GatheringScheduledActivities.gathering_activity_id IS NOT' => null,
+                'GatheringScheduledActivities.is_other' => false,
+            ])
+            ->orderBy([
+                'GatheringScheduledActivities.start_datetime' => 'ASC',
+                'GatheringScheduledActivities.id' => 'ASC',
+            ])
+            ->all()
+            ->toList();
+
+        return ['activities' => $activities, 'scheduled' => $scheduled];
+    }
+
+    /**
+     * Replace what a staff entry is responsible for. Ids that are not the gathering's own are ignored.
+     *
+     * @param list<int|string> $activityLinkIds `gatherings_gathering_activities` ids.
+     * @param list<int|string> $scheduledIds `gathering_scheduled_activities` ids.
+     * @throws \Cake\Datasource\Exception\RecordNotFoundException When the staff row belongs elsewhere.
+     */
+    public function setResponsibilities(
+        int $gatheringId,
+        int $staffId,
+        array $activityLinkIds,
+        array $scheduledIds,
+    ): void {
+        $staff = $this->getOwned($gatheringId, $staffId);
+        $choices = $this->responsibilityChoices($gatheringId);
+        $allowedLinks = array_map(static fn($link): int => (int)$link->id, $choices['activities']);
+        $allowedScheduled = array_map(static fn($entry): int => (int)$entry->id, $choices['scheduled']);
+        $links = array_values(array_intersect($allowedLinks, array_map('intval', $activityLinkIds)));
+        $entries = array_values(array_intersect($allowedScheduled, array_map('intval', $scheduledIds)));
+
+        $table = $this->fetchTable('GatheringResponsibilities');
+        $table->getConnection()->transactional(function () use ($table, $staff, $links, $entries): void {
+            $table->deleteAll(['gathering_staff_id' => $staff->id]);
+            $rows = [];
+            foreach ($links as $linkId) {
+                $row = $table->newEmptyEntity();
+                $row->patch(
+                    ['gathering_staff_id' => $staff->id, 'gatherings_gathering_activity_id' => $linkId],
+                    ['guard' => false],
+                );
+                $rows[] = $row;
+            }
+            foreach ($entries as $entryId) {
+                $row = $table->newEmptyEntity();
+                $row->patch(
+                    ['gathering_staff_id' => $staff->id, 'gathering_scheduled_activity_id' => $entryId],
+                    ['guard' => false],
+                );
+                $rows[] = $row;
+            }
+            if ($rows !== []) {
+                $table->saveManyOrFail($rows);
+            }
+        });
+    }
+
+    /**
      * Next sort order: stewards start at 0, other staff at 100, each one past the current maximum.
      *
      * @param int $gatheringId Gathering ID.

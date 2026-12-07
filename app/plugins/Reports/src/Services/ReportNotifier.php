@@ -47,6 +47,8 @@ final class ReportNotifier
 
     private ReportRecipients $recipients;
 
+    private ObligationLabels $labels;
+
     /**
      * @var array<string, bool>
      */
@@ -77,6 +79,7 @@ final class ReportNotifier
         $this->addresses = new OfficeContactAddress();
         $this->chain = new ReportingChain();
         $this->recipients = new ReportRecipients(null, $this->addresses, $this->chain);
+        $this->labels = new ObligationLabels();
     }
 
     /**
@@ -90,13 +93,31 @@ final class ReportNotifier
     }
 
     /**
-     * The report has opened: tell the office.
+     * The report has opened: tell the office, and for a report after a gathering also the staff responsible
+     * for what it covers.
      */
     public function opened(Obligation $obligation): int
     {
-        $address = $this->addresses->forSeat((int)$obligation->office_id, (int)$obligation->branch_id);
+        $vars = $this->obligationVars($obligation);
+        $addresses = [$this->addresses->forSeat((int)$obligation->office_id, (int)$obligation->branch_id)];
+        $staff = $obligation->isTriggered() ? (new ResponsibleStaff())->forObligation($obligation) : [];
+        if ($staff !== []) {
+            $emails = $this->fetchTable('Members')->find()
+                ->select(['email_address'])
+                ->where(['Members.id IN' => $staff])
+                ->all()
+                ->extract('email_address')
+                ->toList();
+            array_push($addresses, ...$emails);
+        }
+        $count = 0;
+        foreach (array_unique(array_filter(array_map('strval', array_filter($addresses)))) as $address) {
+            if (filter_var($address, FILTER_VALIDATE_EMAIL) !== false) {
+                $count += (int)$this->send(self::OPEN, $address, $vars);
+            }
+        }
 
-        return $address === null ? 0 : (int)$this->send(self::OPEN, $address, $this->obligationVars($obligation));
+        return $count;
     }
 
     /**
@@ -276,7 +297,7 @@ final class ReportNotifier
                 'text' => sprintf(
                     '%s, %s — %s',
                     $obligation->form->name,
-                    ReportPeriods::label($obligation->period_start, $obligation->period_end),
+                    $this->labels->label($obligation),
                     $obligation->branch->name,
                 ),
                 'url' => null,
@@ -356,7 +377,7 @@ final class ReportNotifier
 
         return [
             'formName' => (string)$obligation->form->name,
-            'periodLabel' => ReportPeriods::label($obligation->period_start, $obligation->period_end),
+            'periodLabel' => $this->labels->label($obligation),
             'officeName' => (string)$obligation->office->name,
             'branchName' => (string)$obligation->branch->name,
             'dueDate' => $this->periods->localDate($obligation->due_at)->format('j M Y'),

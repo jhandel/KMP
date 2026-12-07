@@ -10,6 +10,34 @@
  * @var \App\Model\Entity\Member $user
  */
 
+// Names of what staff are responsible for: activities by their link to the gathering, and scheduled entries.
+$activityNames = [];
+foreach ($gathering->gathering_activities as $gatheringActivity) {
+    if (isset($gatheringActivity->_joinData->id)) {
+        $activityNames[(int)$gatheringActivity->_joinData->id] = (string)$gatheringActivity->name;
+    }
+}
+$entryNames = [];
+foreach ($gathering->gathering_scheduled_activities ?? [] as $entry) {
+    $entryNames[(int)$entry->id] = (string)$entry->display_title;
+}
+$responsibilitiesUrl = static fn($staff): array => [
+    'controller' => 'GatheringStaff',
+    'action' => 'responsibilities',
+    $staff->id,
+];
+$responsibilitiesLabel = static fn($staff): string => __('What {0} is responsible for', $staff->display_name);
+$describeResponsibilities = static function ($staff) use ($activityNames, $entryNames): string {
+    $names = [];
+    foreach ($staff->gathering_responsibilities ?? [] as $row) {
+        $names[] = $row->gatherings_gathering_activity_id !== null
+            ? ($activityNames[(int)$row->gatherings_gathering_activity_id] ?? null)
+            : ($entryNames[(int)$row->gathering_scheduled_activity_id] ?? null);
+    }
+
+    return implode(', ', array_filter($names));
+};
+
 // Separate stewards from other staff
 $stewards = [];
 $otherStaff = [];
@@ -76,6 +104,12 @@ foreach ($gathering->gathering_staff as $staff) {
                                                 <kmp-icon name="user-check"  aria-hidden="true"></kmp-icon> AMP Member
                                             </small>
                                         <?php endif; ?>
+                                        <?php $responsibleFor = $describeResponsibilities($staff); ?>
+                                        <?php if ($responsibleFor !== '') : ?>
+                                            <small class="d-block">
+                                                <?= __('Responsible for: {0}', h($responsibleFor)) ?>
+                                            </small>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
                                         <?php if (!empty($staff->email)) : ?>
@@ -135,6 +169,14 @@ foreach ($gathering->gathering_staff as $staff) {
                         data-show-on-public-page="<?= $staff->show_on_public_page ? '1' : '0' ?>">
                                                 <?= __('Edit') ?>
                                             </button>
+                                            <?= $this->Html->link(
+                                                __('Responsible for'),
+                                                $responsibilitiesUrl($staff),
+                                                [
+                                                    'class' => 'btn btn-sm btn-outline-primary',
+                                                    'aria-label' => $responsibilitiesLabel($staff),
+                                                ],
+                                            ) ?>
                                             <?= $this->Form->postLink(
                                                 __('Remove'),
                                                 ['controller' => 'GatheringStaff', 'action' => 'delete', $staff->id],
@@ -190,6 +232,12 @@ foreach ($gathering->gathering_staff as $staff) {
                                                 <kmp-icon name="user-check"  aria-hidden="true"></kmp-icon> AMP Member
                                             </small>
                                         <?php endif; ?>
+                                        <?php $responsibleFor = $describeResponsibilities($staff); ?>
+                                        <?php if ($responsibleFor !== '') : ?>
+                                            <small class="d-block">
+                                                <?= __('Responsible for: {0}', h($responsibleFor)) ?>
+                                            </small>
+                                        <?php endif; ?>
                                     </td>
                                     <td><?= h($staff->role) ?></td>
                                     <td>
@@ -243,6 +291,14 @@ foreach ($gathering->gathering_staff as $staff) {
                         data-show-on-public-page="<?= $staff->show_on_public_page ? '1' : '0' ?>">
                                                 <?= __('Edit') ?>
                                             </button>
+                                            <?= $this->Html->link(
+                                                __('Responsible for'),
+                                                $responsibilitiesUrl($staff),
+                                                [
+                                                    'class' => 'btn btn-sm btn-outline-primary',
+                                                    'aria-label' => $responsibilitiesLabel($staff),
+                                                ],
+                                            ) ?>
                                             <?= $this->Form->postLink(
                                                 __('Remove'),
                                                 ['controller' => 'GatheringStaff', 'action' => 'delete', $staff->id],

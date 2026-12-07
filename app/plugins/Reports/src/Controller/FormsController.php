@@ -17,6 +17,7 @@ use Reports\KMP\GridColumns\FormsGridColumns;
 use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Schedule;
+use Reports\Model\Entity\Trigger;
 use Reports\Policy\FormPolicy;
 use Reports\Services\AnswerValidator;
 use Reports\Services\CatalogSettings;
@@ -175,6 +176,7 @@ class FormsController extends AppController
             'typeLabels' => FormSchema::TYPE_LABELS,
             'designerChoices' => (new PickerOptions())->designerChoices(),
             'schedules' => $this->scheduleRows($form),
+            'triggers' => $this->triggerRows($form),
             'dataSources' => $this->dataSourceCatalogue(),
             'sampleBranches' => (new PickerOptions())->branches(),
             'retentionSections' => $this->retentionSections($form),
@@ -668,6 +670,61 @@ class FormsController extends AppController
     }
 
     /**
+     * The form's gathering triggers with the names the "After gatherings" tab shows.
+     *
+     * @return list<array{trigger: \Reports\Model\Entity\Trigger, activities: list<string>, types: list<string>, excluded: list<string>, defaults: list<string>, map: array<string, list<string>>, counts: array<string, int>}>
+     */
+    private function triggerRows(Form $form): array
+    {
+        $triggers = $this->fetchTable('Reports.Triggers')->find()
+            ->where(['Triggers.form_id' => $form->id])
+            ->orderBy(['Triggers.id' => 'ASC'])
+            ->all()
+            ->toList();
+        if ($triggers === []) {
+            return [];
+        }
+        $names = fn(string $table): array => $this->fetchTable($table)->find('list', keyField: 'id', valueField: 'name')
+            ->toArray();
+        $activities = $names('GatheringActivities');
+        $offices = $names('Officers.Offices');
+        $types = $names('GatheringTypes');
+        $pick = fn(array $ids, array $from): array => array_values(array_filter(array_map(
+            fn(int $id): ?string => $from[$id] ?? null,
+            $ids,
+        )));
+        $counts = [];
+        $rows = $this->fetchTable('Reports.Obligations')->find()
+            ->select(['trigger_id', 'status', 'n' => 'COUNT(*)'])
+            ->where(['Obligations.trigger_id IN' => array_map(fn($t) => (int)$t->id, $triggers)])
+            ->groupBy(['trigger_id', 'status'])
+            ->enableHydration(false)
+            ->all();
+        foreach ($rows as $row) {
+            $counts[(int)$row['trigger_id']][(string)$row['status']] = (int)$row['n'];
+        }
+        $result = [];
+        foreach ($triggers as $trigger) {
+            $map = [];
+            foreach ((array)($trigger->config['office_map'] ?? []) as $activityId => $officeIds) {
+                $name = (string)($activities[(int)$activityId] ?? $activityId);
+                $map[$name] = $pick(Trigger::ids($officeIds), $offices);
+            }
+            $result[] = [
+                'trigger' => $trigger,
+                'activities' => $pick($trigger->activityIds(), $activities),
+                'types' => $trigger->activityTypes(),
+                'excluded' => $pick($trigger->excludedGatheringTypeIds(), $types),
+                'defaults' => $pick($trigger->defaultOfficeIds(), $offices),
+                'map' => $map,
+                'counts' => $counts[(int)$trigger->id] ?? [],
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
      * The form's schedules, each with the report it would open now.
      *
      * @return list<array{schedule: \Reports\Model\Entity\Schedule, current: array<string, mixed>|null}>
@@ -896,6 +953,7 @@ class FormsController extends AppController
             'departments' => $list('Officers.Departments'),
             'activities' => $list('Activities.Activities'),
             'activity_groups' => $list('Activities.ActivityGroups'),
+            'gathering_activities' => $list('GatheringActivities'),
             'branches' => $list('Branches'),
             'branch_types' => CatalogSettings::branchTypes(),
             'rules' => $pairs(CatalogSettings::RULES),

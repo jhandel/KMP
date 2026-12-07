@@ -163,6 +163,14 @@ final class ReportPeriods
     }
 
     /**
+     * The last second of a kingdom-local date, in UTC: when a report due that day becomes overdue.
+     */
+    public function endOfDay(Date $day): DateTime
+    {
+        return (new DateTime($day->format('Y-m-d') . ' 23:59:59', $this->zone))->setTimezone('UTC');
+    }
+
+    /**
      * A short name for a period: "November 2026", "Jan–Mar 2026", "1 Jul 2026 – 31 Jan 2027".
      */
     public static function label(?Date $start, ?Date $end): string

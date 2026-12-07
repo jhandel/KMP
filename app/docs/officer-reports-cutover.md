@@ -2,7 +2,11 @@
 
 This plan moves Ansteorra's scheduled officer reports from FormCraft to the KMP Reports module, one form at a time. It follows "Moving off FormCraft" in [`officer-reports-design.md`](officer-reports-design.md) (section 13); the forms themselves are in [`officer-reports-starter-forms.md`](officer-reports-starter-forms.md).
 
-Event, injury and application forms are not part of this plan. They need triggers and ad hoc filing, which come in a later release, so their FormCraft versions stay in use until then.
+Event, injury and application forms are not part of this plan. Injury and application forms move with the File a report catalog (Release 2), and event forms with gathering triggers (Release 3, see "Event forms" below), each on its own sign-off; their FormCraft versions stay in use until then.
+
+## Event forms
+
+The starter event forms (armored, rapier, missile and equestrian) carry no triggers, because gathering activities are named per kingdom. Before an event form replaces its FormCraft version, its department adds a trigger on the designer's **After gatherings** tab: the kingdom's matching gathering activities (or the Martial type), its practice gathering types left out, one report per activity, and the Local, Regional and Kingdom marshal of the discipline as offices. Gathering stewards then mark who is responsible for each activity on the Staff tab, and name the sponsoring branch when a visiting group runs it.
 
 ## The forms and their schedules
 

@@ -28,6 +28,7 @@ namespace App\Model\Entity;
  *
  * @property \App\Model\Entity\Gathering $gathering
  * @property \App\Model\Entity\Member|null $member
+ * @property array<\App\Model\Entity\GatheringResponsibility> $gathering_responsibilities
  */
 class GatheringStaff extends BaseEntity
 {

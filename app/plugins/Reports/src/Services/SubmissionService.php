@@ -129,8 +129,10 @@ final class SubmissionService
                 'obligation_id' => $obligation->id,
                 'office_id' => $obligation->office_id,
                 'branch_id' => $obligation->branch_id,
+                'gathering_id' => $obligation->gathering_id,
+                'anchor_branch_id' => $obligation->anchor_branch_id,
                 'status' => Submission::STATUS_DRAFT,
-                'answers' => [],
+                'answers' => $this->gatheringAnswers($form->current_version_id, $obligation->gathering_id),
                 'period_start' => $obligation->period_start,
                 'period_end' => $obligation->period_end,
             ], ['guard' => false]);
@@ -144,6 +146,28 @@ final class SubmissionService
         }
 
         return $submission;
+    }
+
+    /**
+     * Gathering questions answered with the gathering a report after a gathering is about, so the filer doesn't
+     * pick it again. Empty for other reports.
+     *
+     * @return array<string, string>
+     */
+    private function gatheringAnswers(int $versionId, ?int $gatheringId): array
+    {
+        if ($gatheringId === null) {
+            return [];
+        }
+        $schema = (array)$this->fetchTable('Reports.FormVersions')->get($versionId)->schema;
+        $answers = [];
+        foreach (FormSchema::typesByKey($schema) as $key => $type) {
+            if ($type === 'gathering') {
+                $answers[$key] = (string)$gatheringId;
+            }
+        }
+
+        return $answers;
     }
 
     /**

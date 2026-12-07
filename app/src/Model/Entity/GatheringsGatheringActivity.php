@@ -14,6 +14,7 @@ namespace App\Model\Entity;
  * @property int $sort_order
  * @property bool $not_removable
  * @property string|null $custom_description
+ * @property int|null $sponsoring_branch_id Branch that runs the activity; null means the host branch.
  * @property \Cake\I18n\DateTime $created
  * @property \Cake\I18n\DateTime|null $modified
  * @property int|null $created_by
@@ -21,6 +22,7 @@ namespace App\Model\Entity;
  *
  * @property \App\Model\Entity\Gathering $gathering
  * @property \App\Model\Entity\GatheringActivity $gathering_activity
+ * @property \App\Model\Entity\Branch|null $sponsoring_branch
  */
 class GatheringsGatheringActivity extends BaseEntity
 {
@@ -34,6 +36,7 @@ class GatheringsGatheringActivity extends BaseEntity
         'gathering_activity_id' => true,
         'sort_order' => true,
         'not_removable' => false,
+        'sponsoring_branch_id' => false,
         'custom_description' => true,
         'created' => true,
         'modified' => true,

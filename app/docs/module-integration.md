@@ -82,6 +82,6 @@ Reports was the first module added after this integration. A new module touches:
 | Member card JSON | Authorization details (Activities) |
 | Branches view | Officers |
 | Permissions view | Activities that grant the permission |
-| Gatherings view | Bestowals (Awards), waivers (Waivers) |
+| Gatherings view | Bestowals (Awards), waivers (Waivers), reports about the gathering (Reports) |
 | Gathering activity view | Waivers, awards |
 | Mobile menu | Request authorization (Activities), submit waiver (Waivers), core items |

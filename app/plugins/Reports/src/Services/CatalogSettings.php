@@ -25,8 +25,13 @@ final class CatalogSettings
         'holds_office' => 'Holds one of these offices',
         'warranted_officer' => 'Holds any warranted office',
         'authorized_for_activity' => 'Is authorized for one of these activities',
+        'responsible_staff' => 'Is responsible on a gathering\'s staff for one of these activities',
         'any_member' => 'Any signed-in member',
     ];
+
+    /** Default and largest number of days after a gathering that `responsible_staff` still matches. */
+    public const RESPONSIBLE_DAYS_DEFAULT = 30;
+    public const RESPONSIBLE_DAYS_MAX = 120;
 
     public const ANCHORS = [
         'office' => 'An office the filer holds',
@@ -230,6 +235,29 @@ final class CatalogSettings
                 }
 
                 return ['type' => $type, 'activity_ids' => $activities];
+            case 'responsible_staff':
+                $days = $rule['days_after'] ?? self::RESPONSIBLE_DAYS_DEFAULT;
+                if (
+                    !(is_int($days) || (is_string($days) && ctype_digit($days)))
+                    || (int)$days > self::RESPONSIBLE_DAYS_MAX
+                ) {
+                    $errors['filing_rules'][] = __(
+                        'Filing rule {0}: use 0 to {1} days after the gathering.',
+                        $n,
+                        self::RESPONSIBLE_DAYS_MAX,
+                    );
+
+                    return null;
+                }
+
+                return array_filter([
+                    'type' => $type,
+                    'gathering_activity_ids' => $this->ids(
+                        $rule['gathering_activity_ids'] ?? [],
+                        'GatheringActivities',
+                    ),
+                    'days_after' => (int)$days,
+                ], fn($value) => $value !== []);
             default:
                 return ['type' => $type, 'require_membership' => !empty($rule['require_membership'])];
         }

@@ -12,9 +12,12 @@ use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Schedule;
 
 /**
- * Who can file a scheduled report (design section 9), and the reports a member can file now.
+ * Who can file a scheduled or triggered report (design sections 9 and 12), and the reports a member can file now.
  *
- * In order: the officer or their Emergency Replacement (ER); anyone who held the office during the period;
+ * A report after a gathering can be filed by its owning office's officer, ER and deputies, the staff
+ * responsible for what it covers (`ResponsibleStaff`), and officers above the office.
+ *
+ * A scheduled report, in order: the officer or their Emergency Replacement (ER); anyone who held the office during the period;
  * the office's deputies when the schedule allows them; then, only while the office is empty at that
  * branch, stand-ins under the schedule's policy: officers above the office for every policy except
  * `no_one`, plus warranted officers, authorized members or any member of the branch.
@@ -38,6 +41,8 @@ final class ReportEligibilityService
 
     private ScheduleCoverage $coverage;
 
+    private ResponsibleStaff $staff;
+
     /**
      * @var array<string, bool>
      */
@@ -52,6 +57,7 @@ final class ReportEligibilityService
         $this->obligations = $obligations ?? new ObligationService();
         $this->reach = $reach ?? new OfficeReach();
         $this->coverage = new ScheduleCoverage();
+        $this->staff = new ResponsibleStaff();
     }
 
     /**
@@ -64,6 +70,9 @@ final class ReportEligibilityService
         $memberId = (int)$user->getIdentifier();
         $officeId = (int)$obligation->office_id;
         $branchId = (int)$obligation->branch_id;
+        if ($obligation->isTriggered()) {
+            return $this->triggeredCapacity($user, $obligation, $now);
+        }
         $schedule = $obligation->schedule
             ?? ($obligation->schedule_id !== null
                 ? $this->fetchTable('Reports.Schedules')->get($obligation->schedule_id)
@@ -101,9 +110,6 @@ final class ReportEligibilityService
     {
         $memberId = (int)$user->getIdentifier();
         $schedules = $this->activeSchedules();
-        if ($schedules === []) {
-            return [];
-        }
 
         // (office, branch) pairs worth looking at, and the schedules to open there.
         $pairs = [];
@@ -119,7 +125,7 @@ final class ReportEligibilityService
                 $pairs[$deputyTo . ':' . $position->branch_id] = [(int)$deputyTo, $position->branch_id];
             }
         }
-        $past = $this->fetchTable('Officers.Officers')->find()
+        $past = $schedules === [] ? [] : $this->fetchTable('Officers.Officers')->find()
             ->select(['Officers.office_id', 'Officers.branch_id'])
             ->where([
                 'Officers.member_id' => $memberId,
@@ -174,10 +180,8 @@ final class ReportEligibilityService
             }
         }
 
-        if ($pairs === []) {
-            return [];
-        }
-        $conditions = [];
+        // Reports after gatherings where the member is responsible staff.
+        $conditions = [['Obligations.gathering_id IN' => $this->staff->gatheringIdsQuery($memberId)]];
         foreach ($pairs as [$officeId, $branchId]) {
             $conditions[] = ['Obligations.office_id' => $officeId, 'Obligations.branch_id' => $branchId];
         }
@@ -200,6 +204,28 @@ final class ReportEligibilityService
         }
 
         return $result;
+    }
+
+    /**
+     * Capacity for a report after a gathering: officer or ER, responsible staff, deputy, then officers above.
+     */
+    private function triggeredCapacity(KmpIdentityInterface $user, Obligation $obligation, ?DateTime $now): ?string
+    {
+        $memberId = (int)$user->getIdentifier();
+        $officeId = (int)$obligation->office_id;
+        $branchId = (int)$obligation->branch_id;
+        $holding = $this->currentHolding($memberId, $officeId, $branchId, $now);
+        if ($holding !== null) {
+            return $holding ? 'emergency_replacement' : 'officer';
+        }
+        if ($this->staff->isResponsible($memberId, $obligation)) {
+            return 'responsible_staff';
+        }
+        if ($this->isDeputy($memberId, $officeId, $branchId, $now)) {
+            return 'deputy';
+        }
+
+        return $this->reach->reaches($user, $officeId, $branchId) ? 'upline' : null;
     }
 
     /**

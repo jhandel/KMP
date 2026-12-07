@@ -3,9 +3,13 @@ declare(strict_types=1);
 
 namespace App\Model\Table;
 
+use ArrayObject;
+use Cake\Datasource\EntityInterface;
+use Cake\Event\EventInterface;
 use Cake\ORM\RulesChecker;
 use Cake\ORM\Table;
 use Cake\Validation\Validator;
+use Reports\Services\TriggerSync;
 
 /**
  * GatheringsGatheringActivities Model
@@ -14,6 +18,7 @@ use Cake\Validation\Validator;
  *
  * @property \App\Model\Table\GatheringsTable&\Cake\ORM\Association\BelongsTo $Gatherings
  * @property \App\Model\Table\GatheringActivitiesTable&\Cake\ORM\Association\BelongsTo $GatheringActivities
+ * @property \App\Model\Table\BranchesTable&\Cake\ORM\Association\BelongsTo $SponsoringBranches
  * @method \App\Model\Entity\GatheringsGatheringActivity newEmptyEntity()
  * @method \App\Model\Entity\GatheringsGatheringActivity newEntity(array $data, array $options = [])
  * @method \App\Model\Entity\GatheringsGatheringActivity[] newEntities(array $data, array $options = [])
@@ -51,6 +56,40 @@ class GatheringsGatheringActivitiesTable extends Table
             'foreignKey' => 'gathering_activity_id',
             'joinType' => 'INNER',
         ]);
+        $this->belongsTo('SponsoringBranches', [
+            'className' => 'Branches',
+            'foreignKey' => 'sponsoring_branch_id',
+            'joinType' => 'LEFT',
+        ]);
+        $this->hasMany('GatheringResponsibilities', [
+            'foreignKey' => 'gatherings_gathering_activity_id',
+        ]);
+    }
+
+    /**
+     * Reports expected after the gathering follow its activities and their sponsors.
+     *
+     * @param \Cake\Event\EventInterface $event The event.
+     * @param \Cake\Datasource\EntityInterface $entity The saved row.
+     * @param \ArrayObject $options Save options.
+     * @return void
+     */
+    public function afterSave(EventInterface $event, EntityInterface $entity, ArrayObject $options): void
+    {
+        TriggerSync::gatheringChanged($entity->get('gathering_id'));
+    }
+
+    /**
+     * Reports expected after the gathering follow its activities and their sponsors.
+     *
+     * @param \Cake\Event\EventInterface $event The event.
+     * @param \Cake\Datasource\EntityInterface $entity The deleted row.
+     * @param \ArrayObject $options Delete options.
+     * @return void
+     */
+    public function afterDelete(EventInterface $event, EntityInterface $entity, ArrayObject $options): void
+    {
+        TriggerSync::gatheringChanged($entity->get('gathering_id'));
     }
 
     /**

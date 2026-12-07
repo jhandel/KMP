@@ -70,4 +70,8 @@ The two ad hoc forms carry a `catalog` section that `StarterForms` resolves by n
 
 Both have a confirmation message with next steps. Stewards of the gathering can't read injury reports.
 
+## Triggers
+
+No starter form carries a gathering trigger: each kingdom names its gathering activities and gathering types differently, and a trigger that matched the wrong ones would expect reports after every practice. A department adds the trigger on **After gatherings** once its activities are set (see the cutover plan).
+
 The **Special or Cultural A&S Report** asks which area the representative covers. Once each area has its own office in KMP, that question can go.

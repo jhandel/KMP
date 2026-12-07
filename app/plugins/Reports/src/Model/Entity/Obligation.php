@@ -15,6 +15,8 @@ use Cake\I18n\DateTime;
  * @property int|null $trigger_id
  * @property string|null $source_type
  * @property int|null $source_id
+ * @property int|null $gathering_id Gathering a triggered report is about.
+ * @property int|null $anchor_branch_id Branch a triggered report is about: the activity's sponsor or the host.
  * @property int $office_id
  * @property int $branch_id
  * @property int|null $warrant_period_id
@@ -32,6 +34,8 @@ use Cake\I18n\DateTime;
  * @property \Cake\I18n\DateTime|null $overdue_notice_at
  * @property \Reports\Model\Entity\Form $form
  * @property \Reports\Model\Entity\Schedule|null $schedule
+ * @property \Reports\Model\Entity\Trigger|null $trigger
+ * @property \App\Model\Entity\Gathering|null $gathering
  * @property \Officers\Model\Entity\Office $office
  * @property \App\Model\Entity\Branch $branch
  * @property \Reports\Model\Entity\Submission|null $submission
@@ -50,6 +54,14 @@ class Obligation extends BaseEntity
     public function acceptsFiling(): bool
     {
         return in_array($this->status, [self::STATUS_UPCOMING, self::STATUS_OPEN], true);
+    }
+
+    /**
+     * Whether a gathering trigger created this obligation, rather than a schedule.
+     */
+    public function isTriggered(): bool
+    {
+        return $this->schedule_id === null && $this->gathering_id !== null;
     }
 
     /**

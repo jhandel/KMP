@@ -9,11 +9,13 @@ use Cake\ORM\Locator\LocatorAwareTrait;
 use Reports\Model\Entity\Obligation;
 
 /**
- * To-dos for scheduled reports, through the core ActionItems service (design section 10).
+ * To-dos for scheduled and triggered reports, through the core ActionItems service (design section 10).
  *
  * Each open obligation gets one non-gating to-do for its office at its branch, so the officer and the ER see
- * it. Submitting completes it on behalf of the filer, returning the report reopens it, and excusing cancels
- * it. The to-do can't be completed from the To-Dos page: it links to the report instead.
+ * it. A report after a gathering is shared instead by the staff responsible for what it covers, and goes to the
+ * office only when none of them has an account (see ReportTodoAssigneeResolver). Submitting completes it on behalf
+ * of the filer, returning the report reopens it, and excusing cancels it. The to-do can't be completed from the
+ * To-Dos page: it links to the report instead.
  */
 final class ReportTodos
 {
@@ -44,29 +46,62 @@ final class ReportTodos
             return;
         }
         $obligation = $this->withNames($obligation);
-        $period = ReportPeriods::label($obligation->period_start, $obligation->period_end);
-        $this->items->materializeFor(self::ENTITY_TYPE, (int)$obligation->id, [[
-            // A plain title: the To-Dos page makes one tab per distinct title.
-            'title' => (string)$obligation->form->name,
-            'description' => __(
-                'File the report for {0} for {1}, {2}.',
-                $period,
-                $obligation->office->name,
-                $obligation->branch->name,
-            ),
-            'assignee_type' => ActionItem::ASSIGNEE_TYPE_DYNAMIC,
-            'assignee_config' => [
-                'service' => ReportTodoAssigneeResolver::class,
-                'method' => 'resolveMemberIds',
-                'kind' => ReportTodoAssigneeResolver::KIND_OFFICE,
-                'source_id' => (int)$obligation->office_id,
-                'source_key' => (string)$obligation->office->name,
-            ],
-            'branch_id' => (int)$obligation->branch_id,
-            'is_gating' => false,
-            'is_terminal' => false,
+        $this->items->materializeFor(
+            self::ENTITY_TYPE,
+            (int)$obligation->id,
+            [$this->definition($obligation)],
+            (int)$obligation->branch_id,
+        );
+    }
+
+    /**
+     * Point an open to-do at the obligation's current office and branch after it was re-routed.
+     */
+    public function refresh(Obligation $obligation): void
+    {
+        $item = $this->item((int)$obligation->id);
+        if ($item === null) {
+            return;
+        }
+        $definition = $this->definition($this->withNames($obligation, true));
+        $item->patch([
+            'description' => $definition['description'],
+            'assignee_config' => $definition['assignee_config'],
+            'branch_id' => $definition['branch_id'],
+        ], ['guard' => false]);
+        $this->fetchTable('ActionItems')->save($item);
+    }
+
+    /**
+     * Bring back the to-do of an obligation that was cancelled with its gathering: reopen it, or create it when
+     * the obligation is open and never had one.
+     */
+    public function reinstate(Obligation $obligation): void
+    {
+        $item = $this->item((int)$obligation->id);
+        if ($item === null) {
+            if ($obligation->status === Obligation::STATUS_OPEN) {
+                $this->materialize($obligation);
+            }
+
+            return;
+        }
+        $this->refresh($obligation);
+        if ($item->status !== ActionItem::STATUS_OPEN && $obligation->status === Obligation::STATUS_OPEN) {
+            $this->items->reopen((int)$item->id, 0, __('The gathering is back on.'), false);
+        }
+    }
+
+    /**
+     * Delete an obligation's to-do, for an obligation that is removed before it ever opened.
+     */
+    public function remove(int $obligationId): void
+    {
+        $this->fetchTable('ActionItems')->deleteAll([
+            'entity_type' => self::ENTITY_TYPE,
+            'entity_id' => $obligationId,
             'source_ref' => self::SOURCE_REF,
-        ]], (int)$obligation->branch_id);
+        ]);
     }
 
     /**
@@ -94,11 +129,11 @@ final class ReportTodos
     /**
      * Cancel the to-do when an obligation is excused.
      */
-    public function cancel(int $obligationId, int $actorId): void
+    public function cancel(int $obligationId, int $actorId, ?string $note = null): void
     {
         $item = $this->item($obligationId);
         if ($item !== null && $item->status === ActionItem::STATUS_OPEN) {
-            $this->items->cancel((int)$item->id, $actorId, __('Report excused.'), false);
+            $this->items->cancel((int)$item->id, $actorId, $note ?? __('Report excused.'), false);
         }
     }
 
@@ -120,11 +155,50 @@ final class ReportTodos
     }
 
     /**
+     * The to-do of one obligation. A triggered report's is shared by its responsible staff, falling back to the
+     * office's officer and ER; either way it is looked up through the office at the branch.
+     *
+     * @return array<string, mixed>
+     */
+    private function definition(Obligation $obligation): array
+    {
+        $config = [
+            'service' => ReportTodoAssigneeResolver::class,
+            'method' => 'resolveMemberIds',
+            'kind' => ReportTodoAssigneeResolver::KIND_OFFICE,
+            'source_id' => (int)$obligation->office_id,
+            'source_key' => (string)$obligation->office->name,
+        ];
+        if ($obligation->isTriggered()) {
+            $config['responsible_staff'] = true;
+        }
+
+        return [
+            // A plain title: the To-Dos page makes one tab per distinct title.
+            'title' => (string)$obligation->form->name,
+            'description' => __(
+                'File the report for {0} for {1}, {2}.',
+                (new ObligationLabels())->label($obligation),
+                $obligation->office->name,
+                $obligation->branch->name,
+            ),
+            'assignee_type' => ActionItem::ASSIGNEE_TYPE_DYNAMIC,
+            'assignee_config' => $config,
+            'branch_id' => (int)$obligation->branch_id,
+            'is_gating' => false,
+            'is_terminal' => false,
+            'source_ref' => self::SOURCE_REF,
+        ];
+    }
+
+    /**
      * The obligation with its form, office and branch loaded.
      */
-    private function withNames(Obligation $obligation): Obligation
+    private function withNames(Obligation $obligation, bool $reload = false): Obligation
     {
-        if ($obligation->form !== null && $obligation->office !== null && $obligation->branch !== null) {
+        if (
+            !$reload && $obligation->form !== null && $obligation->office !== null && $obligation->branch !== null
+        ) {
             return $obligation;
         }
 

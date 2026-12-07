@@ -32,8 +32,9 @@ final class ReportTodoDescriptors
         $periods = new ReportPeriods();
         $eligibility = new ReportEligibilityService();
         $descriptors = [];
+        $labels = new ObligationLabels();
         foreach ($obligations as $obligation) {
-            $period = ReportPeriods::label($obligation->period_start, $obligation->period_end);
+            $period = $labels->label($obligation);
             $canFile = $user !== null && $obligation->acceptsFiling()
                 && $eligibility->capacityFor($user, $obligation) !== null;
             $descriptors[(int)$obligation->id] = [

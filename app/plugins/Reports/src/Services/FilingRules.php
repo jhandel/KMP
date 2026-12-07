@@ -9,6 +9,7 @@ use Cake\I18n\Date;
 use Cake\I18n\DateTime;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Reports\Model\Entity\Form;
+use Reports\Model\Entity\Trigger;
 
 /**
  * Who may file a catalog form (design section 12). A member who matches any of the form's filing rules sees it
@@ -25,6 +26,8 @@ final class FilingRules
      * @var array<int, list<array{office_id: int, branch_id: int, is_emergency_replacement: bool, deputy_to_id: int|null, department_id: int|null, requires_warrant: bool, branch_type: string|null, warranted: bool}>>
      */
     private array $positions = [];
+
+    private ?ResponsibleStaff $staff = null;
 
     /**
      * Catalog forms the member can file now, by name, with the capacity each gives them.
@@ -157,6 +160,15 @@ final class FilingRules
                     ->count() > 0;
 
                 return $authorized ? 'authorized' : null;
+            case 'responsible_staff':
+                $this->staff ??= new ResponsibleStaff();
+
+                return $this->staff->matchesRule(
+                    $memberId,
+                    Trigger::ids($rule['gathering_activity_ids'] ?? []),
+                    (int)($rule['days_after'] ?? CatalogSettings::RESPONSIBLE_DAYS_DEFAULT),
+                    $now,
+                ) ? 'responsible_staff' : null;
             case 'any_member':
                 if (empty($rule['require_membership'])) {
                     return 'member';

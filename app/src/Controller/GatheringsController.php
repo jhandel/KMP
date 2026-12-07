@@ -815,6 +815,7 @@ class GatheringsController extends AppController
                 ],
                 'GatheringStaff' => [
                     'Members' => ['fields' => ['id', 'sca_name']],
+                    'GatheringResponsibilities',
                     'sort' => [
                         'GatheringStaff.is_steward' => 'DESC',
                         'GatheringStaff.sort_order' => 'ASC',
@@ -849,6 +850,16 @@ class GatheringsController extends AppController
             $waiverRemovalAuthorization->gathering_id = $gathering->id;
             $waiverRemovalAuthorization->gathering = $gathering;
         }
+
+        // Branches that run an activity for the host (reports for it go to their offices).
+        $sponsorIds = array_values(array_unique(array_filter(array_map(
+            static fn($activity): int => (int)($activity->_joinData->sponsoring_branch_id ?? 0),
+            $gathering->gathering_activities,
+        ))));
+        $sponsorNames = $sponsorIds === [] ? [] : $this->fetchTable('Branches')
+            ->find('list', keyField: 'id', valueField: 'name')
+            ->where(['Branches.id IN' => $sponsorIds])
+            ->toArray();
 
         // Get available activities (not already in this gathering)
         $existingActivityIds = array_column($gathering->gathering_activities, 'id');
@@ -948,6 +959,7 @@ class GatheringsController extends AppController
             'hasWaivers',
             'waiverRemovalAuthorization',
             'availableActivities',
+            'sponsorNames',
             'canEditGathering',
             'canViewManagement',
             'canAddActivity',
@@ -1790,6 +1802,59 @@ class GatheringsController extends AppController
         $this->Flash->{$result['type']}($result['message']);
 
         return $this->redirect(['action' => 'view', $gathering->public_id, '?' => ['tab' => 'activities']]);
+    }
+
+    /**
+     * Choose the branch that sponsors an activity at a gathering. Reports for the activity go to the sponsor's
+     * offices. Naming a branch other than the host needs authority there as well (`canSponsor`).
+     *
+     * @param string|null $gatheringId Gathering id.
+     * @param string|null $activityId Activity id.
+     * @return \Cake\Http\Response|null|void
+     */
+    public function activitySponsor(GatheringActivityService $activityService, $gatheringId = null, $activityId = null)
+    {
+        $gathering = $this->Gatherings->get((int)$gatheringId, contain: ['Branches']);
+        $activity = $this->fetchTable('GatheringActivities')->get((int)$activityId);
+        $this->authorizeActivityChange($gathering, (int)$activityId);
+        $link = $this->fetchTable('GatheringsGatheringActivities')->find()
+            ->where(['gathering_id' => $gathering->id, 'gathering_activity_id' => $activity->id])
+            ->first();
+        if ($link === null) {
+            throw new NotFoundException(__('This activity is not part of the gathering.'));
+        }
+        $identity = $this->Authentication->getIdentity();
+        $backUrl = ['action' => 'view', $gathering->public_id, '?' => ['tab' => 'activities']];
+
+        if ($this->request->is(['post', 'put'])) {
+            $branchId = (int)$this->request->getData('sponsoring_branch_id') ?: null;
+            if ($branchId !== null && !$this->fetchTable('Branches')->exists(['id' => $branchId])) {
+                $branchId = -1;
+            }
+            if ($branchId === -1 || !$identity->checkCan('sponsor', $activity, $gathering, $branchId)) {
+                $this->Flash->error(__(
+                    'You can only name a branch where you can arrange this activity. Ask an officer of that '
+                    . 'branch to name it.',
+                ));
+            } else {
+                $result = $activityService->setSponsor(
+                    (int)$gathering->id,
+                    (int)$activity->id,
+                    $branchId,
+                    (int)$identity->getIdentifier(),
+                );
+                $this->Flash->{$result['type']}($result['message']);
+                if ($result['success']) {
+                    return $this->redirect($backUrl);
+                }
+            }
+        }
+
+        $branches = $this->fetchTable('Branches')->find('list', keyField: 'id', valueField: 'name')
+            ->where(['Branches.id !=' => $gathering->branch_id])
+            ->orderBy(['Branches.name' => 'ASC'])
+            ->toArray();
+        $this->set(compact('gathering', 'activity', 'link', 'branches', 'backUrl'));
     }
 
     /**

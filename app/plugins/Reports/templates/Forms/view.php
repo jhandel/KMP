@@ -45,6 +45,7 @@ $tabs = [
     'blocks' => __('Data blocks'),
     'preview' => __('Preview'),
     'schedules' => __('When it\'s due'),
+    'triggers' => __('After gatherings'),
     'catalog' => __('Who files and who receives'),
     'confirmation' => __('Confirmation'),
     'retention' => __('Retention'),
@@ -213,6 +214,11 @@ $tabs = [
         <div class="tab-pane fade" id="nav-schedules" role="tabpanel" aria-labelledby="nav-schedules-tab"
             data-detail-tabs-target="tabContent">
             <?= $this->element('Reports.form_schedules', compact('form', 'schedules', 'canEdit', 'sampleBranches')) ?>
+        </div>
+
+        <div class="tab-pane fade" id="nav-triggers" role="tabpanel" aria-labelledby="nav-triggers-tab"
+            data-detail-tabs-target="tabContent">
+            <?= $this->element('Reports.form_triggers', compact('form', 'triggers', 'canEdit')) ?>
         </div>
 
         <div class="tab-pane fade" id="nav-catalog" role="tabpanel" aria-labelledby="nav-catalog-tab"

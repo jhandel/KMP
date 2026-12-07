@@ -156,7 +156,7 @@ class ReportGeneratorTest extends BaseTestCase
         $this->generator()->run();
         $this->assertNotContains(self::ELFSEA, $this->branchesWithReports());
 
-        $exemption->until = Date::now()->subDays(1);
+        $exemption->until = $this->periods->localDate(DateTime::now())->subDays(1);
         $exemptions->saveOrFail($exemption);
         $this->generator()->run();
         $this->assertContains(self::ELFSEA, $this->branchesWithReports());

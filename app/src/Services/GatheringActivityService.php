@@ -252,6 +252,49 @@ class GatheringActivityService
         ];
     }
 
+    /**
+     * Name the branch that sponsors an activity at a gathering, or null for the host branch. The caller checks
+     * the sponsor with `GatheringActivityPolicy::canSponsor()` first.
+     *
+     * @param int|null $actorId Actual operator; null is reserved for trusted internal callers.
+     * @return array{success: bool, message: string, type: string}
+     */
+    public function setSponsor(int $gatheringId, int $activityId, ?int $branchId, ?int $actorId = null): array
+    {
+        return $this->withActivityAuthority(
+            $gatheringId,
+            $activityId,
+            $actorId,
+            function () use ($gatheringId, $activityId, $branchId): array {
+                $table = $this->fetchTable('GatheringsGatheringActivities');
+                $link = $table->find()
+                    ->where(['gathering_id' => $gatheringId, 'gathering_activity_id' => $activityId])
+                    ->first();
+                if (!$link) {
+                    return ['success' => false, 'message' => __('Activity link not found.'), 'type' => 'error'];
+                }
+                $host = (int)$this->fetchTable('Gatherings')->get($gatheringId)->branch_id;
+                $link->sponsoring_branch_id = $branchId !== null && $branchId > 0 && $branchId !== $host
+                    ? $branchId : null;
+                if (!$table->save($link)) {
+                    return [
+                        'success' => false,
+                        'message' => __('The sponsoring branch could not be saved. Please try again.'),
+                        'type' => 'error',
+                    ];
+                }
+
+                return [
+                    'success' => true,
+                    'message' => $link->sponsoring_branch_id === null
+                        ? __('The host branch runs this activity.')
+                        : __('The sponsoring branch was saved.'),
+                    'type' => 'success',
+                ];
+            },
+        );
+    }
+
     /** An actor's grant is held until the entire mutation commits. */
     private function withActivityAuthority(int $gatheringId, int $activityId, ?int $actorId, callable $operation): array
     {

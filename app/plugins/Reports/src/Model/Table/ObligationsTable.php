@@ -53,6 +53,18 @@ class ObligationsTable extends BaseTable
             'className' => 'Reports.Submissions',
             'foreignKey' => 'submission_id',
         ]);
+        $this->belongsTo('Triggers', [
+            'className' => 'Reports.Triggers',
+            'foreignKey' => 'trigger_id',
+        ]);
+        $this->belongsTo('Gatherings', [
+            'className' => 'Gatherings',
+            'foreignKey' => 'gathering_id',
+        ]);
+        $this->belongsTo('AnchorBranches', [
+            'className' => 'Branches',
+            'foreignKey' => 'anchor_branch_id',
+        ]);
 
         $this->setJsonColumnTypesIfPresent(['reminders_sent']);
     }

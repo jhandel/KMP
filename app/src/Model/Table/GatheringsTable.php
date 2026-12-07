@@ -14,6 +14,7 @@ use Cake\ORM\TableRegistry;
 use Cake\Validation\Validator;
 use DateTimeZone;
 use Exception;
+use Reports\Services\TriggerSync;
 
 /**
  * Gatherings Model
@@ -315,14 +316,15 @@ class GatheringsTable extends Table
     public function afterSave(EventInterface $event, EntityInterface $entity, ArrayObject $options): void
     {
         // Skip template sync when cloning (clone manages activities from the source gathering)
-        if (!empty($options['skipTemplateSync'])) {
-            return;
+        if (empty($options['skipTemplateSync'])) {
+            // Only sync if gathering_type_id is present and the entity is new or gathering_type_id changed
+            if ($entity->has('gathering_type_id') && ($entity->isNew() || $entity->isDirty('gathering_type_id'))) {
+                $this->syncTemplateActivities($entity);
+            }
         }
 
-        // Only sync if gathering_type_id is present and the entity is new or gathering_type_id changed
-        if ($entity->has('gathering_type_id') && ($entity->isNew() || $entity->isDirty('gathering_type_id'))) {
-            $this->syncTemplateActivities($entity);
-        }
+        // Reports expected after the gathering follow its dates, type, cancellation and deletion.
+        TriggerSync::gatheringChanged($entity->get('id'));
     }
 
     /**

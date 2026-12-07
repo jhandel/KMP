@@ -346,6 +346,7 @@ $hasManagementActions = $user->checkCan('edit', $gathering)
                 <tr>
                     <th><?= __('Activity') ?></th>
                     <th><?= __('Description') ?></th>
+                    <th><?= __('Run by') ?></th>
                     <th class="actions"></th>
                 </tr>
             </thead>
@@ -372,6 +373,15 @@ $hasManagementActions = $user->checkCan('edit', $gathering)
                                 echo h($description);
                         ?>
                     </td>
+                    <td>
+                        <?php $sponsorId = (int)($activity->_joinData->sponsoring_branch_id ?? 0); ?>
+                        <?php if ($sponsorId > 0) : ?>
+                            <?= h($sponsorNames[$sponsorId] ?? __('Another branch')) ?>
+                            <span class="visually-hidden"><?= __('(sponsoring branch)') ?></span>
+                        <?php else : ?>
+                            <span class="text-body-secondary"><?= __('Host branch') ?></span>
+                        <?php endif; ?>
+                    </td>
                     <td class="actions text-end text-nowrap">
                         <?php if ($user->checkCan('view', $activity)) : ?>
                             <?= $this->Html->link(
@@ -389,6 +399,16 @@ $hasManagementActions = $user->checkCan('edit', $gathering)
                             title="<?= __('Edit Description') ?>">
                             <kmp-icon name="pencil"  aria-hidden="true"></kmp-icon>
                         </button>
+                            <?= $this->Html->link(
+                                '<kmp-icon name="building" aria-hidden="true"></kmp-icon><span class="visually-hidden">'
+                                    . h(__('Choose the branch that runs {0}', $activity->name)) . '</span>',
+                                ['action' => 'activity-sponsor', $gathering->id, $activity->id],
+                                [
+                                    'escape' => false,
+                                    'title' => __('Choose the branch that runs it'),
+                                    'class' => 'btn btn-sm btn-outline-primary',
+                                ],
+                            ) ?>
                         <?php endif; ?>
                         <?php
                                 $canRemoveActivity = $user->checkCan('manageActivity', $gathering, $activity) && (

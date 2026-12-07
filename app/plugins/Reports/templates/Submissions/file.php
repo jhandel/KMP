@@ -20,6 +20,7 @@ declare(strict_types=1);
  */
 
 use Reports\Model\Entity\Submission;
+use Reports\Services\ObligationLabels;
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
 
@@ -33,7 +34,7 @@ $standIn = !in_array($capacity, ['officer', 'emergency_replacement'], true);
     <h3><?= $this->element('backButton') ?> <?= h($obligation->form->name) ?></h3>
     <p class="mb-1">
         <?= h($obligation->office->name) ?>, <?= h($obligation->branch->name) ?>
-        · <?= __(
+        · <?= $obligation->isTriggered() ? h((new ObligationLabels())->label($obligation)) : __(
             '{0} to {1}',
             $obligation->period_start?->format('j M Y'),
             $obligation->period_end?->format('j M Y'),

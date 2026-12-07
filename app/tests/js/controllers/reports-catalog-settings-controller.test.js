@@ -7,10 +7,15 @@ const choices = {
     offices: [[1, 'Crown'], [3, 'Kingdom Rapier Marshal'], [4, 'Regional Rapier Marshal'], [5, 'Local Rapier Marshal']],
     departments: [[7, 'Marshallate']],
     activities: [[4, 'Rapier']],
+    gathering_activities: [[3, 'Armored Combat'], [4, 'Steel Combat']],
     activity_groups: [[2, 'Rapier'], [1, 'Armored Combat']],
     branches: [[2, 'Ansteorra'], [29, 'Barony of Elfsea']],
     branch_types: ['Kingdom', 'Region', 'Local Group'],
-    rules: [['holds_office', 'Holds one of these offices'], ['any_member', 'Any signed-in member']],
+    rules: [
+        ['holds_office', 'Holds one of these offices'],
+        ['responsible_staff', "Is responsible on a gathering's staff for one of these activities"],
+        ['any_member', 'Any signed-in member'],
+    ],
     anchors: [['office', 'An office the filer holds'], ['gathering', 'A gathering'], ['branch', 'A branch']],
     routes: [['office', 'Always the same office'], ['answer', 'Chosen by an answer'], ['picked_office', 'The office the filer picks']],
     branch_resolutions: [['same_branch', "At the report's branch"], ['kingdom', 'At the kingdom']],
@@ -123,6 +128,25 @@ describe('ReportsCatalogSettingsController', () => {
         button('Remove filing rule 1').click();
         expect(status()).toBe('Filing rule 1 removed.');
         expect(controller.payload().filing_rules).toEqual([]);
+    });
+
+    test('a responsible staff rule picks gathering activities and days after the gathering', () => {
+        start({ filing_rules: [{ type: 'responsible_staff', gathering_activity_ids: [4], days_after: 30 }] });
+
+        const activities = labelled('Gathering activities (none means any)');
+        expect([...activities.selectedOptions].map((o) => o.textContent)).toEqual(['Steel Combat']);
+        const days = labelled('Days after the gathering ends');
+        expect(days.value).toBe('30');
+        expect(document.getElementById(days.getAttribute('aria-describedby')).textContent).toContain('this many days');
+
+        [...activities.options].forEach((option) => { option.selected = true; });
+        activities.dispatchEvent(new Event('change'));
+        days.value = '14';
+        days.dispatchEvent(new Event('change'));
+
+        expect(controller.payload().filing_rules).toEqual([
+            { type: 'responsible_staff', gathering_activity_ids: [3, 4], days_after: 14 },
+        ]);
     });
 
     test('routing by an activity lists offices per activity group, in order', () => {

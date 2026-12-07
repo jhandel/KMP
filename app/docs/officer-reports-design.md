@@ -102,13 +102,16 @@ reports_schedules       id, form_id, office_id, cadence, period_anchor_month,
                         extra_recipients (jsonb), starts_on, ends_on, active
 reports_schedule_exemptions
                         id, schedule_id, branch_id, reason, until (null = until removed), created_by
-reports_triggers        id, form_id, trigger_type (gathering_with_activity|submission_answer),
+reports_triggers        id, form_id, trigger_type (gathering_with_activity; submission_answer later),
                         granularity (gathering|gathering_activity|scheduled_activity),
-                        config (jsonb, includes the activity -> owning office map),
-                        due_offset_days, todo_lead_days, active
+                        config (jsonb: activity_ids, activity_types, exclude_gathering_type_ids,
+                        office_map activity -> offices, default_office_ids),
+                        due_offset_days, active
 reports_obligations     id, form_id, schedule_id | trigger_id,
                         source_type, source_id (a gathering, gathering activity, scheduled activity,
                         or parent submission),
+                        gathering_id, anchor_branch_id (triggered: the gathering, and the branch
+                        that ran the activity),
                         office_id, branch_id (the office the report belongs to),
                         warrant_period_id (per-warrant-period cadence only),
                         period_start, period_end, opens_at, due_at,
@@ -528,7 +531,7 @@ Self-reported injuries use `any_member`. A visiting member responsible for an ac
 Catalog reports are often filed by someone without an office, so each form says what the report is about and which office owns it.
 
 - **Anchor:**
-  - `gathering`: the filer picks a gathering. The picker lists gatherings they are staff on first, then recent gatherings, with search. The gathering's name, dates, location, host branch, steward, activities and waiver status are attached. When the report names one of the gathering's activities (an activity picker limited to that gathering), the anchor branch is that activity's **sponsoring branch**. Otherwise it is the host branch. That is why a visiting marshal's report goes to the group that ran the activity, not their home group.
+  - `gathering`: the filer picks a gathering. The picker lists gatherings they are staff on first, then recent gatherings, with search. The gathering's name, dates, location, host branch, steward, activities and waiver status are attached. When the report names one of the gathering's activities (an activity picker limited to that gathering, not built yet: decision 26), the anchor branch is that activity's **sponsoring branch**. Otherwise it is the host branch. That is why a visiting marshal's report goes to the group that ran the activity, not their home group.
   - `branch`: the filer picks a branch, defaulting to their home branch, for example an incident outside a gathering.
   - `office`: the filer files as an office they hold. Scheduled reports always use this anchor.
 - **`route_to`:** names the owning office. It is resolved at the anchor branch, or at the nearest branch above it whose type the office applies to. A vacant office still owns the report: notifications and visibility go up its reporting chain (sections 10 and 11), and if nothing in the chain is filled, the report shows in the compliance view for holders of `Can View All Submitted Reports`. The owning office can also be chosen by an answer: a "Discipline" field maps Armored → Armored Marshal, Rapier → Rapier Marshal, Missile → Missile Marshal. This lets one injury form serve every discipline, instead of the current ARM, RAP, MIS-I and EQ-I copies.
@@ -553,15 +556,16 @@ Catalog reports are often filed by someone without an office, so each form says 
   - for a gathering: staff responsible for any matching activity.
 
   All of them share the to-do. With none, it goes to the owning office's officer and ER.
-- **Keeping in sync:**
-  - a cancelled gathering excuses its obligations, and un-cancelling it reopens them;
-  - removing a triggering activity or scheduled entry before it ends removes the obligation;
+- **Keeping in sync:** the gathering tables reconcile a gathering's obligations after every change, and the hourly generator does the same as a backstop (decision 26):
+  - a cancelled or deleted gathering cancels its unfiled obligations, which leave compliance, and un-cancelling it brings them back;
+  - removing a triggering activity or scheduled entry before it ends removes the obligation; after it ended, the report is still due;
   - changing who is responsible reassigns the to-do, because responsibility is looked up each time;
-  - changing the sponsor re-routes open obligations.
+  - changing the sponsor, or the trigger's offices, re-routes obligations not yet filed, with their to-do and any draft;
+  - moving the gathering moves obligations that have not opened yet.
 
 ### Gathering changes this needs (core)
 
-- **Responsible for:** gathering staff gain an optional "responsible for" list, in a new table linking a staff entry to gathering activities (`gatherings_gathering_activities`) and scheduled activities (`gathering_scheduled_activities`). One staff member can be responsible for several, and several staff can share one. The free-text `role` stays as a display title.
+- **Responsible for:** gathering staff gain an optional "responsible for" list, in a new table (`gathering_responsibilities`) linking a staff entry to gathering activities (`gatherings_gathering_activities`) and scheduled activities (`gathering_scheduled_activities`). One staff member can be responsible for several, and several staff can share one. The free-text `role` stays as a display title.
 - **Sponsoring branch:** each activity attached to a gathering can name a `sponsoring_branch_id` (null means the host). Reports for that activity route to the sponsor's office.
 - **Who can set them:** "responsible for" is edited from the Staff tab by people who can edit the gathering or are its stewards. People who can only assign activities can't see Staff today, and that stays so. Naming a sponsoring branch also needs authority in that branch under the existing activity assignment rules, so a group can't be made a sponsor without its agreement.
 - **Gathering screens:** staff and activity screens get accessible pickers for both.
@@ -715,6 +719,7 @@ Decided on 2026-12-05:
 | 23 | Phase 5 scope | Decided 2026-12-06. Retention periods are whole months from submission, and a section's period must be shorter than the whole report's. Retention runs from the hourly generator, even while the module is off for a kingdom, and each removal happens once. The compliance view lives under Analytics for anyone who oversees an office; excusing needs the office at that branch to be in the member's reach. The warrant warning lists reports still missing from the officer's current term in the roster approval. The previous-report block shows the last report of the same form, office and branch; answer columns for the regional rollup are deferred. |
 | 25 | Phase 7 scope | Decided 2026-12-06. Catalog settings live on the form (`catalog_enabled`, `filing_rules`, `anchor`, `route_to`, `extra_recipients`, `steward_can_view`, `confirmation_message`) and apply to reports filed from then on without publishing; publishing checks that the questions they name exist. Filing rules are `holds_office`, `warranted_officer`, `authorized_for_activity` and `any_member`; `responsible_staff` waits for the gathering "responsible for" link in Release 3. Office lists are tried in order at the report's branch and each branch above it, so one list finds the local, regional or kingdom office, and every route can name fallback offices; a report that still matches no office can't be submitted. A catalog report records its branch (`anchor_branch_id`) and, for a gathering anchor, the gathering, whose dates become its period; without a gathering the period is the filing date. Its owning office is set on submit. The holder of the owning office (officer or ER, not deputies) reads, returns and reviews catalog reports. Form extra recipients and conditions also apply to scheduled reports. Gathering sources gain a "report's gathering" scope. Starter catalog settings name offices and activity groups by name; names a kingdom lacks, and mailbox addresses, are reported for the kingdom to finish. The Reports tab on gathering pages stays in Release 3. |
 | 24 | Phase 6 scope | Decided 2026-12-06. Starter data blocks follow the report's own office (`own_deputies`, `reports_to_own_office`) and never name ids, so the same files load into any kingdom; activity-specific blocks are added per kingdom in the designer. Starter forms carry no schedules: office names and due days are each kingdom's, so Ansteorra's are in the cutover plan and entered in the designer. A new schedule no longer backfills a period that fell due more than 35 days ago. The Herald Department and Special or Cultural A&S reports stay in FormCraft until their departments decide how they are filed. |
+| 26 | Phase 8 scope | Decided 2026-12-06. Responsibilities are core rows in `gathering_responsibilities` (a staff entry to an activity at the gathering or to a scheduled entry, removed with either), and sponsors are `gatherings_gathering_activities.sponsoring_branch_id`. Naming a sponsor needs activity rights at that branch (`GatheringActivityPolicy::canSponsor`): the activity's own assignment rules there, or edit rights for a gathering there. Cloning a gathering copies neither. A trigger picks gathering activities by name or by type, excludes gathering types, and lists offices per activity plus default offices, tried in order at the sponsor (or the host) and each branch above; one report per gathering uses the host and the default offices. Obligations record the gathering and the branch that ran the activity (`gathering_id`, `anchor_branch_id`); a per-activity obligation keeps the catalog activity id, so its name survives the activity's removal. The gathering tables reconcile obligations in a savepoint after every change, and the hourly generator does the same; nothing is replayed. A cancelled or deleted gathering cancels unfiled obligations (cancelled reports leave compliance) and un-cancelling restores them; an activity removed before the gathering ends removes its report, and after it ends the report is still due; a new sponsor or office re-routes reports not yet filed; dates move only before a report opens. Triggered reports get the open email (also to responsible staff) and the overdue email, no reminders. Responsible staff share the to-do, falling back to the officer and ER, and who is responsible is looked up each time. Uplines can file these reports but My Reports doesn't list them for uplines. Starter forms carry no triggers, because gathering activities are named differently in each kingdom. A catalog report's activity picker, which would anchor it at the sponsor, waits. |
 
 Open:
 

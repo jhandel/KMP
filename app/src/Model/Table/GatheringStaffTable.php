@@ -18,6 +18,7 @@ use Cake\Validation\Validator;
  *
  * @property \App\Model\Table\GatheringsTable&\Cake\ORM\Association\BelongsTo $Gatherings
  * @property \App\Model\Table\MembersTable&\Cake\ORM\Association\BelongsTo $Members
+ * @property \App\Model\Table\GatheringResponsibilitiesTable&\Cake\ORM\Association\HasMany $GatheringResponsibilities
  * @method \App\Model\Entity\GatheringStaff newEmptyEntity()
  * @method \App\Model\Entity\GatheringStaff newEntity(array $data, array $options = [])
  * @method \App\Model\Entity\GatheringStaff[] newEntities(array $data, array $options = [])
@@ -58,6 +59,9 @@ class GatheringStaffTable extends Table
         $this->belongsTo('Members', [
             'foreignKey' => 'member_id',
             'joinType' => 'LEFT',
+        ]);
+        $this->hasMany('GatheringResponsibilities', [
+            'foreignKey' => 'gathering_staff_id',
         ]);
     }
 

@@ -64,16 +64,18 @@ class GenerateCommand extends Command
 
             return self::CODE_SUCCESS;
         }
-        $this->work = $stats['created'] + $stats['opened'] + $stats['todos'] + $stats['reminders']
-            + $stats['overdue'] + $stats['digests'] + $stats['removed'];
+        $this->work = $stats['created'] + $stats['triggered'] + $stats['opened'] + $stats['todos']
+            + $stats['reminders'] + $stats['overdue'] + $stats['digests'] + $stats['removed'];
         $io->out(sprintf(
-            'Created %d, opened %d, to-dos %d, reminders %d, overdue notices %d, digests %d, retention removals %d.',
+            'Created %d, opened %d, to-dos %d, reminders %d, overdue notices %d, digests %d, gathering changes %d, '
+                . 'retention removals %d.',
             $stats['created'],
             $stats['opened'],
             $stats['todos'],
             $stats['reminders'],
             $stats['overdue'],
             $stats['digests'],
+            $stats['triggered'],
             $stats['removed'],
         ));
 

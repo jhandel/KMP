@@ -311,6 +311,11 @@ class ReportsCatalogSettingsController extends Controller {
             body.push(this.multiSelect("Only in these departments (none means any)", this.choices.departments || [], rule.department_ids, (ids) => { rule.department_ids = ids; }));
         } else if (rule.type === "authorized_for_activity") {
             body.push(this.multiSelect("Activities", this.choices.activities || [], rule.activity_ids, (ids) => { rule.activity_ids = ids; }));
+        } else if (rule.type === "responsible_staff") {
+            body.push(this.multiSelect("Gathering activities (none means any)", this.choices.gathering_activities || [], rule.gathering_activity_ids, (ids) => { rule.gathering_activity_ids = ids; }));
+            body.push(this.textInput("Days after the gathering ends", rule.days_after ?? 30, (value) => {
+                rule.days_after = /^\d+$/.test(String(value).trim()) ? Number(value) : value;
+            }, { type: "number", help: "Staff marked responsible can file from when the gathering starts until this many days after it ends." }));
         } else if (rule.type === "any_member") {
             body.push(this.checkbox("Only members with a current membership", rule.require_membership, (checked) => { rule.require_membership = checked; }));
         }

@@ -79,6 +79,37 @@ class GatheringActivityPolicy extends BasePolicy
         return GatheringActivityDelegationRegistry::canAssignAny($user, $activities, $gathering);
     }
 
+    /**
+     * Name the branch that sponsors an activity at a gathering. The person must be able to manage the activity
+     * there and hold the same authority in the sponsoring branch: the activity's assignment permission at that
+     * branch, or for an activity without one, permission to edit gatherings there. Stewardship of this gathering
+     * does not count, so a group can't be made a sponsor without its agreement. Going back to the host branch
+     * only needs the first check.
+     *
+     * @param \App\KMP\KmpIdentityInterface $user Identity
+     * @param \App\Model\Entity\BaseEntity $entity Activity configuration
+     * @param mixed ...$optionalArgs Gathering, then the sponsoring branch id (null for the host branch)
+     * @return bool
+     */
+    public function canSponsor(KmpIdentityInterface $user, BaseEntity $entity, ...$optionalArgs): bool
+    {
+        $gathering = $optionalArgs[0] ?? null;
+        $branchId = (int)($optionalArgs[1] ?? 0);
+        if (!$gathering instanceof Gathering || !$this->canAssign($user, $entity, $gathering)) {
+            return false;
+        }
+        if ($branchId <= 0 || $branchId === (int)$gathering->branch_id || $user->isSuperUser()) {
+            return true;
+        }
+        $this->loadAssignmentPermissions();
+        if (($this->assignmentPermissionIds[$entity->id] ?? []) !== []) {
+            return $this->canAssignNatively($user, $entity, $gathering, $branchId);
+        }
+
+        // An unsaved gathering at the sponsor: edit rights there, without this gathering's stewards.
+        return (new GatheringPolicy())->canEdit($user, new Gathering(['branch_id' => $branchId], ['guard' => false]));
+    }
+
     /** Native catalogue rules; a branch override requires an already-validated owner grant. */
     public function canAssignNatively(
         KmpIdentityInterface $user,

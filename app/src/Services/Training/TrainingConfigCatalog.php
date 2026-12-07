@@ -54,6 +54,7 @@ final class TrainingConfigCatalog
         'reports_form_versions',
         'reports_schedules',
         'reports_schedule_exemptions',
+        'reports_triggers',
         // Workflows, messages, settings.
         'workflow_definitions',
         'workflow_versions',

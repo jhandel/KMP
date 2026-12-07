@@ -173,6 +173,55 @@ class GatheringStaffController extends AppController
     }
 
     /**
+     * Choose what a staff member is responsible for: activities at the gathering and scheduled entries. Reports
+     * expected after the gathering go to the staff responsible for them. Same rights as editing the staff.
+     *
+     * @param int|null $id Staff ID.
+     * @return \Cake\Http\Response|null|void
+     */
+    public function responsibilities(?int $id = null)
+    {
+        $staff = $this->GatheringStaff->get((int)$id, contain: [
+            'Gatherings',
+            'GatheringResponsibilities',
+            'Members' => ['fields' => ['id', 'sca_name']],
+        ]);
+        $this->Authorization->authorize($staff->gathering, 'edit');
+        $service = new GatheringStaffService();
+        $backUrl = [
+            'controller' => 'Gatherings',
+            'action' => 'view',
+            $staff->gathering->public_id,
+            '?' => ['tab' => 'staff'],
+        ];
+
+        if ($this->request->is(['post', 'put'])) {
+            $service->setResponsibilities(
+                (int)$staff->gathering_id,
+                (int)$staff->id,
+                array_values((array)($this->request->getData('activity_link_ids') ?: [])),
+                array_values((array)($this->request->getData('scheduled_ids') ?: [])),
+            );
+            $this->Flash->success(__('Saved what {0} is responsible for.', $staff->display_name));
+
+            return $this->redirect($backUrl);
+        }
+
+        $choices = $service->responsibilityChoices((int)$staff->gathering_id);
+        $chosenLinks = [];
+        $chosenScheduled = [];
+        foreach ($staff->gathering_responsibilities as $row) {
+            if ($row->gatherings_gathering_activity_id !== null) {
+                $chosenLinks[] = (int)$row->gatherings_gathering_activity_id;
+            }
+            if ($row->gathering_scheduled_activity_id !== null) {
+                $chosenScheduled[] = (int)$row->gathering_scheduled_activity_id;
+            }
+        }
+        $this->set(compact('staff', 'choices', 'chosenLinks', 'chosenScheduled', 'backUrl'));
+    }
+
+    /**
      * AJAX method to get member contact info using public IDs
      *
      * Requires gathering editing and target-member PII permission.
