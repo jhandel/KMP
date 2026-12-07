@@ -10,7 +10,9 @@ use Reports\Model\Entity\Trigger;
 use Reports\Services\CatalogSettings;
 use Reports\Services\FormExport;
 use Reports\Services\FormImport;
+use Reports\Services\FormReferences;
 use Reports\Services\FormVersionService;
+use Reports\Services\LostLimitsException;
 use Reports\Services\TemplateLibrary;
 use RuntimeException;
 
@@ -133,12 +135,19 @@ class FormSharingTest extends BaseTestCase
         $mapping = $import->matches($document);
         $mapping['office']['Kingdom Rapier Marshal'] = null;
 
+        // The roster block is limited to that one office, so leaving it out is the designer's call to make.
         $result = $import->import($document, [
             'name' => 'Rapier Report Copy',
             'department_id' => self::MARSHALLATE,
             'mapping' => $mapping,
+            'allow_broader' => true,
         ]);
         $this->assertContains('This kingdom has no "Kingdom Rapier Marshal"; it was left out.', $result['notes']);
+        $this->assertContains(
+            'The data block "Roster" is no longer limited (Kingdom Rapier Marshal had no match). '
+            . 'Check it before you publish.',
+            $result['notes'],
+        );
         $this->assertContains(
             'Its catalog settings were not saved; set them under Who files and who receives.',
             $result['notes'],
@@ -156,6 +165,62 @@ class FormSharingTest extends BaseTestCase
         $this->assertFalse((bool)$this->reload($without['form'])->catalog_enabled);
         $this->assertSame(0, $this->getTableLocator()->get('Reports.Schedules')->find()
             ->where(['form_id' => $without['form']->id])->count());
+    }
+
+    public function testALimitIsNeverDroppedWithoutBeingAskedFor(): void
+    {
+        $document = (new FormExport())->export($this->kingdomAForm());
+        $import = new FormImport();
+        $forms = $this->getTableLocator()->get('Reports.Forms');
+        $before = $forms->find()->count();
+
+        // A limit to one office, and a list of gathering types to leave out, with no match here.
+        $mapping = $import->matches($document);
+        $mapping['office']['Kingdom Rapier Marshal'] = null;
+        $mapping['gathering_type']['Local Martial Practice'] = null;
+        $lost = $import->lostLimits($document, $mapping);
+        $this->assertSame(
+            [
+                ['The data block "Roster"', 'office', FormReferences::LIMIT_ONLY, ['Kingdom Rapier Marshal']],
+                ['The data block "Events"', 'gathering_type', FormReferences::LIMIT_EXCEPT, ['Local Martial Practice']],
+            ],
+            array_map(fn(array $limit): array => [$limit['where'], $limit['kind'], $limit['limit'], $limit['names']], $lost),
+        );
+        $this->assertSame(
+            'The data block "Roster" is limited to these offices: Kingdom Rapier Marshal. '
+            . 'Without a match the limit would be dropped.',
+            $lost[0]['message'],
+        );
+
+        try {
+            $import->import($document, [
+                'name' => 'Rapier Report Copy',
+                'department_id' => self::MARSHALLATE,
+                'mapping' => $mapping,
+            ]);
+            $this->fail('The import went ahead without the limits');
+        } catch (LostLimitsException $e) {
+            $this->assertEquals($lost, $e->limits());
+        }
+        $this->assertSame($before, $forms->find()->count(), 'Nothing was created');
+
+        // A list that keeps one of its names is narrower, not wider: nothing to ask.
+        $two = $document;
+        $two['schema']['sections'][0]['fields'][2]['filters']['office_ids'][] = 'Local Rapier Marshal';
+        $mapping = $import->matches($two);
+        $mapping['office']['Kingdom Rapier Marshal'] = null;
+        $this->assertSame([], $import->lostLimits($two, $mapping));
+        // But every name of an "all except" list has to be matched, or something left out comes back.
+        $two['schema']['sections'][0]['fields'][3]['filters']['exclude_gathering_type_ids'][] = 'No Such Type';
+        $mapping = $import->matches($two);
+        $this->assertSame(
+            [['gathering_type', ['No Such Type']]],
+            array_map(fn(array $limit): array => [$limit['kind'], $limit['names']], $import->lostLimits($two, $mapping)),
+        );
+
+        // Settings left behind are not checked: their limits are not being imported.
+        $mapping = $import->matches($document, false);
+        $this->assertSame([], $import->lostLimits($document, $mapping, false));
     }
 
     public function testATemplateCopyRemembersItsTemplate(): void
@@ -279,5 +344,131 @@ class FormSharingTest extends BaseTestCase
     {
         $locator = $this->getTableLocator()->get($table);
         $locator->updateAll(['name' => $name], ['id' => $id]);
+    }
+
+    public function testEveryLimitingListIsFoundWhenItsNamesHaveNoMatch(): void
+    {
+        $document = [
+            'schema' => ['sections' => [['key' => 'main', 'fields' => [
+                ['key' => 'office', 'type' => 'office', 'label' => 'Office', 'filter' => ['department_ids' => ['Gone A']]],
+                ['key' => 'activity', 'type' => 'activity', 'label' => 'Activity', 'filter' => ['activity_group_ids' => ['Gone B']]],
+                ['key' => 'block', 'type' => 'data_block', 'label' => 'Block', 'filters' => [
+                    'gathering_type_ids' => ['Gone C'],
+                    'exclude_gathering_type_ids' => ['Gone D'],
+                    'activity_ids' => ['Gone E'],
+                    'award_domain_ids' => ['Gone F'],
+                    'office_ids' => ['Gone G'],
+                    'department_ids' => ['Gone H'],
+                    'form_ids' => ['Gone I'],
+                ]],
+            ]]]],
+            'catalog' => ['filing_rules' => [
+                ['type' => 'warranted_officer', 'department_ids' => ['Gone J']],
+                ['type' => 'responsible_staff', 'gathering_activity_ids' => ['Gone K']],
+                // These two need their lists to let anyone file at all, so losing names only narrows them.
+                ['type' => 'holds_office', 'office_ids' => ['Gone L']],
+                ['type' => 'authorized_for_activity', 'activity_ids' => ['Gone M']],
+            ]],
+            'schedules' => [[
+                'office_id' => 'Gone N',
+                'stand_in_config' => ['department_ids' => ['Gone O'], 'activity_ids' => ['Gone P']],
+            ]],
+            'triggers' => [['config' => [
+                'activity_ids' => ['Gone Q'],
+                'exclude_gathering_type_ids' => ['Gone R'],
+                'default_office_ids' => ['Gone S'],
+            ]]],
+        ];
+        $references = new FormReferences();
+        $mapping = $references->match($references->names($document));
+
+        $only = FormReferences::LIMIT_ONLY;
+        $except = FormReferences::LIMIT_EXCEPT;
+        $this->assertSame(
+            [
+                ['The question "Office"', 'department', $only, ['Gone A']],
+                ['The question "Activity"', 'activity_group', $only, ['Gone B']],
+                ['The data block "Block"', 'gathering_type', $only, ['Gone C']],
+                ['The data block "Block"', 'gathering_type', $except, ['Gone D']],
+                ['The data block "Block"', 'activity', $only, ['Gone E']],
+                ['The data block "Block"', 'award_domain', $only, ['Gone F']],
+                ['The data block "Block"', 'office', $only, ['Gone G']],
+                ['The data block "Block"', 'department', $only, ['Gone H']],
+                ['The data block "Block"', 'report_form', $only, ['Gone I']],
+                ['Filing rule 1', 'department', $only, ['Gone J']],
+                ['Filing rule 2', 'gathering_activity', $only, ['Gone K']],
+                ['Who else may file for schedule 1', 'department', $only, ['Gone O']],
+                ['Gathering trigger 1', 'gathering_type', $except, ['Gone R']],
+            ],
+            array_map(
+                fn(array $limit): array => [$limit['where'], $limit['kind'], $limit['limit'], $limit['names']],
+                $references->lostLimits($document, $mapping),
+            ),
+        );
+    }
+
+    public function testARecipientsBranchConditionTravelsByNameOrNotAtAll(): void
+    {
+        $branch = $this->getTableLocator()->get('Branches')->find()
+            ->where(['parent_id IS NOT' => null])
+            ->orderBy(['id' => 'ASC'])
+            ->firstOrFail();
+        $references = new FormReferences();
+        $document = ['catalog' => ['extra_recipients' => [
+            ['office_id' => self::CROWN, 'branch' => 'kingdom', 'when' => ['any' => [
+                ['under_branch' => (int)$branch->id],
+                ['field' => 'notes', 'not_empty' => true],
+            ]]],
+            ['office_id' => self::CROWN, 'branch' => 'kingdom'],
+        ]]];
+
+        // The file names the branch: its number means another branch, or none, somewhere else.
+        $named = $references->toNames($document);
+        $this->assertSame(
+            (string)$branch->name,
+            $named['catalog']['extra_recipients'][0]['when']['any'][0]['under_branch'],
+        );
+        $this->assertSame([(string)$branch->name], $references->names($named)['branch']);
+
+        // Where a branch has that name, the condition points at it.
+        [$here] = $references->toIds($named, $references->match($references->names($named)));
+        $this->assertSame(
+            ['any' => [['under_branch' => (int)$branch->id], ['field' => 'notes', 'not_empty' => true]]],
+            $here['catalog']['extra_recipients'][0]['when'],
+        );
+
+        // Where none does, the recipient is left out: without its condition it would get every report.
+        $mapping = $references->match($references->names($named));
+        $mapping['branch'][(string)$branch->name] = null;
+        [$elsewhere, $notes] = $references->toIds($named, $mapping);
+        $this->assertCount(1, $elsewhere['catalog']['extra_recipients']);
+        $this->assertArrayNotHasKey('when', $elsewhere['catalog']['extra_recipients'][0]);
+        $this->assertContains(sprintf('This kingdom has no "%s"; it was left out.', $branch->name), $notes);
+    }
+
+    public function testALimitOnRecordsThatWereRemovedIsStillALimit(): void
+    {
+        $references = new FormReferences();
+        $document = ['schema' => ['sections' => [['key' => 'main', 'fields' => [
+            ['key' => 'office', 'type' => 'office', 'label' => 'Office', 'filter' => ['department_ids' => [999999901]]],
+            ['key' => 'events', 'type' => 'data_block', 'label' => 'Events', 'filters' => [
+                'exclude_gathering_type_ids' => [999999902],
+                'office_ids' => [self::KINGDOM_RAPIER_MARSHAL, 999999903],
+            ]],
+        ]]]]];
+
+        $named = $references->toNames($document);
+        $fields = $named['schema']['sections'][0]['fields'];
+        // The office picker was limited to a department that is gone: the file still says it is limited.
+        $this->assertSame([FormReferences::REMOVED], $fields[0]['filter']['department_ids']);
+        // A type that is gone needs no leaving out, and a list with a record left is still a limit.
+        $this->assertSame([], $fields[1]['filters']['exclude_gathering_type_ids']);
+        $this->assertSame(['Kingdom Rapier Marshal'], $fields[1]['filters']['office_ids']);
+
+        $lost = $references->lostLimits($named, $references->match($references->names($named)));
+        $this->assertSame(
+            [['The question "Office"', 'department', [FormReferences::REMOVED]]],
+            array_map(fn(array $limit): array => [$limit['where'], $limit['kind'], $limit['names']], $lost),
+        );
     }
 }

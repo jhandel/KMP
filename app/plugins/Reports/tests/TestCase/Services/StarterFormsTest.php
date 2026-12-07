@@ -105,6 +105,42 @@ class StarterFormsTest extends BaseTestCase
         (new StarterForms())->load(['no-such-form']);
     }
 
+    public function testLoadSkipsAFormRatherThanDropItsLimits(): void
+    {
+        $schema = FormVersionService::starterSchema();
+        $schema['sections'][0]['fields'][] = [
+            'key' => 'office',
+            'type' => 'office',
+            'label' => 'Office',
+            'filter' => ['department_ids' => ['Department of Nowhere']],
+        ];
+        $directory = TMP . 'starter-forms-' . uniqid();
+        mkdir($directory);
+        file_put_contents($directory . '/limited.json', json_encode([
+            'slug' => 'limited',
+            'name' => 'Limited Starter Report',
+            'department' => 'Chatelaine',
+            'category' => 'Monthly report',
+            'description' => 'Limited to a department this kingdom lacks.',
+            'replaces' => ['Nothing'],
+            'schema' => $schema,
+        ]));
+
+        try {
+            $result = (new StarterForms(directory: $directory))->load();
+        } finally {
+            unlink($directory . '/limited.json');
+            rmdir($directory);
+        }
+
+        $this->assertSame([], $result['created']);
+        $this->assertStringContainsString(
+            'it is limited to records this kingdom doesn\'t have (The question "Office": Department of Nowhere)',
+            $result['skipped']['Limited Starter Report'],
+        );
+        $this->assertFalse($this->getTableLocator()->get('Reports.Forms')->exists(['name' => 'Limited Starter Report']));
+    }
+
     public function testLoadSkipsFormsWhoseDepartmentIsMissing(): void
     {
         $directory = TMP . 'starter-forms-' . uniqid();

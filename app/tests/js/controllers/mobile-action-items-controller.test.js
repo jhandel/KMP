@@ -144,6 +144,38 @@ describe('MobileActionItemsController', () => {
         expect(window.KMP_accessibility.announce).toHaveBeenCalledWith('You must be online to complete to-dos.');
     });
 
+    test('a to-do finished on another page links there instead of completing in place', () => {
+        controller._groups = [{
+            ...groups[0],
+            items: [{
+                ...groups[0].items[0],
+                completionForm: { fields: [], payload: {}, completeUrl: '/reports/submissions/file/7?a=1&b=2' },
+            }],
+        }];
+        controller._renderCards();
+        controller._showToast = jest.fn();
+
+        const item = document.querySelector('[data-item-id="41"]');
+        const link = item.querySelector('a.btn');
+        expect(item.querySelector('button')).toBeNull();
+        expect(link).toHaveAttribute('href', '/reports/submissions/file/7?a=1&b=2');
+        expect(link).toHaveAttribute('data-turbo-frame', '_top');
+        expect(link).toHaveAccessibleName('Mark complete: Scroll finished');
+
+        // Online, the link is followed as it is.
+        const online = { preventDefault: jest.fn() };
+        controller.openCompletionPage(online);
+        expect(online.preventDefault).not.toHaveBeenCalled();
+
+        // Offline, it is held back with a message.
+        MobileControllerBase.setOnlineState(false, false);
+        const offline = { preventDefault: jest.fn() };
+        controller.openCompletionPage(offline);
+        expect(offline.preventDefault).toHaveBeenCalled();
+        expect(controller._showToast).toHaveBeenCalledWith('You must be online to complete to-dos.', 'danger');
+        expect(window.KMP_accessibility.announce).toHaveBeenCalledWith('You must be online to complete to-dos.');
+    });
+
     test('completeItem removes completed cards and shows empty state', async () => {
         controller._groups = groups;
         controller._renderCards();

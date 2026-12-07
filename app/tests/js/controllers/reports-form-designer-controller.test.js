@@ -86,7 +86,7 @@ describe('ReportsFormDesignerController', () => {
     test('registers with the targets and values the template uses', () => {
         expect(Designer).toBeDefined();
         expect(Designer.targets).toEqual(expect.arrayContaining(['outline', 'properties', 'logic', 'preview', 'errors', 'status']));
-        expect(Object.keys(Designer.values)).toEqual(expect.arrayContaining(['schema', 'lockedKeys', 'editable', 'saveUrl', 'publishUrl', 'previewUrl']));
+        expect(Object.keys(Designer.values)).toEqual(expect.arrayContaining(['schema', 'lockedKeys', 'editable', 'saveUrl', 'publishUrl', 'previewUrl', 'state']));
     });
 
     test('renders the outline with labelled Move up, Move down and Remove buttons', () => {
@@ -232,6 +232,103 @@ describe('ReportsFormDesignerController', () => {
         expect(JSON.parse(options.body).schema.sections[0].key).toBe('numbers');
         expect(controller.dirty).toBe(false);
         expect(document.querySelector('[role="status"]').textContent).toBe('Draft saved.');
+    });
+
+    test('saves and publishes carry the state the page was opened with, and keep the one the server sends back', async () => {
+        controller = mount();
+        controller.stateValue = 'state-1';
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: true, status: 200, json: () => Promise.resolve({ saved: true, message: 'Draft saved.', state: 'state-2' }),
+        });
+        await controller.save();
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body).state).toBe('state-1');
+        expect(controller.stateValue).toBe('state-2');
+
+        // A publish that saved the draft and then failed its checks still moves the state on.
+        global.fetch.mockResolvedValue({
+            ok: false, status: 422,
+            json: () => Promise.resolve({ state: 'state-3', errors: [{ path: 'sections', key: null, message: 'Add a question.' }] }),
+        });
+        await controller.publish();
+        expect(JSON.parse(global.fetch.mock.calls[1][1].body).state).toBe('state-2');
+        expect(controller.stateValue).toBe('state-3');
+    });
+
+    test('a page opened without a state sends none', async () => {
+        controller = mount();
+        global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ saved: true }) });
+        await controller.save();
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).not.toHaveProperty('state');
+    });
+
+    test('a save refused because the form changed asks before saving over it, and keeps the work on the page', async () => {
+        controller = mount();
+        controller.stateValue = 'opened';
+        const conflict = {
+            ok: false, status: 409,
+            json: () => Promise.resolve({ conflict: true, message: 'Someone else saved or published this form after you opened it. Nothing of yours was saved.', published: 4, state: 'current' }),
+        };
+        const saved = { ok: true, status: 200, json: () => Promise.resolve({ saved: true, message: 'Draft saved.', state: 'after' }) };
+        act(controller, 'moveSection', outlineButton('Move down Group health'));
+
+        // Declined: nothing more is sent, the work stays unsaved on the page and the old state is kept.
+        global.fetch = jest.fn().mockResolvedValue(conflict);
+        const confirm = window.KMP_accessibility.confirm;
+        confirm.mockClear();
+        confirm.mockResolvedValue(false);
+        await controller.save();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(confirm.mock.calls[0][0]).toMatch(/^Someone else saved or published this form after you opened it\. Nothing of yours was saved\. Your work is still on this page\./);
+        expect(controller.dirty).toBe(true);
+        expect(controller.stateValue).toBe('opened');
+        expect(controller.schema.sections[0].key).toBe('numbers');
+        expect(document.querySelector('[role="status"]').textContent).toBe('Not saved: someone else changed this form after you opened it.');
+        expect(controller.saveButtonTarget.disabled).toBe(false);
+
+        // Accepted: the same work is sent once more against the form as it is now.
+        global.fetch = jest.fn().mockResolvedValueOnce(conflict).mockResolvedValueOnce(saved);
+        confirm.mockResolvedValue(true);
+        await controller.save();
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        const retry = JSON.parse(global.fetch.mock.calls[1][1].body);
+        expect(retry.state).toBe('current');
+        expect(retry.schema.sections[0].key).toBe('numbers');
+        expect(controller.dirty).toBe(false);
+        expect(controller.stateValue).toBe('after');
+        expect(document.querySelector('[role="status"]').textContent).toBe('Draft saved.');
+    });
+
+    test('a conflict with no state to save against tells the designer to reload and sends nothing more', async () => {
+        controller = mount();
+        controller.stateValue = 'opened';
+        global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 409, json: () => Promise.resolve({ conflict: true }) });
+        const { alert, confirm } = window.KMP_accessibility;
+        alert.mockClear();
+        confirm.mockClear();
+        await controller.save();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(confirm).not.toHaveBeenCalled();
+        expect(alert.mock.calls[0][0]).toMatch(/Reload the page/);
+    });
+
+    test('a publish refused because the form changed publishes nothing and never retries by itself', async () => {
+        controller = mount();
+        controller.stateValue = 'opened';
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: false, status: 409,
+            json: () => Promise.resolve({ conflict: true, message: 'Someone else saved or published this form after you opened it. Nothing of yours was saved.', state: 'current' }),
+        });
+        const { alert, confirm } = window.KMP_accessibility;
+        alert.mockClear();
+        confirm.mockClear();
+        act(controller, 'moveSection', outlineButton('Move down Group health'));
+        await controller.publish();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(confirm).not.toHaveBeenCalled();
+        expect(controller.dirty).toBe(true);
+        expect(alert.mock.calls[0][0]).toMatch(/Nothing was published and your work is still on this page\. Use Save draft/);
+        expect(controller.stateValue).toBe('opened');
+        expect(document.querySelector('[role="status"]').textContent).toBe('Not published: someone else changed this form after you opened it.');
     });
 
     test('server problems appear in a focused summary whose links open the property concerned', async () => {

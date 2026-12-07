@@ -186,6 +186,11 @@ class ObligationsGridColumns extends BaseGridColumns
             'sys-compliance-overdue' => $view('sys-compliance-overdue', __('Overdue'), Compliance::OVERDUE),
             'sys-compliance-late' => $view('sys-compliance-late', __('Filed late'), Compliance::LATE),
             'sys-compliance-excused' => $view('sys-compliance-excused', __('Excused'), Compliance::EXCUSED),
+            'sys-compliance-removed' => $view(
+                'sys-compliance-removed',
+                __('Removed while returned'),
+                Compliance::REMOVED,
+            ),
             'sys-compliance-all' => $view('sys-compliance-all', __('All'), null),
         ];
     }
@@ -231,7 +236,8 @@ class ObligationsGridColumns extends BaseGridColumns
     {
         $identity = $view->getRequest()->getAttribute('identity');
         $links = [];
-        if ($row->submission_id !== null && $row->status === Obligation::STATUS_SUBMITTED) {
+        $filed = [Obligation::STATUS_SUBMITTED, Obligation::STATUS_REPORT_REMOVED];
+        if ($row->submission_id !== null && in_array($row->status, $filed, true)) {
             $links[] = $view->Html->link(
                 __('View report'),
                 ['plugin' => 'Reports', 'controller' => 'Submissions', 'action' => 'view', $row->submission_id],

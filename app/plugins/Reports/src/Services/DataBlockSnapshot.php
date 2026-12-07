@@ -3,13 +3,16 @@ declare(strict_types=1);
 
 namespace Reports\Services;
 
+use App\KMP\KmpIdentityInterface;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Reports\Model\Entity\Submission;
 
 /**
  * Saves what a submission's data blocks included when it is submitted: each record as a reference
  * (entity type and id) and each computed value (statuses, dates, vacancy, summary counts) as it was.
- * A resubmission replaces the earlier snapshot.
+ * A value is saved against the position of its row, because one record can fill several rows of a block.
+ * A resubmission replaces the earlier snapshot. Blocks in sections whose data was removed are not saved
+ * again, and a block that shows another report saves only what the filer may read.
  */
 final class DataBlockSnapshot
 {
@@ -30,8 +33,11 @@ final class DataBlockSnapshot
 
     /**
      * Replace the submission's saved references and values with the blocks as they are now.
+     *
+     * @param \App\KMP\KmpIdentityInterface|null $filer The member submitting; blocks that show another
+     *   report include it only when this member may read it.
      */
-    public function save(Submission $submission): void
+    public function save(Submission $submission, ?KmpIdentityInterface $filer = null): void
     {
         $references = $this->fetchTable('Reports.SubmissionReferences');
         $values = $this->fetchTable('Reports.SubmissionValues');
@@ -39,11 +45,20 @@ final class DataBlockSnapshot
         $values->deleteAll(['submission_id' => $submission->id]);
 
         $version = $this->fetchTable('Reports.FormVersions')->get($submission->form_version_id);
-        $fields = DataBlocks::fieldsOf((array)$version->schema);
+        $schema = (array)$version->schema;
+        $removed = (new RetentionService())->removed((int)$submission->id);
+        if ($removed['whole']) {
+            return;
+        }
+        $fields = array_diff_key(
+            DataBlocks::fieldsOf($schema),
+            array_flip(RetentionService::keysIn($schema, $removed['sections'])),
+        );
         if ($fields === []) {
             return;
         }
         $context = $this->blocks->contextFor($submission, $submission->submitted_by_member_id);
+        $context['viewer'] = $filer;
 
         foreach ($fields as $key => $field) {
             $source = (string)($field['source'] ?? '');
@@ -68,11 +83,11 @@ final class DataBlockSnapshot
                         continue;
                     }
                     $value = $row['values'][$name];
-                    $this->saveValue($submission->id, $key, $entityType, $row['entity_id'], $name, $value);
+                    $this->saveValue($submission->id, $key, $entityType, $row['entity_id'], $position, $name, $value);
                 }
             }
             foreach ($this->sources->summarize($field, $rows) as $name => $value) {
-                $this->saveValue($submission->id, $key, null, null, $name, $value);
+                $this->saveValue($submission->id, $key, null, null, null, $name, $value);
             }
         }
     }
@@ -85,6 +100,7 @@ final class DataBlockSnapshot
         string $fieldKey,
         ?string $entityType,
         ?int $entityId,
+        ?int $position,
         string $name,
         mixed $value,
     ): void {
@@ -95,6 +111,7 @@ final class DataBlockSnapshot
             'field_key' => $fieldKey,
             'entity_type' => $entityType,
             'entity_id' => $entityId,
+            'position' => $position,
             'name' => $name,
             'value' => $value,
         ], ['guard' => false]);

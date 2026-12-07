@@ -68,4 +68,16 @@ class ObligationsTable extends BaseTable
 
         $this->setJsonColumnTypesIfPresent(['reminders_sent']);
     }
+
+    /**
+     * Read an expected report again and hold its row until the transaction ends, so filing, excusing and
+     * gathering changes take turns. Call inside a transaction, before locking its report.
+     */
+    public function lock(int $id): ?Obligation
+    {
+        /** @var \Reports\Model\Entity\Obligation|null $obligation */
+        $obligation = $this->find()->where(['Obligations.id' => $id])->epilog('FOR UPDATE')->first();
+
+        return $obligation;
+    }
 }

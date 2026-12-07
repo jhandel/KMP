@@ -112,7 +112,11 @@ class FormsControllerTest extends HttpIntegrationTestCase
 
         $this->assertResponseOk();
         $this->assertContentType('application/json');
-        $this->assertSame(['saved' => true, 'message' => 'Draft saved.'], json_decode((string)$this->_response->getBody(), true));
+        $body = json_decode((string)$this->_response->getBody(), true);
+        $this->assertSame(
+            ['saved' => true, 'message' => 'Draft saved.', 'state' => $this->versions->stateToken($form)],
+            $body,
+        );
         $draft = $this->versions->draft($form);
         $this->assertSame('newcomers', $draft?->schema['sections'][0]['fields'][0]['key']);
     }
@@ -128,6 +132,67 @@ class FormsControllerTest extends HttpIntegrationTestCase
         $this->assertResponseCode(422);
         $body = json_decode((string)$this->_response->getBody(), true);
         $this->assertSame('sections.0.fields.1.show_if.field', $body['errors'][0]['path']);
+    }
+
+    public function testALateDraftSaveIsAConflictTheDesignerCanActOn(): void
+    {
+        $form = $this->makeForm('Chatelaine');
+        $this->assertSame([], $this->versions->saveDraft($form, $this->schema()));
+        $forms = $this->getTableLocator()->get('Reports.Forms');
+        // The designer's page was opened on the draft...
+        $opened = $this->versions->stateToken($form);
+        $late = $this->schema();
+        $late['sections'][0]['fields'][0]['label'] = 'Changed after publication';
+
+        // ...and someone else published it before this save arrived.
+        $this->assertSame([], $this->versions->publish($forms->get($form->id), 'First', self::ADMIN_MEMBER_ID));
+        $publishedId = (int)$forms->get($form->id)->current_version_id;
+        $versions = $this->getTableLocator()->get('Reports.FormVersions');
+        $published = $versions->get($publishedId)->schema;
+
+        foreach (['save-draft', 'publish'] as $action) {
+            $this->post("/reports/forms/$action/{$form->id}", ['schema' => json_encode($late), 'state' => $opened]);
+
+            $this->assertResponseCode(409, $action);
+            $this->assertContentType('application/json');
+            $body = json_decode((string)$this->_response->getBody(), true);
+            $this->assertTrue($body['conflict']);
+            $this->assertSame(
+                'Someone else saved or published this form after you opened it. Nothing of yours was saved.',
+                $body['message'],
+            );
+            $this->assertSame($publishedId, $body['published']);
+            $this->assertSame($this->versions->stateToken($forms->get($form->id)), $body['state']);
+            $this->assertEquals($published, $versions->get($publishedId)->schema, 'The published version is untouched');
+            $this->assertNull($this->versions->draft($forms->get($form->id)), 'Nothing was saved');
+            $this->assertSame($publishedId, (int)$forms->get($form->id)->current_version_id);
+        }
+
+        // Saving again with the state the refusal handed back is the designer's decision to keep their work:
+        // it becomes a new draft, and the published version still stands.
+        $this->post("/reports/forms/save-draft/{$form->id}", ['schema' => json_encode($late), 'state' => $body['state']]);
+        $this->assertResponseOk();
+        $saved = json_decode((string)$this->_response->getBody(), true);
+        $this->assertTrue($saved['saved']);
+        $this->assertNotSame($body['state'], $saved['state']);
+        $this->assertEquals($published, $versions->get($publishedId)->schema);
+        $this->assertSame(
+            'Changed after publication',
+            $this->versions->draft($forms->get($form->id))?->schema['sections'][0]['fields'][0]['label'],
+        );
+    }
+
+    public function testTheDesignerPageCarriesTheStateItWasOpenedWith(): void
+    {
+        $form = $this->makeForm('Chatelaine');
+        $this->assertSame([], $this->versions->saveDraft($form, $this->schema()));
+
+        $this->get("/reports/forms/view/{$form->id}");
+
+        $this->assertResponseOk();
+        $this->assertResponseContains(
+            'data-reports-form-designer-state-value="' . $this->versions->stateToken($form) . '"',
+        );
     }
 
     public function testPublishSavesAndPublishesTheDraft(): void

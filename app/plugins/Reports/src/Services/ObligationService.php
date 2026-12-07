@@ -109,45 +109,61 @@ final class ObligationService
 
     /**
      * Excuse an open report with a reason (design section 8). Its to-do is cancelled. Reports already filed
-     * can't be excused.
+     * can't be excused: the obligation row is locked and read again, so a report filed a moment ago wins.
      *
      * @return bool Whether the report was excused.
      */
     public function excuse(Obligation $obligation, int $actorId, string $reason, ?ReportTodos $todos = null): bool
     {
         $reason = trim($reason);
-        if (!$obligation->acceptsFiling() || $reason === '') {
+        if ($reason === '') {
             return false;
         }
-        $obligation->patch([
-            'status' => Obligation::STATUS_EXCUSED,
-            'excused_by' => $actorId,
-            'excused_reason' => $reason,
-            'excused_at' => DateTime::now(),
-        ], ['guard' => false]);
-        $this->fetchTable('Reports.Obligations')->saveOrFail($obligation);
-        ($todos ?? new ReportTodos())->cancel((int)$obligation->id, $actorId);
+        $excused = $this->change(
+            $obligation,
+            fn(Obligation $current): ?array => $current->acceptsFiling() ? [
+                'status' => Obligation::STATUS_EXCUSED,
+                'excused_by' => $actorId,
+                'excused_reason' => $reason,
+                'excused_at' => DateTime::now(),
+            ] : null,
+        );
+        if ($excused) {
+            ($todos ?? new ReportTodos())->cancel((int)$obligation->id, $actorId);
+        }
 
-        return true;
+        return $excused;
     }
 
     /**
-     * Undo an excuse: the report is expected again and its to-do comes back.
+     * Undo an excuse: the report is expected again and its to-do comes back. When the report filed for it was
+     * removed while it was returned, nothing can be filed any more, so the obligation becomes
+     * `Obligation::STATUS_REPORT_REMOVED` instead and gets no to-do.
      *
-     * @return bool Whether the report was reinstated.
+     * @return bool Whether the excuse was undone.
      */
     public function reinstate(Obligation $obligation, int $actorId, ?ReportTodos $todos = null): bool
     {
-        if ($obligation->status !== Obligation::STATUS_EXCUSED) {
+        $retention = new RetentionService();
+        $reinstated = $this->change(
+            $obligation,
+            fn(Obligation $current): ?array => $current->status === Obligation::STATUS_EXCUSED ? [
+                'status' => match (true) {
+                    $retention->returnedReportRemoved((int)$current->id) => Obligation::STATUS_REPORT_REMOVED,
+                    $current->hasOpened() => Obligation::STATUS_OPEN,
+                    default => Obligation::STATUS_UPCOMING,
+                },
+                'excused_by' => null,
+                'excused_reason' => null,
+                'excused_at' => null,
+            ] : null,
+        );
+        if (!$reinstated) {
             return false;
         }
-        $obligation->patch([
-            'status' => $obligation->opens_at > DateTime::now() ? Obligation::STATUS_UPCOMING : Obligation::STATUS_OPEN,
-            'excused_by' => null,
-            'excused_reason' => null,
-            'excused_at' => null,
-        ], ['guard' => false]);
-        $this->fetchTable('Reports.Obligations')->saveOrFail($obligation);
+        if (!$obligation->acceptsFiling()) {
+            return true;
+        }
         $todos ??= new ReportTodos();
         if ($todos->item((int)$obligation->id) === null) {
             $todos->materialize($obligation);
@@ -156,6 +172,43 @@ final class ObligationService
         }
 
         return true;
+    }
+
+    /**
+     * Change an obligation's state against the row as it is now. Filing and trigger sync lock the same row
+     * first, so the decision is never made on a copy that has since been filed, excused or cancelled.
+     *
+     * @param \Reports\Model\Entity\Obligation $obligation The caller's copy; it is brought up to date.
+     * @param callable(\Reports\Model\Entity\Obligation): (array<string, mixed>|null) $decide The fields to
+     *   write for the locked row, or null to leave it alone.
+     * @return bool Whether the row was changed.
+     */
+    private function change(Obligation $obligation, callable $decide): bool
+    {
+        /** @var \Reports\Model\Table\ObligationsTable $obligations */
+        $obligations = $this->fetchTable('Reports.Obligations');
+        $current = null;
+        $changed = (bool)$obligations->getConnection()->transactional(
+            function () use ($obligations, $obligation, $decide, &$current): bool {
+                $current = $obligations->lock((int)$obligation->id);
+                $fields = $current === null ? null : $decide($current);
+                if ($current === null || $fields === null) {
+                    return false;
+                }
+                $current->patch($fields, ['guard' => false]);
+                $obligations->saveOrFail($current);
+
+                return true;
+            },
+        );
+        if ($current !== null) {
+            $obligation->patch($current->extract(['status', 'excused_by', 'excused_reason', 'excused_at']), [
+                'guard' => false,
+            ]);
+            $obligation->clean();
+        }
+
+        return $changed;
     }
 
     /**

@@ -18,7 +18,6 @@ use Reports\KMP\GridColumns\SubmissionsGridColumns;
 use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Submission;
-use Reports\Services\AnswerValidator;
 use Reports\Services\DataBlocks;
 use Reports\Services\DataBlockSnapshot;
 use Reports\Services\FilingRules;
@@ -28,10 +27,12 @@ use Reports\Services\ReportNotifier;
 use Reports\Services\ReportPeriods;
 use Reports\Services\ReportRecipients;
 use Reports\Services\ReportRouting;
+use Reports\Services\ReportSharing;
 use Reports\Services\ReportTodos;
 use Reports\Services\RetentionService;
 use Reports\Services\SubmissionAnswerExport;
 use Reports\Services\SubmissionAnswers;
+use Reports\Services\SubmissionConflictException;
 use Reports\Services\SubmissionService;
 
 /**
@@ -43,6 +44,14 @@ use Reports\Services\SubmissionService;
 class SubmissionsController extends AppController
 {
     use DataverseGridTrait;
+
+    /**
+     * The members to tell as the filing page just posted them, kept to show the page again when nothing was
+     * saved. Null when the page shows the saved list.
+     *
+     * @var list<int>|null
+     */
+    private ?array $postedTell = null;
 
     /**
      * Reports the member can file now, and the ones they filed recently.
@@ -67,12 +76,46 @@ class SubmissionsController extends AppController
 
         $this->set([
             'fileable' => $fileable,
+            'reopened' => $this->reopenedByFiler($fileable),
             'started' => $this->startedCatalogReports($user),
             'hasCatalog' => (new FilingRules())->catalogFor($user) !== [],
             'recent' => $recent,
             'periods' => new ReportPeriods(),
             'now' => DateTime::now(),
         ]);
+    }
+
+    /**
+     * Which of the reports to file are back because someone who files them reopened them, not because an
+     * officer above returned them: the last of the two in each report's history.
+     *
+     * @param list<array{obligation: \Reports\Model\Entity\Obligation, capacity: string}> $fileable Reports to file.
+     * @return array<int, true> By submission id.
+     */
+    private function reopenedByFiler(array $fileable): array
+    {
+        $ids = [];
+        foreach ($fileable as $row) {
+            $submission = $row['obligation']->submission ?? null;
+            if ($submission?->status === Submission::STATUS_RETURNED) {
+                $ids[] = (int)$submission->id;
+            }
+        }
+        if ($ids === []) {
+            return [];
+        }
+        $last = [];
+        $revisions = $this->fetchTable('Reports.SubmissionRevisions')->find()
+            ->select(['submission_id', 'action'])
+            ->where(['submission_id IN' => $ids, 'action IN' => ['returned', 'reopened']])
+            ->orderBy(['revision' => 'ASC'])
+            ->disableHydration()
+            ->all();
+        foreach ($revisions as $revision) {
+            $last[(int)$revision['submission_id']] = $revision['action'];
+        }
+
+        return array_fill_keys(array_keys($last, 'reopened', true), true);
     }
 
     /**
@@ -103,6 +146,10 @@ class SubmissionsController extends AppController
             'Branches',
             'SubmittedBy' => ['fields' => ['id', 'sca_name']],
             'Obligations' => ['fields' => ['id', 'due_at']],
+            // Whole removals only: the status column says when a returned report can't be sent again.
+            'SubmissionRemovals' => fn(SelectQuery $q): SelectQuery => $q
+                ->select(['SubmissionRemovals.id', 'SubmissionRemovals.submission_id'])
+                ->where(['SubmissionRemovals.section_key IS' => null]),
         ]);
         $result = $this->processDataverseGrid([
             'gridKey' => 'Reports.Submissions.index.main',
@@ -188,7 +235,7 @@ class SubmissionsController extends AppController
         }
 
         $schema = $service->schemaOf($submission);
-        $this->set($this->fillingVars($submission, $schema, $errors) + [
+        $this->set($this->fillingVars($service, $submission, $schema, $errors) + [
             'obligation' => $obligation,
             'capacity' => $capacity,
             'blocks' => (new DataBlocks())->resolveAll($schema, $obligation, $user),
@@ -304,14 +351,25 @@ class SubmissionsController extends AppController
         }
         $this->Authorization->authorize($submission, 'file');
         $user = $this->identity();
-        // A returned report can be resubmitted in the capacity it was filed in; a draft needs a rule to match now.
-        $capacity = $submission->status === Submission::STATUS_RETURNED && $submission->submitted_capacity
-            ? (string)$submission->submitted_capacity
-            : (new FilingRules())->capacityFor($user, $submission->form);
-        if ($capacity === null) {
-            throw new ForbiddenException(__('You can\'t file this report any more.'));
-        }
         $service = new SubmissionService(null, new DataBlockSnapshot(), null, new ReportNotifier());
+        // A returned report can be resubmitted in the capacity it was filed in; a draft needs a rule to match now.
+        if ($submission->status === Submission::STATUS_RETURNED && $submission->submitted_capacity) {
+            $capacity = (string)$submission->submitted_capacity;
+        } else {
+            $rules = new FilingRules();
+            $capacity = $rules->capacityFor($user, $submission->form);
+            if ($capacity === null) {
+                throw new ForbiddenException(__('You can\'t file this report any more.'));
+            }
+            $seat = $this->seatOf($submission);
+            if ($seat !== null) {
+                // The office chosen when the draft started must still be one of the filer's.
+                $capacity = $rules->seatCapacity($user, $submission->form, $seat);
+                if ($capacity === null) {
+                    return $this->askForSeat($service, $submission);
+                }
+            }
+        }
         $service->refreshCatalogDraft($submission);
 
         $errors = [];
@@ -321,11 +379,67 @@ class SubmissionsController extends AppController
         }
 
         $schema = $service->schemaOf($submission);
-        $this->set($this->fillingVars($submission, $schema, $errors) + [
+        $this->set($this->fillingVars($service, $submission, $schema, $errors) + [
             'form' => $submission->form,
             'capacity' => $capacity,
             'blocks' => (new DataBlocks())->forSubmission($schema, $submission, $user),
             'anchorLabel' => $this->anchorLabel($submission),
+        ]);
+    }
+
+    /**
+     * Choose again the office a catalog draft is filed as, when its filer no longer holds the one it was
+     * started as.
+     *
+     * @param string|null $id Submission id.
+     * @return \Cake\Http\Response|null|void
+     */
+    public function seat(?string $id = null)
+    {
+        $submission = $this->loadSubmission($id);
+        $this->Authorization->authorize($submission, 'file');
+        if (
+            !$submission->isCatalog() || $submission->status !== Submission::STATUS_DRAFT
+            || $this->seatOf($submission) === null
+        ) {
+            return $this->redirect(['action' => 'fill', $submission->id]);
+        }
+        $user = $this->identity();
+        $rules = new FilingRules();
+        $seats = $rules->capacityFor($user, $submission->form) === null
+            ? []
+            : $this->seatOptions($rules->officeSeats($user, $submission->form));
+        if ($seats === []) {
+            throw new ForbiddenException(__('You can\'t file this report any more.'));
+        }
+        $error = null;
+        if ($this->request->is(['post', 'put'])) {
+            $picked = (string)$this->request->getData('seat');
+            if (isset($seats[$picked])) {
+                [$officeId, $branchId] = array_map('intval', explode(':', $picked));
+                try {
+                    (new SubmissionService())->changeSeat(
+                        $submission,
+                        ['office_id' => $officeId, 'branch_id' => $branchId],
+                    );
+                } catch (SubmissionConflictException $e) {
+                    $this->Flash->error($e->getMessage());
+
+                    return $this->redirect(['action' => 'view', $submission->id]);
+                }
+                $this->Flash->success(__('The report is now filed as {0}.', $seats[$picked]));
+
+                return $this->redirect(['action' => 'fill', $submission->id]);
+            }
+            $error = __('Choose the office you are filing as.');
+            $this->Flash->error($error);
+        }
+
+        $this->set([
+            'submission' => $submission,
+            'form' => $submission->form,
+            'seats' => $seats,
+            'error' => $error,
         ]);
     }
 
@@ -338,10 +452,13 @@ class SubmissionsController extends AppController
         $this->authorizeCurrentUrl();
         $this->viewBuilder()->setClassName('Ajax');
         $this->viewBuilder()->setTemplatePath('Forms');
+        // A picker limited to the report's branch sends that branch.
+        $branch = (string)$this->request->getQuery('branch', '');
         $this->set('gatherings', (new PickerOptions())->searchGatherings(
             (string)$this->request->getQuery('q', ''),
             25,
             (int)$this->identity()->getIdentifier(),
+            ctype_digit($branch) ? (int)$branch : null,
         ));
     }
 
@@ -355,9 +472,8 @@ class SubmissionsController extends AppController
         $this->request->allowMethod(['post']);
         $submission = $this->loadSubmission($id);
         $this->Authorization->authorize($submission, 'file');
-        $schema = (new SubmissionService())->schemaOf($submission);
         $posted = (array)($this->request->getData('answers') ?? []);
-        $answers = (new AnswerValidator())->check($schema, $posted, false)['answers'];
+        $answers = (new SubmissionService())->answersFor($submission, $posted, $this->identity());
         $recipients = new ReportRecipients();
         $owner = null;
         $list = [];
@@ -396,17 +512,8 @@ class SubmissionsController extends AppController
         $user = $this->identity();
         $schema = (new SubmissionService())->schemaOf($submission);
         $showSensitive = $this->Authorization->can($submission, 'viewSensitive');
-        $answers = new SubmissionAnswers();
-        if ($showSensitive && $answers->hasSensitiveAnswers($schema, (array)$submission->answers)) {
-            $log = $this->fetchTable('Reports.ViewLog');
-            $entry = $log->newEmptyEntity();
-            $entry->patch([
-                'submission_id' => $submission->id,
-                'member_id' => $user->getIdentifier(),
-                'viewed_at' => DateTime::now(),
-                'showed_sensitive' => true,
-            ], ['guard' => false]);
-            $log->saveOrFail($entry);
+        if ($showSensitive) {
+            $this->logSensitiveView($submission, $schema, $user);
         }
 
         $this->set([
@@ -422,7 +529,84 @@ class SubmissionsController extends AppController
                 ? (new ReportPeriods())->localDate($submission->obligation->due_at) : null,
             'removals' => (new RetentionService())->removals((int)$submission->id),
             'canRemoveData' => $this->Authorization->can($submission, 'removeData'),
+            'told' => (new ReportSharing())->told((int)$submission->id),
+            'sharedWith' => (new ReportSharing())->members((int)$submission->id),
+            'canShare' => $this->Authorization->can($submission, 'share'),
         ]);
+    }
+
+    /**
+     * Tell another member about a submitted report. They are emailed that it was filed, and can read it.
+     *
+     * @param string|null $id Submission id.
+     */
+    public function share(?string $id = null): ?Response
+    {
+        $this->request->allowMethod(['post']);
+        $submission = $this->loadSubmission($id);
+        $this->Authorization->authorize($submission, 'share');
+        $sharing = new ReportSharing();
+        $memberId = $sharing->resolve($this->request->getData('tell_member'))[0] ?? null;
+        if ($memberId === null) {
+            $this->Flash->error(__('Choose a member from the list.'));
+
+            return $this->redirect(['action' => 'view', $submission->id]);
+        }
+        $member = $sharing->members((int)$submission->id, [$memberId])[0];
+        try {
+            $outcome = (new SubmissionService(null, null, null, new ReportNotifier()))
+                ->share($submission, $memberId, $this->identity());
+        } catch (SubmissionConflictException $e) {
+            $this->Flash->error($e->getMessage());
+
+            return $this->redirect(['action' => 'view', $submission->id]);
+        }
+        if ($outcome === ReportSharing::FULL) {
+            $this->Flash->error(__(
+                'This report is already shared with {0} members, which is the most it can be.',
+                ReportSharing::MAX_MEMBERS,
+            ));
+        } elseif ($outcome === ReportSharing::ALREADY) {
+            $this->Flash->warning(__('{0} was already told about this report.', $member['name']));
+        } elseif (filter_var($member['email'], FILTER_VALIDATE_EMAIL) === false) {
+            $this->Flash->success(__(
+                '{0} can now read this report. They have no email address on file, so no email was sent.',
+                $member['name'],
+            ));
+        } else {
+            $this->Flash->success(__(
+                '{0} was emailed that this report was filed, and can now read it.',
+                $member['name'],
+            ));
+        }
+
+        return $this->redirect(['action' => 'view', $submission->id]);
+    }
+
+    /**
+     * Stop sharing a submitted report with a member someone chose to tell.
+     *
+     * @param string|null $id Submission id.
+     */
+    public function unshare(?string $id = null): ?Response
+    {
+        $this->request->allowMethod(['post']);
+        $submission = $this->loadSubmission($id);
+        $this->Authorization->authorize($submission, 'share');
+        $memberId = (string)$this->request->getData('member_id');
+        try {
+            $removed = ctype_digit($memberId)
+                && (new SubmissionService())->unshare($submission, (int)$memberId);
+            if ($removed) {
+                $this->Flash->success(__('That member can no longer read this report through being told.'));
+            } else {
+                $this->Flash->warning(__('That member was not on the list.'));
+            }
+        } catch (SubmissionConflictException $e) {
+            $this->Flash->error($e->getMessage());
+        }
+
+        return $this->redirect(['action' => 'view', $submission->id]);
     }
 
     /**
@@ -475,6 +659,8 @@ class SubmissionsController extends AppController
                 (string)$this->request->getData('comment'),
             );
             $this->Flash->success(__('The report was returned. The filer can change it and submit it again.'));
+        } catch (SubmissionConflictException $e) {
+            $this->Flash->error($e->getMessage());
         } catch (InvalidArgumentException) {
             $this->Flash->error(__('Say what needs changing before returning the report.'));
         }
@@ -492,14 +678,22 @@ class SubmissionsController extends AppController
         $this->request->allowMethod(['post']);
         $submission = $this->loadSubmission($id);
         $this->Authorization->authorize($submission, 'markReviewed');
-        (new SubmissionService())->markReviewed($submission, $this->identity());
-        $this->Flash->success(__('The report is marked reviewed.'));
+        try {
+            (new SubmissionService())->markReviewed($submission, $this->identity());
+            $this->Flash->success(__('The report is marked reviewed.'));
+        } catch (SubmissionConflictException $e) {
+            $this->Flash->error($e->getMessage());
+        }
 
         return $this->redirect(['action' => 'view', $submission->id]);
     }
 
     /**
      * Save or submit posted answers. Returns where to go next, or null to show the form again with `$errors`.
+     *
+     * A request the saved report no longer allows saves nothing. When someone else saved other answers since
+     * the page was opened, the form is shown again (HTTP 409) with the answers just posted, so nothing typed
+     * is lost; every other conflict goes to a page that shows where the report stands.
      *
      * @param array<int|string, mixed> $self This filing page.
      * @param array<string, list<string>> $errors Problems by field key.
@@ -514,9 +708,38 @@ class SubmissionsController extends AppController
         if (!$this->request->is(['post', 'put'])) {
             return null;
         }
+        $user = $this->identity();
         $posted = (array)($this->request->getData('answers') ?? []);
-        if ($this->request->getData('intent') === 'submit') {
-            $errors = $service->submit($submission, $posted, $this->identity(), $capacity);
+        $state = $this->request->getData('state');
+        $token = is_string($state) && $state !== '' ? $state : null;
+        $submitting = $this->request->getData('intent') === 'submit';
+        // The filing page always says it carries the list, so an empty one means "nobody else".
+        $tell = $this->request->getData('tell_listed') === null
+            ? null
+            : (new ReportSharing())->resolve($this->request->getData('tell'), (int)$user->getIdentifier());
+        $this->postedTell = $tell;
+        try {
+            $errors = $submitting
+                ? $service->submit($submission, $posted, $user, $capacity, null, $token, $tell)
+                : $service->saveDraft($submission, $posted, $user, $token, null, $tell);
+        } catch (SubmissionConflictException $e) {
+            if ($e->reason() === SubmissionConflictException::CHANGED) {
+                $this->Flash->error($e->getMessage() . ' ' . __(
+                    'Your answers are still on this page. Compare them with the saved report, then save or '
+                    . 'submit again to replace it.',
+                ));
+                $submission->set('answers', $service->answersFor($submission, $posted, $user));
+                $this->response = $this->response->withStatus(409);
+
+                return null;
+            }
+            $this->Flash->error($e->getMessage());
+
+            return $this->redirect($e->reason() === SubmissionConflictException::CLOSED
+                ? ['action' => 'mine']
+                : ['action' => 'view', $submission->id]);
+        }
+        if ($submitting) {
             if ($errors === []) {
                 $this->Flash->success(__('Your report was submitted.'));
                 $this->request->getSession()->write('Reports.submitted', (int)$submission->id);
@@ -527,7 +750,6 @@ class SubmissionsController extends AppController
 
             return null;
         }
-        $errors = $service->saveDraft($submission, $posted);
         if ($errors === []) {
             $this->Flash->success($submission->isCatalog()
                 ? __('Draft saved. You can come back to it from File a report.')
@@ -541,23 +763,35 @@ class SubmissionsController extends AppController
     }
 
     /**
-     * View variables shared by both filing pages.
+     * View variables shared by both filing pages. Sensitive answers the member can't see, and the answers of
+     * questions that depend on them, are left out and listed, and sections whose data was removed are left
+     * out of the form.
      *
      * @param array<string, mixed> $schema Version schema.
      * @param array<string, list<string>> $errors Problems by field key.
      * @return array<string, mixed>
      */
-    private function fillingVars(Submission $submission, array $schema, array $errors): array
-    {
+    private function fillingVars(
+        SubmissionService $service,
+        Submission $submission,
+        array $schema,
+        array $errors,
+    ): array {
+        $user = $this->identity();
         $returned = null;
         if ($submission->status === Submission::STATUS_RETURNED) {
             $returned = $this->fetchTable('Reports.SubmissionRevisions')->find()
                 ->contain(['Actors' => ['fields' => ['id', 'sca_name']]])
-                ->where(['submission_id' => $submission->id, 'action' => 'returned'])
+                ->where(['submission_id' => $submission->id, 'action IN' => ['returned', 'reopened']])
                 ->orderBy(['revision' => 'DESC'])
                 ->first();
         }
-        $answers = (array)$submission->answers;
+        $withheld = $service->withheldKeys($submission, $user);
+        $dependent = $service->dependentKeys($submission, $withheld);
+        $answers = array_diff_key((array)$submission->answers, array_flip(array_merge($withheld, $dependent)));
+        if ($withheld === [] && $submission->submitted_at !== null && $this->request->is('get')) {
+            $this->logSensitiveView($submission, $schema, $user);
+        }
         $pickers = new PickerOptions();
 
         return [
@@ -565,11 +799,87 @@ class SubmissionsController extends AppController
             'schema' => $schema,
             'answers' => $answers,
             'errors' => $errors,
+            'cellErrors' => $service->cellErrors(),
+            'withheldKeys' => $withheld,
+            'dependentKeys' => $dependent,
+            'removedSections' => $service->removedSections($submission),
+            'stateToken' => $service->stateToken($submission),
+            'reportBranchId' => $submission->anchor_branch_id ?? $submission->branch_id,
             'returned' => $returned,
             'pickerChoices' => $pickers->forSchema($schema),
             'selectedLabels' => $pickers->selectedLabels($schema, $answers),
             'gatheringSearchUrl' => $this->gatheringSearchUrl(),
+            'tell' => (new ReportSharing())->members((int)$submission->id, $this->postedTell),
         ];
+    }
+
+    /**
+     * Record that a filed report's sensitive answers were shown to the member.
+     *
+     * @param array<string, mixed> $schema Version schema.
+     */
+    private function logSensitiveView(Submission $submission, array $schema, KmpIdentityInterface $user): void
+    {
+        if (!(new SubmissionAnswers())->hasSensitiveAnswers($schema, (array)$submission->answers)) {
+            return;
+        }
+        $log = $this->fetchTable('Reports.ViewLog');
+        $entry = $log->newEmptyEntity();
+        $entry->patch([
+            'submission_id' => $submission->id,
+            'member_id' => $user->getIdentifier(),
+            'viewed_at' => DateTime::now(),
+            'showed_sensitive' => true,
+        ], ['guard' => false]);
+        $log->saveOrFail($entry);
+    }
+
+    /**
+     * The office and branch a catalog draft is filed as, when its form asks the filer to choose one.
+     *
+     * @return array{office_id: int, branch_id: int}|null
+     */
+    private function seatOf(Submission $submission): ?array
+    {
+        $anchor = (array)($submission->form->anchor ?? []);
+        if (
+            ($anchor['type'] ?? null) !== 'office' || $submission->status !== Submission::STATUS_DRAFT
+            || $submission->office_id === null || $submission->branch_id === null
+        ) {
+            return null;
+        }
+
+        return ['office_id' => (int)$submission->office_id, 'branch_id' => (int)$submission->branch_id];
+    }
+
+    /**
+     * The filer left the office a catalog draft was started as: keep what they just typed as a draft, then
+     * send them to choose one of the offices they hold now.
+     */
+    private function askForSeat(SubmissionService $service, Submission $submission): Response
+    {
+        $saved = false;
+        if ($this->request->is(['post', 'put'])) {
+            try {
+                $service->saveDraft(
+                    $submission,
+                    (array)($this->request->getData('answers') ?? []),
+                    $this->identity(),
+                );
+                $saved = true;
+            } catch (SubmissionConflictException $e) {
+                $this->Flash->error($e->getMessage());
+
+                return $this->redirect(['action' => 'view', $submission->id]);
+            }
+        }
+        $this->Flash->warning($saved
+            ? __('Your answers were saved as a draft. You no longer hold the office this report was started '
+                . 'as, so choose the office you are filing as before you submit it.')
+            : __('You no longer hold the office this report was started as. Choose the office you are '
+                . 'filing as.'));
+
+        return $this->redirect(['action' => 'seat', $submission->id]);
     }
 
     /**
@@ -613,7 +923,8 @@ class SubmissionsController extends AppController
     }
 
     /**
-     * Catalog reports the member started and hasn't submitted, or that were returned to them.
+     * Catalog reports the member started and hasn't submitted, or that were returned to them. A returned
+     * report whose contents were removed is left out: it can't be sent again.
      *
      * @return list<\Reports\Model\Entity\Submission>
      */
@@ -631,6 +942,7 @@ class SubmissionsController extends AppController
                 'Submissions.submitted_by_member_id' => (int)$user->getIdentifier(),
                 'Submissions.obligation_id IS' => null,
                 'Submissions.status IN' => [Submission::STATUS_DRAFT, Submission::STATUS_RETURNED],
+                'Submissions.id NOT IN' => (new RetentionService())->wholeRemovedIds(),
             ])
             ->orderBy(['Submissions.modified' => 'DESC', 'Submissions.id' => 'DESC'])
             ->all()

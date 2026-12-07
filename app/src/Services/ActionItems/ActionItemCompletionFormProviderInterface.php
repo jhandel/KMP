@@ -21,7 +21,8 @@ interface ActionItemCompletionFormProviderInterface
     public function canHandle(ActionItem $item): bool;
 
     /**
-     * Build structured form metadata for My To-Dos.
+     * Build structured form metadata for My To-Dos. When the to-do is completed by work done on another
+     * page, set the form's `completeUrl` to that page for this user (null when they can't do it now).
      *
      * @param \App\Model\Entity\ActionItem $item Action item.
      * @param \App\KMP\KmpIdentityInterface $user Current user.

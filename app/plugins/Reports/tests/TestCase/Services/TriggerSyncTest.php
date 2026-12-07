@@ -22,6 +22,7 @@ use Cake\ORM\Query\SelectQuery;
 use Migrations\Migration\Environment;
 use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Obligation;
+use Reports\Model\Entity\Submission;
 use Reports\Model\Entity\Trigger;
 use Reports\Services\CatalogSettings;
 use Reports\Services\FilingRules;
@@ -35,6 +36,7 @@ use Reports\Services\ReportPeriods;
 use Reports\Services\ReportsViewCellProvider;
 use Reports\Services\ReportTodoDelegationProvider;
 use Reports\Services\ReportTodos;
+use Reports\Services\RetentionService;
 use Reports\Services\SubmissionService;
 use Reports\Services\TriggerSync;
 
@@ -174,6 +176,37 @@ class TriggerSyncTest extends BaseTestCase
         $this->assertSame(ActionItem::STATUS_OPEN, $todos->item((int)$obligation->id)->status);
     }
 
+    public function testAGatheringThatComesBackDoesNotReopenAReportRemovedWhileReturned(): void
+    {
+        $gathering = $this->gathering(DateTime::now()->subDays(3), DateTime::now()->subDays(1));
+        $this->link($gathering, self::STEEL_COMBAT);
+        $this->generator()->run();
+        $obligation = $this->obligationFor($gathering);
+        $todos = new ReportTodos();
+        $admin = $this->identity(self::ADMIN_MEMBER_ID);
+        $service = new SubmissionService(null, null, $todos);
+        $report = $service->forObligation($obligation);
+        $this->assertSame([], $service->submit($report, ['notes' => 'All bouts safe'], $admin, 'officer'));
+        $service->returnToFiler($report, $admin, 'Say who was hurt.');
+
+        // The gathering is cancelled while the report waits for its filer, and the report is removed meanwhile.
+        $gathering->cancelled_at = DateTime::now();
+        $this->getTableLocator()->get('Gatherings')->saveOrFail($gathering);
+        $this->assertSame(Obligation::STATUS_CANCELLED, $this->obligationFor($gathering)->status);
+        $this->assertTrue((new RetentionService())->removeWhole($report, RetentionService::REASON_RETENTION));
+        $this->assertSame(Obligation::STATUS_CANCELLED, $this->obligationFor($gathering)->status);
+
+        $gathering->cancelled_at = null;
+        $this->getTableLocator()->get('Gatherings')->saveOrFail($gathering);
+        $this->assertSame(Obligation::STATUS_REPORT_REMOVED, $this->obligationFor($gathering)->status);
+        $this->assertSame(ActionItem::STATUS_CANCELLED, $todos->item((int)$obligation->id)->status);
+
+        // The hourly run leaves it as it is.
+        $this->generator()->run();
+        $this->assertSame(Obligation::STATUS_REPORT_REMOVED, $this->obligationFor($gathering)->status);
+        $this->assertSame(ActionItem::STATUS_CANCELLED, $todos->item((int)$obligation->id)->status);
+    }
+
     public function testDeletingTheGatheringCancelsItsReports(): void
     {
         $gathering = $this->gathering(DateTime::now()->subDays(3), DateTime::now()->subDays(1));
@@ -300,6 +333,106 @@ class TriggerSyncTest extends BaseTestCase
         (new GatheringActivityService())->setSponsor((int)$gathering->id, self::STEEL_COMBAT, self::STARGATE);
 
         $this->assertSame(self::ELFSEA, (int)$this->obligationFor($gathering)->branch_id);
+    }
+
+    public function testADraftFollowsItsReportToTheNewSponsor(): void
+    {
+        $gathering = $this->gathering(DateTime::now()->subDays(3), DateTime::now()->subDays(1));
+        $this->link($gathering, self::STEEL_COMBAT);
+        $obligation = $this->obligationFor($gathering);
+        $service = new SubmissionService();
+        $draft = $service->forObligation($obligation);
+        $this->assertSame([], $service->saveDraft($draft, ['notes' => 'Two bouts so far']));
+        // A draft is found through its own obligation column; the obligation names a report only once filed.
+        $this->assertNull($this->obligationFor($gathering)->submission_id);
+        $submissions = $this->getTableLocator()->get('Reports.Submissions');
+
+        (new GatheringActivityService())->setSponsor((int)$gathering->id, self::STEEL_COMBAT, self::STARGATE);
+
+        $moved = $this->obligationFor($gathering);
+        $this->assertSame(self::STARGATE, (int)$moved->branch_id);
+        $report = $submissions->get($draft->id);
+        $this->assertSame(Submission::STATUS_DRAFT, $report->status);
+        $this->assertSame((int)$moved->office_id, (int)$report->office_id);
+        $this->assertSame(self::STARGATE, (int)$report->branch_id);
+        $this->assertSame(self::STARGATE, (int)$report->anchor_branch_id);
+        $this->assertSame((int)$gathering->id, (int)$report->gathering_id);
+        $this->assertSame('Two bouts so far', $report->answers['notes'], 'What was typed moves with it');
+        // Elfsea's marshal no longer reads a draft that is now Stargate's.
+        $this->assertSame((int)$draft->id, (int)$service->forObligation($moved)->id, 'Still the one draft');
+
+        // A draft left behind by an earlier change is brought in line the next time the gathering is looked at.
+        $submissions->updateAll(
+            ['branch_id' => self::ELFSEA, 'anchor_branch_id' => self::ELFSEA, 'period_start' => '2020-01-01'],
+            ['id' => $draft->id],
+        );
+        (new TriggerSync())->syncGathering((int)$gathering->id);
+        $report = $submissions->get($draft->id);
+        $this->assertSame(self::STARGATE, (int)$report->branch_id);
+        $this->assertSame(self::STARGATE, (int)$report->anchor_branch_id);
+        $this->assertSame((string)$moved->period_start, (string)$report->period_start);
+        $this->assertSame((string)$moved->period_end, (string)$report->period_end);
+
+        // A returned report is rerouted too, since it will be sent again to whoever owns it now.
+        $submissions->updateAll(['status' => Submission::STATUS_RETURNED], ['id' => $draft->id]);
+        (new GatheringActivityService())->setSponsor((int)$gathering->id, self::STEEL_COMBAT, self::ELFSEA);
+        $this->assertSame(self::ELFSEA, (int)$submissions->get($draft->id)->branch_id);
+    }
+
+    public function testAFiledReportStaysAsItWasFiledWhenTheSponsorChanges(): void
+    {
+        $gathering = $this->gathering(DateTime::now()->subDays(3), DateTime::now()->subDays(1));
+        $this->link($gathering, self::STEEL_COMBAT);
+        $obligation = $this->obligationFor($gathering);
+        $service = new SubmissionService();
+        $report = $service->forObligation($obligation);
+        $this->assertSame([], $service->submit(
+            $report,
+            ['notes' => 'All bouts safe'],
+            $this->identity(self::ADMIN_MEMBER_ID),
+            'officer',
+        ));
+
+        (new GatheringActivityService())->setSponsor((int)$gathering->id, self::STEEL_COMBAT, self::STARGATE);
+        (new TriggerSync())->syncGathering((int)$gathering->id);
+
+        $filed = $this->getTableLocator()->get('Reports.Submissions')->get($report->id);
+        $this->assertSame(Submission::STATUS_SUBMITTED, $filed->status);
+        $this->assertSame(self::ELFSEA, (int)$filed->branch_id);
+        $this->assertSame(self::ELFSEA, (int)$filed->anchor_branch_id);
+        $after = $this->obligationFor($gathering);
+        $this->assertSame(self::ELFSEA, (int)$after->branch_id);
+        $this->assertSame(Obligation::STATUS_SUBMITTED, $after->status);
+        $this->assertSame((int)$report->id, (int)$after->submission_id);
+    }
+
+    public function testADraftMovesWithItsGatheringAndSurvivesItsActivityBeingRemoved(): void
+    {
+        $ends = DateTime::now()->addDays(6);
+        $gathering = $this->gathering(DateTime::now()->addDays(5), $ends);
+        $this->link($gathering, self::STEEL_COMBAT);
+        $obligation = $this->obligationFor($gathering);
+        $this->assertSame(Obligation::STATUS_UPCOMING, $obligation->status);
+        // A report was started while the gathering's dates were earlier.
+        $draft = (new SubmissionService())->forObligation($obligation);
+        $submissions = $this->getTableLocator()->get('Reports.Submissions');
+
+        // Moving the gathering moves the report's period, and the draft's with it.
+        $gathering->start_date = $ends->addDays(9);
+        $gathering->end_date = $ends->addDays(10);
+        $this->getTableLocator()->get('Gatherings')->saveOrFail($gathering);
+        $moved = $this->obligationFor($gathering);
+        $this->assertNotSame((string)$obligation->period_end, (string)$moved->period_end);
+        $report = $submissions->get($draft->id);
+        $this->assertSame((string)$moved->period_start, (string)$report->period_start);
+        $this->assertSame((string)$moved->period_end, (string)$report->period_end);
+
+        // Removing the activity before it happens cancels the report instead of deleting it under the draft.
+        $result = (new GatheringActivityService())->removeActivity((int)$gathering->id, self::STEEL_COMBAT);
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame(Obligation::STATUS_CANCELLED, $this->obligationFor($gathering)->status);
+        $this->assertTrue($submissions->exists(['id' => $draft->id]));
+        $this->assertSame((int)$moved->id, (int)$submissions->get($draft->id)->obligation_id);
     }
 
     public function testOneReportPerGatheringUsesTheHostAndTheDefaultOffices(): void

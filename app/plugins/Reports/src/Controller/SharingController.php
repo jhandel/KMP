@@ -123,16 +123,21 @@ class SharingController extends AppController
         }
 
         $withSettings = FormImport::hasSettings($document) && (bool)$this->request->getData('with_settings');
+        // The page numbers its rows over every name in the document, with or without settings.
+        $mapping = $this->postedMapping($import->matches($document));
         try {
             $result = $import->import($document, [
                 'name' => (string)$this->request->getData('name', ''),
                 'department_id' => $departmentId,
-                'mapping' => $this->postedMapping($import->matches($document, $withSettings)),
+                'mapping' => $mapping,
                 'with_settings' => $withSettings,
+                'allow_broader' => $this->allowsBroader($import->lostLimits($document, $mapping, $withSettings)),
                 'source_template_id' => $template['id'] ?? null,
                 'source_template_version' => isset($template['version']) ? (int)$template['version'] : null,
             ]);
         } catch (RuntimeException $e) {
+            // Nothing was created. For limits that would be lost (`LostLimitsException`), the mapping page
+            // lists them and asks for the choice.
             $this->Flash->error($e->getMessage());
 
             return $this->renderMapping($document, $template);
@@ -307,6 +312,14 @@ class SharingController extends AppController
             ['name' => $this->request->getData('name') ?? (string)$document['name']],
             ['validate' => false],
         );
+        $confirming = $this->request->getData('step') === 'confirm';
+        $withSettings = $confirming ? (bool)$this->request->getData('with_settings') : true;
+        // Limits that rest on names with no record chosen: the page asks before they are dropped.
+        $lostLimits = $import->lostLimits(
+            $document,
+            $this->postedMapping($import->matches($document)),
+            $withSettings && FormImport::hasSettings($document),
+        );
 
         $this->set([
             'document' => $document,
@@ -319,14 +332,31 @@ class SharingController extends AppController
             'departmentId' => $departmentId,
             'form' => $form,
             'hasSettings' => FormImport::hasSettings($document),
-            'withSettings' => $this->request->getData('step') === 'confirm'
-                ? (bool)$this->request->getData('with_settings')
-                : true,
+            'withSettings' => $withSettings,
+            'lostLimits' => $lostLimits,
+            'limitsToken' => FormImport::limitsToken($lostLimits),
+            'allowBroader' => $confirming && $this->allowsBroader($lostLimits),
             'outline' => TemplateLibrary::outline($document),
         ]);
         $this->viewBuilder()->setTemplate('map');
 
         return null;
+    }
+
+    /**
+     * Whether the designer chose to import without exactly these limits: the tick, and the token of the list
+     * the page showed when it was ticked. Choosing "Leave it out" for another name afterwards changes the
+     * list, so the page asks again.
+     *
+     * @param list<array{where: string, kind: string, limit: string, names: list<string>, message: string}> $lost
+     */
+    private function allowsBroader(array $lost): bool
+    {
+        $shown = $this->request->getData('limits_shown');
+
+        return (bool)$this->request->getData('allow_broader')
+            && is_string($shown)
+            && hash_equals(FormImport::limitsToken($lost), $shown);
     }
 
     /**

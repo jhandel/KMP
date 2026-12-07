@@ -83,6 +83,7 @@ class ReportsFormDesignerController extends Controller {
         typeLabels: Object,
         choices: Object,
         editable: Boolean,
+        state: String,
         saveUrl: String,
         publishUrl: String,
         previewUrl: String,
@@ -1131,15 +1132,29 @@ class ReportsFormDesignerController extends Controller {
         return { ok: response.ok, status: response.status, data };
     }
 
+    /** The request body with the version state this page was opened with, so a stale save is refused. */
+    withState(body) {
+        return this.stateValue ? { ...body, state: this.stateValue } : body;
+    }
+
+    /** Keep the version state the server sends back after it saved something. */
+    rememberState(data) {
+        if (typeof data?.state === "string" && data.state !== "") this.stateValue = data.state;
+    }
+
     async save() {
         if (!this.editableValue) return;
         this.busy(true);
+        let again = false;
         try {
-            const { ok, status, data } = await this.post(this.saveUrlValue, { schema: this.schema });
+            const { ok, status, data } = await this.post(this.saveUrlValue, this.withState({ schema: this.schema }));
             if (ok) {
                 this.dirty = false;
+                this.rememberState(data);
                 this.clearErrors();
                 this.setStatus(data.message || "Draft saved.");
+            } else if (status === 409) {
+                again = await this.saveOverConflict(data);
             } else if (status === 422 && Array.isArray(data.errors)) {
                 this.showErrors("The draft could not be saved", data.errors);
             } else {
@@ -1150,6 +1165,28 @@ class ReportsFormDesignerController extends Controller {
         } finally {
             this.busy(false);
         }
+        if (again) await this.save();
+    }
+
+    /**
+     * Someone else saved or published the form since this page was opened, so the server saved nothing.
+     * The work stays on the page; the designer chooses whether to save it as the draft anyway.
+     */
+    async saveOverConflict(data) {
+        this.setStatus("Not saved: someone else changed this form after you opened it.");
+        if (typeof data?.state !== "string" || data.state === "") {
+            await this.alert("Someone else changed this form after you opened it, so your draft was not saved. Reload the page to see the form as it is now.");
+            return false;
+        }
+        const confirmed = await this.confirm(
+            `${data.message || "Someone else changed this form after you opened it."} `
+            + "Your work is still on this page. Save it as the draft anyway? That replaces a draft they saved; "
+            + "if they published, yours becomes the next draft and the published version stays as it is. "
+            + "Cancel to keep working without saving. To see their version instead, reload the page.",
+        );
+        if (!confirmed) return false;
+        this.stateValue = data.state;
+        return true;
     }
 
     startPublish() {
@@ -1162,13 +1199,22 @@ class ReportsFormDesignerController extends Controller {
         try {
             const body = { change_summary: this.hasPublishSummaryTarget ? this.publishSummaryTarget.value : "" };
             if (this.editableValue) body.schema = this.schema;
-            const { ok, status, data } = await this.post(this.publishUrlValue, body);
+            const { ok, status, data } = await this.post(this.publishUrlValue, this.withState(body));
             if (ok && data.redirect) {
                 this.dirty = false;
                 window.location.assign(data.redirect);
                 return;
             }
-            if (status === 422 && Array.isArray(data.errors)) {
+            if (status === 409) {
+                this.setStatus("Not published: someone else changed this form after you opened it.");
+                await this.alert(
+                    `${data.message || "Someone else changed this form after you opened it."} `
+                    + "Nothing was published and your work is still on this page. Use Save draft to keep it "
+                    + "(you will be asked before it replaces theirs), check the form, then publish.",
+                );
+            } else if (status === 422 && Array.isArray(data.errors)) {
+                // The draft itself may have been saved before the publish checks failed.
+                this.rememberState(data);
                 this.showErrors("The form could not be published", data.errors);
             } else {
                 await this.alert("The form could not be published. Check your connection and try again.");

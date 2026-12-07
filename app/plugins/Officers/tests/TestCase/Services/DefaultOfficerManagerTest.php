@@ -830,6 +830,80 @@ class DefaultOfficerManagerTest extends BaseTestCase
     }
 
     /**
+     * An ER appointed while its office allowed one is released like any officer after the office stops
+     * allowing new ones: the assignment, the role it granted and its warrant all end.
+     */
+    public function testReleaseEndsAnEmergencyReplacementAfterItsOfficeStopsAllowingOne(): void
+    {
+        // Kingdom Chronicler: one per branch, requires a warrant.
+        $office = $this->Offices->get(6);
+        $office->allows_emergency_replacement = true;
+        $this->Offices->saveOrFail($office);
+
+        $memberRole = $this->MemberRoles->newEmptyEntity();
+        $memberRole->member_id = self::TEST_MEMBER_BRYCE_ID;
+        $memberRole->role_id = self::ADMIN_ROLE_ID;
+        $memberRole->start(DateTime::now()->subDays(30), DateTime::now()->addMonths(6), 0);
+        $memberRole->entity_type = 'Officers.Officers';
+        $memberRole->approver_id = self::TEST_UPDATER_ID;
+        $memberRole->branch_id = $this->testBranch->id;
+        $this->MemberRoles->saveOrFail($memberRole);
+
+        $officer = $this->Officers->newEntity([
+            'member_id' => self::TEST_MEMBER_BRYCE_ID,
+            'office_id' => $office->id,
+            'branch_id' => $this->testBranch->id,
+            'approver_id' => self::TEST_UPDATER_ID,
+            'approval_date' => DateTime::now(),
+            'start_on' => DateTime::now()->subDays(30),
+            'expires_on' => DateTime::now()->addMonths(6),
+            'status' => Officer::CURRENT_STATUS,
+            'granted_member_role_id' => $memberRole->id,
+        ]);
+        $officer->is_emergency_replacement = true;
+        $this->Officers->saveOrFail($officer);
+
+        $warrants = $this->getTableLocator()->get('Warrants');
+        $warrant = $warrants->newEmptyEntity();
+        $warrant->patch([
+            'name' => 'ER release regression warrant',
+            'member_id' => self::TEST_MEMBER_BRYCE_ID,
+            'member_role_id' => $memberRole->id,
+            'warrant_roster_id' => $this->getTableLocator()->get('WarrantRosters')->find()->firstOrFail()->id,
+            'entity_type' => 'Officers.Officers',
+            'entity_id' => $officer->id,
+            'start_on' => DateTime::now()->subDays(30),
+            'expires_on' => DateTime::now()->addMonths(6),
+            'approved_date' => DateTime::now()->subDays(30),
+            'status' => 'Current',
+            'created_by' => self::TEST_UPDATER_ID,
+        ], ['guard' => false]);
+        $warrants->saveOrFail($warrant);
+
+        $office->allows_emergency_replacement = false;
+        $this->Offices->saveOrFail($office);
+
+        $revokedOn = DateTime::now();
+        $result = $this->officerManager->release(
+            $officer->id,
+            self::TEST_UPDATER_ID,
+            $revokedOn,
+            'The primary officer is back',
+            Officer::RELEASED_STATUS,
+        );
+
+        $this->assertTrue($result->success, (string)$result->reason);
+        $released = $this->Officers->get($officer->id);
+        $this->assertSame(Officer::RELEASED_STATUS, $released->status);
+        $this->assertLessThanOrEqual($revokedOn, $released->expires_on);
+        $this->assertTrue($released->is_emergency_replacement);
+        $this->assertLessThanOrEqual($revokedOn, $this->MemberRoles->get($memberRole->id)->expires_on);
+        $endedWarrant = $warrants->get($warrant->id);
+        $this->assertNotSame('Current', $endedWarrant->status);
+        $this->assertLessThanOrEqual($revokedOn, $endedWarrant->expires_on);
+    }
+
+    /**
      * Test release with custom status (REPLACED_STATUS).
      */
     public function testReleaseOfficerWithReplacedStatus(): void

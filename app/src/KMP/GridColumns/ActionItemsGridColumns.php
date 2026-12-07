@@ -289,7 +289,9 @@ class ActionItemsGridColumns extends BaseGridColumns
      *
      * Complete is offered on open items; Reopen on completed items. Both open the
      * shared completion modal, which reads the row's id/title/mode from the
-     * triggering button via Bootstrap's show.bs.modal event.
+     * triggering button via Bootstrap's show.bs.modal event. A to-do that is
+     * finished by doing its work on another page (its completion form has a
+     * `completeUrl`) gets a Complete link to that page instead of the modal.
      *
      * @return array<string, array<string, mixed>>
      */
@@ -303,7 +305,7 @@ class ActionItemsGridColumns extends BaseGridColumns
                 'class' => 'btn btn-sm btn-success',
                 'modalTarget' => '#todoCompleteModal',
                 'statusFilter' => [ActionItem::STATUS_OPEN],
-                'condition' => ['owner_mutable' => true],
+                'condition' => ['owner_mutable' => true, 'completes_elsewhere' => false],
                 'dataAttributes' => [
                     'todo-id' => '{{id}}',
                     'todo-title' => '{{title}}',
@@ -311,6 +313,15 @@ class ActionItemsGridColumns extends BaseGridColumns
                     'todo-confirmation' => ['_rowField' => 'complete_confirmation'],
                     'todo-completion-form' => ['_rowField' => 'completion_form_data'],
                 ],
+            ],
+            'complete_elsewhere' => [
+                'key' => 'complete_elsewhere',
+                'type' => 'link',
+                'label' => 'Complete',
+                'class' => 'btn btn-sm btn-success',
+                'urlField' => 'complete_url',
+                'statusFilter' => [ActionItem::STATUS_OPEN],
+                'condition' => ['owner_mutable' => true, 'completes_elsewhere' => true],
             ],
             'reopen' => [
                 'key' => 'reopen',

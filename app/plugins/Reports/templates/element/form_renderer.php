@@ -17,6 +17,12 @@ declare(strict_types=1);
  * @var string|null $gatheringSearchUrl Search endpoint for gathering pickers.
  * @var string|null $idPrefix Prefix that keeps control ids unique on the page.
  * @var array<string, array<string, mixed>>|null $blocks Resolved data blocks by field key (see `DataBlocks`).
+ * @var list<string>|null $withheldKeys Sensitive questions whose saved answer the person filing can't see.
+ * @var list<string>|null $dependentKeys Questions that depend on a withheld answer and can't be changed.
+ * @var list<string>|null $removedSections Sections whose answers were removed; they are not asked again.
+ * @var array<string, array<int, array<string, list<string>>>>|null $cellErrors Table cell messages by field
+ *   key, row and column key.
+ * @var int|null $reportBranchId Branch the report is about, for pickers limited to it.
  */
 
 $answers ??= [];
@@ -26,6 +32,11 @@ $selectedLabels ??= [];
 $gatheringSearchUrl ??= null;
 $idPrefix ??= 'report';
 $blocks ??= null;
+$withheldKeys ??= [];
+$dependentKeys ??= [];
+$removedSections ??= [];
+$cellErrors ??= [];
+$reportBranchId ??= null;
 $sections = array_values(array_filter((array)($schema['sections'] ?? []), 'is_array'));
 ?>
 <div class="reports-form"
@@ -35,6 +46,15 @@ $sections = array_values(array_filter((array)($schema['sections'] ?? []), 'is_ar
         $sectionKey = (string)($section['key'] ?? '');
         $headingId = $idPrefix . '-section-' . $sectionKey;
         $showIf = $section['show_if'] ?? null;
+        if (in_array($sectionKey, $removedSections, true)) : ?>
+            <section class="mb-4" aria-labelledby="<?= h($headingId) ?>">
+                <h2 class="h4" id="<?= h($headingId) ?>"><?= h($section['title'] ?? '') ?></h2>
+                <p class="text-body-secondary">
+                    <?= __('The answers in this section were removed and can\'t be read or filled in again.') ?>
+                </p>
+            </section>
+            <?php continue;
+        endif;
         ?>
         <section class="mb-4" aria-labelledby="<?= h($headingId) ?>">
             <?php if ($showIf !== null) : ?>
@@ -57,6 +77,10 @@ $sections = array_values(array_filter((array)($schema['sections'] ?? []), 'is_ar
                     'selectedLabel' => $selectedLabels[$key] ?? null,
                     'gatheringSearchUrl' => $gatheringSearchUrl,
                     'idPrefix' => $idPrefix,
+                    'withheld' => in_array($key, $withheldKeys, true),
+                    'dependent' => in_array($key, $dependentKeys, true),
+                    'cellMessages' => $cellErrors[$key] ?? [],
+                    'reportBranchId' => $reportBranchId,
                 ]);
                 if (isset($field['show_if'])) : ?>
                     <fieldset role="none" class="reports-conditional" data-reports-form-target="conditional"

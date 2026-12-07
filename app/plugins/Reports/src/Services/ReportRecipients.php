@@ -10,10 +10,12 @@ use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Submission;
 
 /**
- * Who receives a submitted report, other than its filer (design section 10): the owning office, the office
- * directly above it (and every office above that when the schedule says `immediate`), then the schedule's and
- * the form's extra recipients whose conditions hold. The notifier sends to this list, and the filer's preview
- * and the designer's routing tester show it, so all three agree.
+ * Who receives a submitted report, other than its filer and the members its people chose to tell (design
+ * section 10): the owning office, the office directly above it (and every office above that when the schedule
+ * says `immediate`), then the schedule's and the form's extra recipients whose conditions hold. An office
+ * above that has no address to write to, such as a vacant one, is passed over for the next one up
+ * (`uplines`). The notifier sends to this list, and the filer's preview and the designer's routing tester
+ * show it, so all three agree.
  */
 final class ReportRecipients
 {
@@ -63,10 +65,11 @@ final class ReportRecipients
     {
         $recipients = [];
         $this->addSeat($recipients, 'owning', $owner['office_id'], $owner['branch_id']);
-        foreach ($this->chain->above($owner['office_id'], $owner['branch_id']) as $i => $seat) {
-            if ($i > 0 && $uplineNotice !== 'immediate') {
-                break;
-            }
+        $uplines = $this->uplines($owner['office_id'], $owner['branch_id']);
+        $above = $uplineNotice === 'immediate'
+            ? array_merge($uplines['direct'], $uplines['higher'])
+            : $uplines['direct'];
+        foreach ($above as $seat) {
             $this->addSeat($recipients, 'upline', $seat['office_id'], $seat['branch_id']);
         }
         foreach ($extras as $extra) {
@@ -98,6 +101,26 @@ final class ReportRecipients
         }
 
         return array_values($recipients);
+    }
+
+    /**
+     * The offices above an office at a branch, split by how they hear about its reports. `direct` runs from
+     * the office directly above up to the first office with an address to write to, so a vacant office
+     * never leaves a report with nobody above told. `higher` is every office above that: the daily digest's
+     * readers.
+     *
+     * @return array{direct: list<array{office_id: int, branch_id: int}>, higher: list<array{office_id: int, branch_id: int}>}
+     */
+    public function uplines(int $officeId, int $branchId): array
+    {
+        $chain = $this->chain->above($officeId, $branchId);
+        foreach ($chain as $i => $seat) {
+            if ($this->addresses->forSeat($seat['office_id'], $seat['branch_id']) !== null) {
+                return ['direct' => array_slice($chain, 0, $i + 1), 'higher' => array_slice($chain, $i + 1)];
+            }
+        }
+
+        return ['direct' => $chain, 'higher' => []];
     }
 
     /**

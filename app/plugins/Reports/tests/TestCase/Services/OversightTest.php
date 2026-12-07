@@ -3,9 +3,13 @@ declare(strict_types=1);
 
 namespace Reports\Test\TestCase\Services;
 
+use App\KMP\KmpIdentityInterface;
 use App\Model\Table\AppSettingsTable;
+use App\Services\AuthorizationService;
 use App\Test\TestCase\BaseTestCase;
+use Authorization\Policy\OrmResolver;
 use Cake\Cache\Cache;
+use Cake\Datasource\ConnectionManager;
 use Cake\I18n\Date;
 use Cake\I18n\DateTime;
 use Reports\Model\Entity\Form;
@@ -13,10 +17,12 @@ use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Submission;
 use Reports\Services\Compliance;
 use Reports\Services\DataBlocks;
+use Reports\Services\DataBlockSnapshot;
 use Reports\Services\FormVersionService;
 use Reports\Services\ObligationService;
 use Reports\Services\ReportDataSources;
 use Reports\Services\RetentionService;
+use Reports\Services\SubmissionAnswerExport;
 
 /**
  * Oversight (design sections 10 and 11): compliance counts, the regional rollup and previous-report data
@@ -37,6 +43,12 @@ class OversightTest extends BaseTestCase
     private const ELFSEA = 29;
 
     private const ELFSEA_SENESCHAL = 2908;
+
+    /** A member without an office: nothing lets them read a seneschal's report. */
+    private const OUTSIDER = 2878;
+
+    /** Regional Seneschal of Central Region, above Elfsea. */
+    private const CAROLINE = 2873;
 
     private DateTime $now;
 
@@ -77,6 +89,7 @@ class OversightTest extends BaseTestCase
         $this->obligation(self::GLASLYN, '2026-05-01', Obligation::STATUS_EXCUSED);
         $this->obligation(self::ELFSEA, '2026-07-01', Obligation::STATUS_UPCOMING, opensAt: '2026-07-01 00:00:00');
         $this->obligation(self::ELFSEA, '2026-02-01', Obligation::STATUS_CANCELLED);
+        $this->obligation(self::ELFSEA, '2026-01-01', Obligation::STATUS_REPORT_REMOVED);
 
         $compliance = new Compliance();
         $counts = $compliance->counts($compliance->baseQuery($this->now), $this->now);
@@ -87,6 +100,7 @@ class OversightTest extends BaseTestCase
             Compliance::LATE => 1,
             Compliance::ON_TIME => 1,
             Compliance::EXCUSED => 1,
+            Compliance::REMOVED => 1,
         ], $counts);
         $statuses = [];
         foreach ($compliance->baseQuery($this->now)->all() as $obligation) {
@@ -226,6 +240,13 @@ class OversightTest extends BaseTestCase
         $sources = new ReportDataSources();
         $block = ['key' => 'last', 'type' => 'data_block', 'source' => 'reports.previous_submission'];
 
+        // Nothing is read without a viewer, or for a viewer who may not open the earlier report.
+        $this->assertSame([], $sources->rows($block, $context));
+        $this->assertSame([], $sources->rows($block, ['viewer' => $this->identity(self::OUTSIDER)] + $context));
+        $this->assertFalse($sources->mayReadReport($context, $earlier));
+        $context['viewer'] = $this->identity(self::ELFSEA_SENESCHAL);
+        $this->assertTrue($sources->mayReadReport($context, $earlier));
+
         $rows = $sources->rows($block, $context);
         $answers = array_column(array_column($rows, 'cells'), 'answer', 'question');
         $this->assertSame(['Newcomers' => '4', 'Summary' => 'Quiet month'], $answers);
@@ -237,6 +258,223 @@ class OversightTest extends BaseTestCase
 
         $first = $this->obligation(self::ELFSEA, '2026-03-01', Obligation::STATUS_OPEN);
         $this->assertSame([], $sources->rows($block, (new DataBlocks())->context($first, null, $this->now)));
+    }
+
+    public function testAPreviousReportBlockShowsOnlyWhatItsReaderMayOpen(): void
+    {
+        $this->form = $this->formOf('Seneschal Follow-up', [
+            ['key' => 'last', 'type' => 'data_block', 'label' => 'Last report', 'source' => 'reports.previous_submission'],
+            ['key' => 'summary', 'type' => 'textarea', 'label' => 'Summary'],
+            ['key' => 'concerns', 'type' => 'textarea', 'label' => 'Concerns', 'sensitive' => true],
+        ]);
+        $schema = (array)$this->getTableLocator()->get('Reports.FormVersions')->get($this->form->current_version_id)->schema;
+        $earlier = $this->filed(
+            $this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN),
+            '2026-05-05 10:00:00',
+            ['summary' => 'Quiet month', 'concerns' => 'A private matter'],
+        );
+        $current = $this->filed(
+            $this->obligation(self::ELFSEA, '2026-05-01', Obligation::STATUS_OPEN),
+            '2026-06-05 10:00:00',
+            ['summary' => 'Busy month'],
+        );
+        $snapshot = new DataBlockSnapshot();
+        $blocks = new DataBlocks();
+        $withBlocks = fn(): Submission => $this->getTableLocator()->get('Reports.Submissions')
+            ->get($current->id, contain: ['SubmissionReferences', 'SubmissionValues']);
+        $noAccess = 'You don\'t have access to the report this would show.';
+
+        // Saved by nobody in particular, or by someone who can't open the earlier report: nothing is kept.
+        foreach ([null, $this->identity(self::OUTSIDER)] as $filer) {
+            $snapshot->save($current, $filer);
+            $this->assertRecordNotExists('reports_submission_references', ['submission_id' => $current->id, 'field_key' => 'last']);
+        }
+        // Saved by the seneschal who filed both: the earlier report is kept as a reference, not as a copy.
+        $snapshot->save($current, $this->identity(self::ELFSEA_SENESCHAL));
+        $this->assertRecordExists('reports_submission_references', [
+            'submission_id' => $current->id,
+            'field_key' => 'last',
+            'entity_id' => $earlier->id,
+        ]);
+
+        // Reading the filed report, each viewer gets the earlier one only if they may open it themselves.
+        $own = $blocks->forSubmission($schema, $withBlocks(), $this->identity(self::ELFSEA_SENESCHAL))['last'];
+        $this->assertSame([['Summary', 'Quiet month']], array_map(
+            fn(array $row): array => [$row['cells']['question'], $row['cells']['answer']],
+            $own['rows'],
+        ));
+        $outsider = $blocks->forSubmission($schema, $withBlocks(), $this->identity(self::OUTSIDER))['last'];
+        $this->assertSame([], $outsider['rows']);
+        $this->assertSame($noAccess, $outsider['empty']);
+
+        // The officer above reads it while she holds the office, and not after she leaves it.
+        $upline = $blocks->forSubmission($schema, $withBlocks(), $this->identity(self::CAROLINE))['last'];
+        $this->assertCount(1, $upline['rows']);
+        $next = $this->obligation(self::ELFSEA, '2026-06-01', Obligation::STATUS_OPEN);
+        $field = DataBlocks::fieldsOf($schema)['last'];
+        $live = $blocks->live($field, $blocks->context($next, self::CAROLINE, $this->now), $this->identity(self::CAROLINE));
+        $this->assertNotSame([], $live['rows']);
+
+        ConnectionManager::get('test')->update(
+            'officers_officers',
+            ['status' => 'Released', 'expires_on' => DateTime::now()->subDays(1)->format('Y-m-d H:i:s')],
+            ['member_id' => self::CAROLINE, 'status' => 'Current'],
+        );
+        Cache::clear('default');
+        Cache::clear('member_permissions');
+        $after = $blocks->forSubmission($schema, $withBlocks(), $this->identity(self::CAROLINE))['last'];
+        $this->assertSame([], $after['rows']);
+        $this->assertSame($noAccess, $after['empty']);
+        $live = (new DataBlocks())->live(
+            $field,
+            $blocks->context($next, self::CAROLINE, $this->now),
+            $this->identity(self::CAROLINE),
+        );
+        $this->assertSame([], $live['rows']);
+        $this->assertSame($noAccess, $live['empty']);
+        // Sensitive answers are never in the block, whoever reads it.
+        $this->assertStringNotContainsString('A private matter', (string)json_encode([$own, $upline]));
+    }
+
+    public function testAVacancySnapshotKeepsEachBranchAndItsOwnStatus(): void
+    {
+        $this->form = $this->formOf('Regional Vacancy Report', [
+            [
+                'key' => 'vacant',
+                'type' => 'data_block',
+                'label' => 'Vacant offices',
+                'source' => 'officers.vacancies',
+                'scope' => 'branch_and_children',
+            ],
+            ['key' => 'summary', 'type' => 'textarea', 'label' => 'Summary'],
+        ]);
+        $schema = (array)$this->getTableLocator()->get('Reports.FormVersions')->get($this->form->current_version_id)->schema;
+        $obligation = $this->obligation(self::CENTRAL_REGION, '2026-04-01', Obligation::STATUS_OPEN, self::REGIONAL_SENESCHAL);
+        $submission = $this->filed($obligation, DateTime::now()->format('Y-m-d H:i:s'));
+        (new DataBlockSnapshot())->save($submission, $this->identity(self::CAROLINE));
+        $read = fn(): array => (new DataBlocks())->forSubmission(
+            $schema,
+            $this->getTableLocator()->get('Reports.Submissions')
+                ->get($submission->id, contain: ['SubmissionReferences', 'SubmissionValues']),
+            $this->identity(self::ADMIN_MEMBER_ID),
+        )['vacant']['rows'];
+
+        // One office vacant in two branches is two rows, each saved with its own branch.
+        $references = $this->getTableLocator()->get('Reports.SubmissionReferences')->find()
+            ->where(['submission_id' => $submission->id, 'field_key' => 'vacant'])
+            ->orderBy(['position' => 'ASC'])->all()->toList();
+        $branchAt = [];
+        foreach (
+            $this->getTableLocator()->get('Reports.SubmissionValues')->find()
+                ->where(['submission_id' => $submission->id, 'field_key' => 'vacant', 'name' => 'branch_id']) as $value
+        ) {
+            $this->assertNotNull($value->position, 'A value belongs to its row');
+            $branchAt[(int)$value->position] = (int)$value->value;
+        }
+        $this->assertCount(count($references), $branchAt, 'Every row kept its branch');
+        $rowsOf = [];
+        foreach ($references as $reference) {
+            $rowsOf[(int)$reference->entity_id][] = (int)$reference->position;
+        }
+        $shared = array_values(array_filter($rowsOf, fn(array $positions): bool => count($positions) > 1));
+        $this->assertNotSame([], $shared, 'The seed has an office vacant in two branches of the region');
+        [$first, $second] = $shared[0];
+        $officeId = (int)array_search($shared[0], $rowsOf, true);
+        $this->assertNotSame($branchAt[$first], $branchAt[$second]);
+
+        $names = $this->getTableLocator()->get('Branches')->find('list', valueField: 'name')
+            ->where(['id IN' => [$branchAt[$first], $branchAt[$second]]])->toArray();
+        $rows = $read();
+        $this->assertCount(count($references), $rows);
+        $this->assertSame($names[$branchAt[$first]], $rows[$first]['cells']['branch']);
+        $this->assertSame($names[$branchAt[$second]], $rows[$second]['cells']['branch']);
+        $this->assertSame($rows[$first]['cells']['office'], $rows[$second]['cells']['office']);
+        $this->assertSame([], $rows[$first]['now']);
+        $this->assertSame([], $rows[$second]['now']);
+
+        // Filling the office in one branch marks that row alone.
+        $now = DateTime::now();
+        ConnectionManager::get('test')->insertQuery('officers_officers', [
+            'member_id' => self::OUTSIDER,
+            'branch_id' => $branchAt[$first],
+            'office_id' => $officeId,
+            'status' => 'Current',
+            'start_on' => $now->subMonths(1)->format('Y-m-d H:i:s'),
+            'expires_on' => $now->addYears(1)->format('Y-m-d H:i:s'),
+            'is_emergency_replacement' => false,
+            'approver_id' => self::ADMIN_MEMBER_ID,
+            'approval_date' => $now->format('Y-m-d H:i:s'),
+            'created' => $now->format('Y-m-d H:i:s'),
+        ], ['is_emergency_replacement' => 'boolean'])->execute();
+        $rows = $read();
+        $this->assertSame(['office' => 'filled since'], $rows[$first]['now']);
+        $this->assertSame([], $rows[$second]['now']);
+        $this->assertSame($names[$branchAt[$first]], $rows[$first]['cells']['branch'], 'It still shows where it was vacant');
+    }
+
+    public function testAnswerColumnsNeverCollideAndRemovedAnswersStayOut(): void
+    {
+        $fixed = ['Period', 'Office', 'Branch', 'Filed by', 'Filed', 'On time', 'Status'];
+        // A label the file already uses gets its key; a label that looks like such a heading gets one too.
+        $this->assertSame(
+            [
+                'home' => 'Branch (home)',
+                'notes' => 'Notes',
+                'more' => 'Notes (more)',
+                'literal' => 'Notes (more) (literal)',
+                'state' => 'STATUS (state)',
+            ],
+            SubmissionAnswerExport::headings(
+                ['home' => 'Branch', 'notes' => 'Notes', 'more' => 'Notes', 'literal' => 'Notes (more)', 'state' => 'STATUS'],
+                $fixed,
+            ),
+        );
+        $this->assertSame(
+            ['x' => 'Notes (a)', 'y' => 'Notes', 'a' => 'Notes (a) 2'],
+            SubmissionAnswerExport::headings(['x' => 'Notes (a)', 'y' => 'Notes', 'a' => 'Notes'], $fixed),
+        );
+
+        $this->form = $this->formOf('Collision Report', [
+            ['key' => 'home', 'type' => 'text', 'label' => 'Branch'],
+            ['key' => 'notes', 'type' => 'text', 'label' => 'Notes'],
+            ['key' => 'more', 'type' => 'text', 'label' => 'Notes'],
+            ['key' => 'secret', 'type' => 'text', 'label' => 'Secret', 'sensitive' => true],
+        ], [['key' => 'extra', 'title' => 'Extra', 'fields' => [
+            ['key' => 'literal', 'type' => 'text', 'label' => 'Notes (more)'],
+        ]]]);
+        $answers = ['home' => 'Home answer', 'notes' => 'First', 'more' => 'Second', 'secret' => 'Hidden', 'literal' => 'Third'];
+        $kept = $this->filed($this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN), '2026-05-05 10:00:00', $answers);
+        $part = $this->filed($this->obligation(self::GLASLYN, '2026-04-01', Obligation::STATUS_OPEN), '2026-05-06 10:00:00', $answers);
+        $gone = $this->filed($this->obligation(self::ELFSEA, '2026-03-01', Obligation::STATUS_OPEN), '2026-04-05 10:00:00', $answers);
+        $retention = new RetentionService();
+        $this->assertTrue($retention->removeSection($part, 'extra', RetentionService::REASON_MANUAL, self::ADMIN_MEMBER_ID, 'Not needed'));
+        $this->assertTrue($retention->removeWhole($gone, RetentionService::REASON_MANUAL, self::ADMIN_MEMBER_ID, 'Filed in error'));
+
+        $submissions = $this->getTableLocator()->get('Reports.Submissions')->find()
+            ->contain(['Offices', 'Branches', 'SubmittedBy', 'Obligations'])
+            ->where(['Submissions.id IN' => [$kept->id, $part->id, $gone->id]])
+            ->orderBy(['Submissions.id' => 'ASC'])->all()->toList();
+        $rows = (new SubmissionAnswerExport())->rows($submissions);
+
+        $headings = array_merge($fixed, ['Branch (home)', 'Notes', 'Notes (more)', 'Notes (more) (literal)']);
+        foreach ($rows as $row) {
+            $this->assertSame($headings, array_keys($row), 'Every row has every column once, and no sensitive one');
+            $this->assertNotContains('Hidden', $row);
+        }
+        $this->assertSame(
+            ['Barony of Elfsea', 'Home answer', 'First', 'Second', 'Third'],
+            [$rows[0]['Branch'], $rows[0]['Branch (home)'], $rows[0]['Notes'], $rows[0]['Notes (more)'], $rows[0]['Notes (more) (literal)']],
+        );
+        // A removed section's answers are empty; the rest of that report is still there.
+        $this->assertSame(['Home answer', 'First', ''], [$rows[1]['Branch (home)'], $rows[1]['Notes'], $rows[1]['Notes (more) (literal)']]);
+        // A report removed whole keeps its line (who filed what, and when) with no answers.
+        $this->assertSame(
+            ['', '', '', ''],
+            [$rows[2]['Branch (home)'], $rows[2]['Notes'], $rows[2]['Notes (more)'], $rows[2]['Notes (more) (literal)']],
+        );
+        $this->assertSame('Barony of Elfsea', $rows[2]['Branch']);
+        $this->assertSame('2026-04-05', $rows[2]['Filed']);
+        $this->assertNotSame('', $rows[2]['Filed by']);
     }
 
     public function testRetentionPolicyInputIsChecked(): void
@@ -378,6 +616,26 @@ class OversightTest extends BaseTestCase
     }
 
     /**
+     * A published form whose first section holds the given fields.
+     *
+     * @param list<array<string, mixed>> $fields
+     * @param list<array<string, mixed>> $moreSections
+     */
+    private function formOf(string $name, array $fields, array $moreSections = []): Form
+    {
+        $service = new FormVersionService();
+        $form = $service->create(['name' => $name]);
+        $this->assertSame([], $service->saveDraft($form, ['sections' => array_merge(
+            [['key' => 'main', 'title' => 'Main', 'fields' => $fields]],
+            $moreSections,
+        )]));
+        $this->assertSame([], $service->publish($form, 'First', self::ADMIN_MEMBER_ID));
+
+        /** @var \Reports\Model\Entity\Form */
+        return $this->getTableLocator()->get('Reports.Forms')->get($form->id);
+    }
+
+    /**
      * A monthly obligation of the local seneschal at a branch, due ten days after the month ends.
      */
     private function obligation(
@@ -459,6 +717,15 @@ class OversightTest extends BaseTestCase
             $row->patch($data, ['guard' => false]);
             $table->saveOrFail($row);
         }
+    }
+
+    private function identity(int $memberId): KmpIdentityInterface
+    {
+        /** @var \App\Model\Entity\Member $member */
+        $member = $this->getTableLocator()->get('Members')->get($memberId);
+        $member->setAuthorization(new AuthorizationService(new OrmResolver()));
+
+        return $member;
     }
 
     /**

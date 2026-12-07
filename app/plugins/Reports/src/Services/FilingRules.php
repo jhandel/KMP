@@ -84,6 +84,54 @@ final class FilingRules
      */
     public function officeSeats(KmpIdentityInterface $user, Form $form, ?DateTime $now = null): array
     {
+        $seats = [];
+        foreach ($this->seatPositions($user, $form, $now) as $position) {
+            $seats[$position['seat_office_id'] . ':' . $position['branch_id']] = [
+                'office_id' => $position['seat_office_id'],
+                'branch_id' => $position['branch_id'],
+            ];
+        }
+
+        return array_values($seats);
+    }
+
+    /**
+     * The capacity the member files an office-anchored form in as one seat (an office at a branch), or null
+     * when that seat is not one of theirs: they never held it, or have left it since the report was started.
+     *
+     * @param array{office_id: int, branch_id: int} $seat The office and branch chosen when the report started.
+     * @return string|null One of `Submission::CAPACITIES` keys.
+     */
+    public function seatCapacity(KmpIdentityInterface $user, Form $form, array $seat, ?DateTime $now = null): ?string
+    {
+        if ($this->capacityFor($user, $form, $now) === null) {
+            return null;
+        }
+        foreach ($this->seatPositions($user, $form, $now) as $position) {
+            if (
+                $position['seat_office_id'] !== (int)$seat['office_id']
+                || $position['branch_id'] !== (int)$seat['branch_id']
+            ) {
+                continue;
+            }
+            if ($position['is_emergency_replacement']) {
+                return 'emergency_replacement';
+            }
+
+            return $position['deputy_to_id'] !== null ? 'deputy' : 'officer';
+        }
+
+        return null;
+    }
+
+    /**
+     * The member's current positions that give them a seat on an office-anchored form, primary assignments
+     * first. A deputy's seat is the office they deputise for.
+     *
+     * @return list<array{seat_office_id: int, branch_id: int, is_emergency_replacement: bool, deputy_to_id: int|null}>
+     */
+    private function seatPositions(KmpIdentityInterface $user, Form $form, ?DateTime $now): array
+    {
         $memberId = (int)$user->getIdentifier();
         $rules = array_values(array_filter((array)($form->filing_rules ?? []), 'is_array'));
         $officeRules = array_values(array_filter($rules, fn(array $rule) => ($rule['type'] ?? '') === 'holds_office'));
@@ -93,7 +141,7 @@ final class FilingRules
                 $anyPosition = $this->match($user, $rule, $now) !== null;
             }
         }
-        $seats = [];
+        $positions = [];
         foreach ($this->positionsOf($memberId, $now) as $position) {
             $allowed = $anyPosition;
             foreach ($officeRules as $rule) {
@@ -102,15 +150,15 @@ final class FilingRules
             if (!$allowed) {
                 continue;
             }
-            // A deputy files for the office they deputise for.
-            $officeId = $position['deputy_to_id'] ?? $position['office_id'];
-            $seats[$officeId . ':' . $position['branch_id']] = [
-                'office_id' => (int)$officeId,
+            $positions[] = [
+                'seat_office_id' => (int)($position['deputy_to_id'] ?? $position['office_id']),
                 'branch_id' => $position['branch_id'],
+                'is_emergency_replacement' => $position['is_emergency_replacement'],
+                'deputy_to_id' => $position['deputy_to_id'],
             ];
         }
 
-        return array_values($seats);
+        return $positions;
     }
 
     /**

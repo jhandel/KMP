@@ -116,6 +116,53 @@ class EmergencyReplacementWorkflowTest extends BaseTestCase
         $this->assertLessThanOrEqual(DateTime::now(), $officers->get($er->id)->expires_on);
     }
 
+    public function testPrimaryHireStillEndsTheErAfterTheOfficeStopsAllowingOne(): void
+    {
+        $primary = $this->createOfficer(self::TEST_MEMBER_AGATHA_ID, false);
+        $er = $this->createOfficer(self::TEST_MEMBER_BRYCE_ID, true);
+        $this->setOfficeAllowsEr(false);
+
+        $result = $this->actions->releaseConflictingOfficers(
+            ['triggeredBy' => self::ADMIN_MEMBER_ID],
+            $this->conflictConfig(),
+        );
+
+        $this->assertEqualsCanonicalizing([$primary->id, $er->id], $result['adjustedOfficerIds']);
+        $officers = TableRegistry::getTableLocator()->get('Officers.Officers');
+        $ended = $officers->get($er->id);
+        $this->assertLessThanOrEqual(DateTime::now(), $ended->expires_on);
+        $this->assertTrue($ended->is_emergency_replacement, 'It is still recorded as the ER it was');
+    }
+
+    public function testAnExistingErCanBeChangedButNotMadeAfterTheOfficeStopsAllowingOne(): void
+    {
+        $officers = TableRegistry::getTableLocator()->get('Officers.Officers');
+        $er = $this->createOfficer(self::TEST_MEMBER_BRYCE_ID, true);
+        $primary = $this->createOfficer(self::TEST_MEMBER_AGATHA_ID, false);
+        $this->setOfficeAllowsEr(false);
+
+        // Ending or correcting the ER that exists is not making one.
+        $er = $officers->get($er->id);
+        $er->expires_on = DateTime::now()->subMinutes(1);
+        $er->status = Officer::RELEASED_STATUS;
+        $this->assertNotFalse($officers->save($er));
+
+        // Turning another assignment into an ER is, and so is moving an ER to an office that allows none.
+        $primary = $officers->get($primary->id);
+        $primary->is_emergency_replacement = true;
+        $this->assertFalse($officers->save($primary));
+        $this->assertArrayHasKey('officeAllowsEmergencyReplacement', $primary->getError('is_emergency_replacement'));
+
+        $this->setOfficeAllowsEr(true);
+        $elsewhere = $this->createOfficer(self::TEST_MEMBER_DEVON_ID, true, Officer::UPCOMING_STATUS);
+        $closed = TableRegistry::getTableLocator()->get('Officers.Offices')->find()
+            ->where(['allows_emergency_replacement' => false, 'id !=' => self::OFFICE_ID])
+            ->firstOrFail();
+        $elsewhere->office_id = $closed->id;
+        $this->assertFalse($officers->save($elsewhere));
+        $this->assertArrayHasKey('officeAllowsEmergencyReplacement', $elsewhere->getError('is_emergency_replacement'));
+    }
+
     public function testCreateOfficerRecordFlagsTheEr(): void
     {
         $this->activeWindowManager->method('start')->willReturn(new ServiceResult(true));

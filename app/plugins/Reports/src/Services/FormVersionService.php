@@ -16,6 +16,16 @@ use Reports\Model\Table\FormVersionsTable;
  *
  * A form has at most one draft. Published versions never change; editing a published form
  * starts a new draft from the latest published schema.
+ *
+ * Saving, publishing and discarding a draft, and deleting an unpublished form, each lock the form's row and
+ * read its versions again before changing anything, so two requests take turns and none of them writes to a
+ * version another one just published. A designer's page also sends the `stateToken()` it was opened with; when
+ * the versions have changed since, the request is refused with `FormVersionConflictException` and saves
+ * nothing.
+ *
+ * Settings that are checked against the published questions (who files, who receives) are saved through
+ * `withForm()`, under the same lock: publishing checks the settings saved now, and saving settings checks the
+ * version published now.
  */
 class FormVersionService
 {
@@ -113,52 +123,111 @@ class FormVersionService
     }
 
     /**
+     * The questions people file against now: the published version's, or the draft's for a form that has
+     * never been published.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function liveSchema(Form $form): ?array
+    {
+        if ($form->current_version_id === null) {
+            $version = $this->draft($form);
+        } else {
+            $version = $form->current_version
+                ?? $this->versions->find()->where(['id' => $form->current_version_id])->first();
+        }
+        $schema = $version?->schema;
+
+        return is_array($schema) ? $schema : null;
+    }
+
+    /**
+     * Change the form's own settings with its row locked and read again. The form passed in is brought up to
+     * date first, so the work checks what it saves against the version published now.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     * @throws \Reports\Services\FormVersionConflictException When the form no longer exists.
+     */
+    public function withForm(Form $form, callable $work): mixed
+    {
+        return $this->locked($form, null, $work);
+    }
+
+    /**
+     * What a designer's page was opened with: which draft the form has and what it holds, and which version
+     * is published. It changes when anyone saves, publishes or discards the draft.
+     */
+    public function stateToken(Form $form): string
+    {
+        $draft = $this->draft($form);
+
+        return StateToken::of(
+            $draft === null ? 0 : (int)$draft->id,
+            (int)$form->current_version_id,
+            $draft === null ? null : (array)$draft->schema,
+        );
+    }
+
+    /**
      * Save the draft's schema. Returns the structural problems; nothing is saved when there are any.
      *
      * @param array<string, mixed> $schema Decoded schema.
+     * @param string|null $token The `stateToken()` the designer's page holds, when a person is saving.
      * @return list<array{path: string, key: string|null, message: string}>
+     * @throws \Reports\Services\FormVersionConflictException When the form's versions changed since the token.
      */
-    public function saveDraft(Form $form, array $schema): array
+    public function saveDraft(Form $form, array $schema, ?string $token = null): array
     {
         $errors = $this->validator->validate($schema);
         if ($errors !== []) {
             return $errors;
         }
-        $draft = $this->draftOrStart($form);
-        $draft->set('schema', $schema);
-        $this->versions->saveOrFail($draft);
 
-        return [];
+        return $this->locked($form, $token, function () use ($form, $schema): array {
+            if ($form->isRetired()) {
+                return [['path' => 'sections', 'key' => null, 'message' => 'A retired form can\'t be edited.']];
+            }
+            // Read under the lock, so this is a draft now: a version published a moment ago is never written.
+            $draft = $this->draftOrStart($form);
+            $draft->set('schema', $schema);
+            $this->versions->saveOrFail($draft);
+
+            return [];
+        });
     }
 
     /**
      * Publish the draft. Returns the problems that block publishing; nothing changes when there are any.
      *
+     * @param string|null $token The `stateToken()` the designer's page holds, when a person is publishing.
      * @return list<array{path: string, key: string|null, message: string}>
+     * @throws \Reports\Services\FormVersionConflictException When the form's versions changed since the token.
      */
-    public function publish(Form $form, ?string $changeSummary, int $memberId): array
+    public function publish(Form $form, ?string $changeSummary, int $memberId, ?string $token = null): array
     {
-        $draft = $this->draft($form);
-        if ($draft === null) {
-            return [['path' => 'sections', 'key' => null, 'message' => 'There is no draft to publish.']];
-        }
-        if ($form->isRetired()) {
-            return [['path' => 'sections', 'key' => null, 'message' => 'A retired form can\'t be published.']];
-        }
-        $errors = $this->validator->validateForPublish($draft->schema, $this->publishedTypes($form));
-        foreach ((new CatalogSettings())->publishProblems($form, (array)$draft->schema) as $problem) {
-            $errors[] = [
-                'path' => 'catalog',
-                'key' => null,
-                'message' => sprintf('Who files and who receives: %s', $problem),
-            ];
-        }
-        if ($errors !== []) {
-            return $errors;
-        }
+        return $this->locked($form, $token, function () use ($form, $changeSummary, $memberId): array {
+            $draft = $this->draft($form);
+            if ($draft === null) {
+                return [['path' => 'sections', 'key' => null, 'message' => 'There is no draft to publish.']];
+            }
+            if ($form->isRetired()) {
+                return [['path' => 'sections', 'key' => null, 'message' => 'A retired form can\'t be published.']];
+            }
+            $errors = $this->validator->validateForPublish($draft->schema, $this->publishedTypes($form));
+            foreach ((new CatalogSettings())->publishProblems($form, (array)$draft->schema) as $problem) {
+                $errors[] = [
+                    'path' => 'catalog',
+                    'key' => null,
+                    'message' => sprintf('Who files and who receives: %s', $problem),
+                ];
+            }
+            if ($errors !== []) {
+                return $errors;
+            }
 
-        $summary = trim((string)$changeSummary);
-        $this->forms->getConnection()->transactional(function () use ($form, $draft, $summary, $memberId): void {
+            $summary = trim((string)$changeSummary);
             $draft->patch([
                 'published_at' => DateTime::now(),
                 'published_by' => $memberId,
@@ -166,10 +235,11 @@ class FormVersionService
             ], ['guard' => false]);
             $this->versions->saveOrFail($draft);
             $form->set('current_version_id', $draft->id);
+            $form->unset('current_version');
             $this->forms->saveOrFail($form);
-        });
 
-        return [];
+            return [];
+        });
     }
 
     /**
@@ -177,12 +247,14 @@ class FormVersionService
      */
     public function discardDraft(Form $form): bool
     {
-        $draft = $this->draft($form);
-        if ($draft === null || !$form->hasPublishedVersion()) {
-            return false;
-        }
+        return $this->locked($form, null, function () use ($form): bool {
+            $draft = $this->draft($form);
+            if ($draft === null || !$form->hasPublishedVersion()) {
+                return false;
+            }
 
-        return $this->versions->delete($draft);
+            return $this->versions->delete($draft);
+        });
     }
 
     /**
@@ -199,11 +271,55 @@ class FormVersionService
      */
     public function deleteUnpublished(Form $form): bool
     {
-        if ($form->hasPublishedVersion()) {
-            return false;
-        }
+        return $this->locked($form, null, function () use ($form): bool {
+            if ($form->hasPublishedVersion()) {
+                return false;
+            }
 
-        return $this->forms->delete($form);
+            return $this->forms->delete($form);
+        });
+    }
+
+    /**
+     * Run a change to a form's versions with the form's row locked and read again, so the work sees the
+     * versions as they are now. The form passed in is brought up to date first.
+     *
+     * @template T
+     * @param string|null $token Refuse the change unless the versions still match this `stateToken()`.
+     * @param callable(): T $work
+     * @return T
+     * @throws \Reports\Services\FormVersionConflictException
+     */
+    private function locked(Form $form, ?string $token, callable $work): mixed
+    {
+        $result = null;
+        $this->forms->getConnection()->transactional(function () use ($form, $token, $work, &$result): bool {
+            $saved = $this->forms->find()
+                ->where(['Forms.id' => $form->id])
+                ->epilog('FOR UPDATE')
+                ->first();
+            if ($saved === null) {
+                throw new FormVersionConflictException(__('This form no longer exists.'));
+            }
+            if ((int)$saved->current_version_id !== (int)$form->current_version_id) {
+                $form->unset('current_version');
+            }
+            // Every column, so the work also sees the settings someone else saved a moment ago.
+            foreach ($this->forms->getSchema()->columns() as $field) {
+                $form->set($field, $saved->get($field), ['guard' => false]);
+                $form->setDirty($field, false);
+            }
+            if ($token !== null && !hash_equals($this->stateToken($form), $token)) {
+                throw new FormVersionConflictException(__(
+                    'Someone else saved or published this form after you opened it. Nothing of yours was saved.',
+                ));
+            }
+            $result = $work();
+
+            return true;
+        });
+
+        return $result;
     }
 
     /**

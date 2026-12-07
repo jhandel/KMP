@@ -30,6 +30,8 @@ Own officer assignment management, department and office hierarchy, roster APIs,
   role permissions, or office hierarchy rather than silently expanding authority.
 - An Emergency Replacement (ER) is an extra assignment to the office itself, flagged `is_emergency_replacement`
   (never mass-assignable). Offices allow it through `allows_emergency_replacement`, which needs One Per Branch.
+  The setting governs making an ER (a new row, a row turned into an ER, an ER moved to another office); an ER
+  that exists is still released, expired or replaced after the office stops allowing new ones.
   Appoint and Promote both run the stored `officer-hire` workflow; the ER flag rides on the trigger so edited
   workflows keep working. An ER hire conflicts only with ER rows; a primary hire conflicts with all rows. Use
   "ER" or "Emergency Replacement" only, and label ER holders with `Officer::labelOfficeName()` wherever an

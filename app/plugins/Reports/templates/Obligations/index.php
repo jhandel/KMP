@@ -35,13 +35,25 @@ $this->KMP->endBlock();
 
 <h4 class="visually-hidden"><?= __('Totals') ?></h4>
 <ul class="list-unstyled d-flex flex-wrap gap-2 mb-3">
-    <?php foreach (Compliance::LABELS as $status => $label) : ?>
+    <?php foreach (Compliance::LABELS as $status => $label) :
+        // The exception is only worth a place when there is one.
+        if ($status === Compliance::REMOVED && ($counts[$status] ?? 0) === 0) {
+            continue;
+        }
+        ?>
         <li class="border rounded px-3 py-2">
             <span class="badge <?= Compliance::BADGES[$status] ?>"><?= h(__($label)) ?></span>
             <span class="fs-5 fw-semibold ms-1"><?= $this->Number->format($counts[$status] ?? 0) ?></span>
         </li>
     <?php endforeach; ?>
 </ul>
+<?php if (($counts[Compliance::REMOVED] ?? 0) > 0) : ?>
+    <p class="small text-body-secondary">
+        <?= __('"Removed while returned" means the report was sent back for changes and its contents were then '
+            . 'removed, under the retention policy or by hand, before it was sent again. Nothing more can be '
+            . 'filed for it, so it is not counted as overdue.') ?>
+    </p>
+<?php endif; ?>
 
 <?= $this->element('dv_grid', [
     'gridKey' => 'Reports.Obligations.index.main',

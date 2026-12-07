@@ -16,6 +16,10 @@ use Reports\Model\Entity\Obligation;
  * from dates, never stored: an obligation is overdue while it is open past `due_at`, and a report is late
  * when it was submitted after `due_at`. A returned report reopens its obligation, so it counts as open or
  * overdue again until it is resubmitted.
+ *
+ * One state is an exception rather than an outcome: a report removed whole while it was returned
+ * (`Obligation::STATUS_REPORT_REMOVED`) can never be sent again, so it is listed as "Removed while returned"
+ * and never as overdue or filed.
  */
 final class Compliance
 {
@@ -26,6 +30,7 @@ final class Compliance
     public const ON_TIME = 'on_time';
     public const LATE = 'late';
     public const EXCUSED = 'excused';
+    public const REMOVED = 'removed';
 
     /** Status => label, in the order the compliance view shows them. */
     public const LABELS = [
@@ -34,6 +39,7 @@ final class Compliance
         self::LATE => 'Filed late',
         self::ON_TIME => 'Filed on time',
         self::EXCUSED => 'Excused',
+        self::REMOVED => 'Removed while returned',
     ];
 
     /** Bootstrap badge class per status; the label always says the status too. */
@@ -43,6 +49,7 @@ final class Compliance
         self::LATE => 'text-bg-warning',
         self::ON_TIME => 'text-bg-success',
         self::EXCUSED => 'text-bg-light border',
+        self::REMOVED => 'text-bg-dark',
     ];
 
     /**
@@ -54,6 +61,7 @@ final class Compliance
 
         return match ($obligation->status) {
             Obligation::STATUS_EXCUSED => self::EXCUSED,
+            Obligation::STATUS_REPORT_REMOVED => self::REMOVED,
             Obligation::STATUS_SUBMITTED => $submittedAt !== null && $obligation->due_at !== null
                 && $submittedAt > $obligation->due_at ? self::LATE : self::ON_TIME,
             default => $obligation->due_at !== null && $obligation->due_at < $now ? self::OVERDUE : self::NOT_DUE,
@@ -91,6 +99,7 @@ final class Compliance
                 ),
             ]),
             self::EXCUSED => $query->where(['Obligations.status' => Obligation::STATUS_EXCUSED]),
+            self::REMOVED => $query->where(['Obligations.status' => Obligation::STATUS_REPORT_REMOVED]),
             default => throw new InvalidArgumentException('Unknown compliance status: ' . $status),
         };
     }

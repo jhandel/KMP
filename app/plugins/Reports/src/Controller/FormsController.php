@@ -24,6 +24,7 @@ use Reports\Services\CatalogSettings;
 use Reports\Services\DataBlocks;
 use Reports\Services\FormSchema;
 use Reports\Services\FormSchemaValidator;
+use Reports\Services\FormVersionConflictException;
 use Reports\Services\FormVersionService;
 use Reports\Services\PickerOptions;
 use Reports\Services\ReportDataSources;
@@ -184,7 +185,8 @@ class FormsController extends AppController
             'retentionSections' => $this->retentionSections($form),
             'canChangeRetention' => $this->Authorization->can($form, 'changeRetention'),
             'catalogSettings' => CatalogSettings::of($form),
-            'catalogChoices' => $this->catalogChoices($versions->draft($form)?->schema ?? $current?->schema ?? []),
+            'catalogChoices' => $this->catalogChoices($this->liveSchema($form) ?? []),
+            'designerState' => $versions->stateToken($form),
             'templateSource' => $this->templateSource($form),
         ]);
     }
@@ -215,7 +217,9 @@ class FormsController extends AppController
 
     /**
      * Save who files the form from File a report and who receives its reports (JSON). The settings take
-     * effect straight away for reports filed from now on; questions they name come from the last saved draft.
+     * effect straight away for reports filed from now on, and those reports are on the published version, so
+     * the questions they name must be in that version. A form never published is checked against its draft,
+     * and publishing checks the settings against the version being published.
      *
      * @param string|null $id Form id.
      */
@@ -228,20 +232,49 @@ class FormsController extends AppController
             return $this->json(['errors' => [$this->problem(__('A retired form can\'t be edited.'))]], 422);
         }
         $posted = (array)($this->request->getData('settings') ?? []);
-        $posted['confirmation_message'] = $form->confirmation_message;
-        [$settings, $errors] = (new CatalogSettings())->fromInput($posted, $this->newestSchema($form));
-        if ($errors !== []) {
-            return $this->json(['errors' => $this->catalogProblems($errors)], 422);
+        $checker = new CatalogSettings();
+        $versions = $this->versionService();
+        try {
+            // Checked and saved with the form locked, so the version these settings are checked against is
+            // the one published when they are saved.
+            $problems = $versions->withForm($form, function () use ($form, $posted, $checker, $versions): array {
+                if ($form->isRetired()) {
+                    return [$this->problem(__('A retired form can\'t be edited.'))];
+                }
+                $posted['confirmation_message'] = $form->confirmation_message;
+                [$settings, $errors] = $checker->fromInput($posted, $versions->liveSchema($form));
+                if ($errors === []) {
+                    $form->patch($settings, ['guard' => false]);
+                    $this->Forms->saveOrFail($form);
+
+                    return [];
+                }
+                $problems = $this->catalogProblems($errors);
+                $draft = $form->hasPublishedVersion() ? $versions->draft($form) : null;
+                if ($draft !== null && $checker->fromInput($posted, (array)$draft->schema)[1] === []) {
+                    $problems[] = $this->problem(__(
+                        'These settings use a question that is only in the draft. They apply to reports on the '
+                        . 'published version as soon as they are saved, so publish the draft first, then save '
+                        . 'them.',
+                    ));
+                }
+
+                return $problems;
+            });
+        } catch (FormVersionConflictException $e) {
+            return $this->json(['errors' => [$this->problem($e->getMessage())]], 409);
         }
-        $form->patch($settings, ['guard' => false]);
-        $this->Forms->saveOrFail($form);
+        if ($problems !== []) {
+            return $this->json(['errors' => $problems], 422);
+        }
+        $settings = CatalogSettings::of($form);
 
         return $this->json([
             'saved' => true,
             'message' => $settings['catalog_enabled'] && !$form->hasPublishedVersion()
                 ? __('Saved. The form is listed under File a report once a version is published.')
                 : __('Saved.'),
-            'settings' => CatalogSettings::of($form),
+            'settings' => $settings,
         ]);
     }
 
@@ -256,7 +289,7 @@ class FormsController extends AppController
         $this->request->allowMethod(['post']);
         $form = $this->loadForm($id);
         $this->Authorization->authorize($form, 'view');
-        $schema = $this->newestSchema($form);
+        $schema = $this->liveSchema($form);
         [$settings, $errors] = (new CatalogSettings())->fromInput(
             (array)($this->request->getData('settings') ?? []),
             $schema,
@@ -453,12 +486,20 @@ class FormsController extends AppController
             return $this->json(['errors' => [$this->problem(__('A retired form can\'t be edited.'))]], 422);
         }
 
-        $errors = $versions->saveDraft($form, $this->schemaFromRequest());
+        try {
+            $errors = $versions->saveDraft($form, $this->schemaFromRequest(), $this->postedState());
+        } catch (FormVersionConflictException $e) {
+            return $this->conflict($versions, $form, $e);
+        }
         if ($errors !== []) {
             return $this->json(['errors' => $errors], 422);
         }
 
-        return $this->json(['saved' => true, 'message' => __('Draft saved.')]);
+        return $this->json([
+            'saved' => true,
+            'message' => __('Draft saved.'),
+            'state' => $versions->stateToken($form),
+        ]);
     }
 
     /**
@@ -474,24 +515,35 @@ class FormsController extends AppController
         $this->Authorization->authorize($form, 'publish');
         $this->Authorization->authorize($form, 'edit');
 
-        if ($this->request->getData('schema') !== null) {
-            if ($form->isRetired()) {
-                return $this->json(['errors' => [$this->problem(__('A retired form can\'t be published.'))]], 422);
-            }
-            $errors = $versions->saveDraft($form, $this->schemaFromRequest());
-            if ($errors !== []) {
-                return $this->json(['errors' => $errors], 422);
-            }
-        }
-
+        $state = $this->postedState();
         $summary = $this->request->getData('change_summary');
-        $errors = $versions->publish(
-            $form,
-            is_string($summary) ? mb_substr($summary, 0, 2000) : null,
-            (int)$this->identity()->getIdentifier(),
-        );
+        try {
+            if ($this->request->getData('schema') !== null) {
+                if ($form->isRetired()) {
+                    return $this->json(
+                        ['errors' => [$this->problem(__('A retired form can\'t be published.'))]],
+                        422,
+                    );
+                }
+                $errors = $versions->saveDraft($form, $this->schemaFromRequest(), $state);
+                if ($errors !== []) {
+                    return $this->json(['errors' => $errors], 422);
+                }
+                // What was just saved is what gets published, or nothing is.
+                $state = $versions->stateToken($form);
+            }
+            $errors = $versions->publish(
+                $form,
+                is_string($summary) ? mb_substr($summary, 0, 2000) : null,
+                (int)$this->identity()->getIdentifier(),
+                $state,
+            );
+        } catch (FormVersionConflictException $e) {
+            return $this->conflict($versions, $form, $e);
+        }
         if ($errors !== []) {
-            return $this->json(['errors' => $errors], 422);
+            // The draft may have been saved even though it can't be published yet.
+            return $this->json(['errors' => $errors, 'state' => $versions->stateToken($form)], 422);
         }
         $this->Flash->success(__('The form was published.'));
 
@@ -512,7 +564,15 @@ class FormsController extends AppController
         $this->request->allowMethod(['post']);
         $form = $this->loadForm($id);
         $this->Authorization->authorize($form, 'edit');
-        if ($versions->discardDraft($form)) {
+        try {
+            $discarded = $versions->discardDraft($form);
+        } catch (FormVersionConflictException $e) {
+            // Deleted by someone else while this request waited.
+            $this->Flash->error($e->getMessage());
+
+            return $this->redirect(['action' => 'index']);
+        }
+        if ($discarded) {
             $this->Flash->success(__('The draft was discarded.'));
         } else {
             $this->Flash->error(__('There is no draft to discard, or the form has never been published.'));
@@ -556,7 +616,15 @@ class FormsController extends AppController
         $this->request->allowMethod(['post', 'delete']);
         $form = $this->loadForm($id);
         $this->Authorization->authorize($form);
-        if ($versions->deleteUnpublished($form)) {
+        try {
+            $deleted = $versions->deleteUnpublished($form);
+        } catch (FormVersionConflictException $e) {
+            // Deleted by someone else while this request waited.
+            $this->Flash->error($e->getMessage());
+
+            return $this->redirect(['action' => 'index']);
+        }
+        if ($deleted) {
             $this->Flash->success(__('The form was deleted.'));
 
             return $this->redirect(['action' => 'index']);
@@ -910,15 +978,39 @@ class FormsController extends AppController
     }
 
     /**
-     * The schema catalog settings are checked against: the draft's, or the published version's.
+     * The schema who-files-and-who-receives settings are checked against. The settings apply to reports
+     * filed from the moment they are saved, and those reports are on the published version, so that is the
+     * one; a form never published has only its draft.
      *
      * @return array<string, mixed>|null
      */
-    private function newestSchema(Form $form): ?array
+    private function liveSchema(Form $form): ?array
     {
-        $schema = $this->versionService()->draft($form)?->schema ?? $form->current_version?->schema;
+        return $this->versionService()->liveSchema($form);
+    }
 
-        return is_array($schema) ? $schema : null;
+    /**
+     * The version state the designer's page was opened with, when it sent one.
+     */
+    private function postedState(): ?string
+    {
+        $state = $this->request->getData('state');
+
+        return is_string($state) && $state !== '' ? $state : null;
+    }
+
+    /**
+     * Tell the designer their change was refused because the form's versions changed, with the state to send
+     * if they decide to save over it (HTTP 409).
+     */
+    private function conflict(FormVersionService $versions, Form $form, FormVersionConflictException $e): Response
+    {
+        return $this->json([
+            'conflict' => true,
+            'message' => $e->getMessage(),
+            'published' => (int)$form->current_version_id,
+            'state' => $versions->stateToken($form),
+        ], 409);
     }
 
     /**

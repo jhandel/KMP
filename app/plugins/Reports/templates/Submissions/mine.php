@@ -6,6 +6,7 @@ declare(strict_types=1);
  *
  * @var \App\View\AppView $this
  * @var list<array{obligation: \Reports\Model\Entity\Obligation, capacity: string}> $fileable
+ * @var array<int, true> $reopened Returned reports that someone who files them reopened, by submission id.
  * @var list<\Reports\Model\Entity\Submission> $started Catalog reports started or returned, not submitted.
  * @var bool $hasCatalog Whether the member can file any catalog report.
  * @var list<\Reports\Model\Entity\Submission> $recent
@@ -82,7 +83,9 @@ $labels = new ObligationLabels();
                                 : $period($obligation->period_start, $obligation->period_end)) ?></td>
                             <td><?= h($periods->localDate($obligation->due_at)->format('j M Y')) ?></td>
                             <td>
-                                <?php if ($returned) : ?>
+                                <?php if ($returned && isset($reopened[(int)$submission->id])) : ?>
+                                    <span class="badge text-bg-warning"><?= __('Reopened to change') ?></span>
+                                <?php elseif ($returned) : ?>
                                     <span class="badge text-bg-warning"><?= __('Returned to you') ?></span>
                                 <?php elseif ($draft) : ?>
                                     <span class="badge text-bg-info"><?= __('Draft saved') ?></span>

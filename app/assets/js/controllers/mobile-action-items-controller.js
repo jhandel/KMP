@@ -129,6 +129,18 @@ class MobileActionItemsController extends MobileControllerBase {
         this._expandedKey = key
     }
 
+    /**
+     * A to-do that is finished on another page (filing a report) links there. The page needs the server,
+     * so the link is held back while offline.
+     */
+    openCompletionPage(event) {
+        if (this.online) return
+
+        event.preventDefault()
+        this._showToast("You must be online to complete to-dos.", "danger")
+        this._announce("You must be online to complete to-dos.")
+    }
+
     async completeItem(event) {
         event.preventDefault()
         if (this._submitting) return
@@ -291,6 +303,23 @@ class MobileActionItemsController extends MobileControllerBase {
         const branch = item.branchName
             ? `<span class="badge bg-light text-dark border"><kmp-icon name="map-pin" class="me-1" aria-hidden="true"></kmp-icon>${this._escHtml(item.branchName)}</span>`
             : ""
+        // Finished by doing its work on another page: the control is a link to that page.
+        const completeUrl = item.completionForm?.completeUrl || ""
+        const completeControl = completeUrl
+            ? `<a class="btn btn-sm btn-success flex-shrink-0"
+                        href="${this._escHtml(completeUrl)}"
+                        data-turbo-frame="_top"
+                        data-action="click->mobile-action-items#openCompletionPage"
+                        aria-label="Mark complete: ${this._escHtml(item.title)}">
+                    Mark complete
+                </a>`
+            : `<button type="button"
+                        class="btn btn-sm btn-success flex-shrink-0"
+                        data-action="click->mobile-action-items#completeItem"
+                        data-item-id="${item.id}"
+                        aria-label="Mark complete: ${this._escHtml(item.title)}">
+                    Mark complete
+                </button>`
 
         return `<article class="todo-item" data-item-id="${item.id}">
             ${outcomeControl}
@@ -300,13 +329,7 @@ class MobileActionItemsController extends MobileControllerBase {
                     ${item.description ? `<p class="todo-item-description mb-2">${this._escHtml(item.description)}</p>` : ""}
                     <div class="d-flex flex-wrap gap-1">${badge}${branch}</div>
                 </div>
-                <button type="button"
-                        class="btn btn-sm btn-success flex-shrink-0"
-                        data-action="click->mobile-action-items#completeItem"
-                        data-item-id="${item.id}"
-                        aria-label="Mark complete: ${this._escHtml(item.title)}">
-                    Mark complete
-                </button>
+                ${completeControl}
             </div>
         </article>`
     }

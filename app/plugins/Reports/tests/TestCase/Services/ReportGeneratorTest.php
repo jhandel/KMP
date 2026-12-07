@@ -16,12 +16,15 @@ use Cake\I18n\Date;
 use Cake\I18n\DateTime;
 use Migrations\Migration\Environment;
 use Officers\Services\OfficeContactAddress;
+use RemoveCommentFromReportReturnedEmail;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Schedule;
 use Reports\Services\FormVersionService;
 use Reports\Services\ReportGenerator;
 use Reports\Services\ReportNotifier;
 use Reports\Services\ReportPeriods;
+use Reports\Services\ReportRecipients;
+use Reports\Services\ReportSharing;
 use Reports\Services\ReportTodoCompletionProvider;
 use Reports\Services\ReportTodos;
 use Reports\Services\SubmissionService;
@@ -205,6 +208,12 @@ class ReportGeneratorTest extends BaseTestCase
         $officer = $this->identity(self::ELFSEA_SENESCHAL);
         $this->assertArrayHasKey('blockedReason', $provider->buildForm($item, $officer)->payload);
         $this->assertFalse($provider->validateCompletion($item)->success);
+        // Complete sends whoever can file it to the report, and nobody else.
+        $this->assertSame(
+            '/reports/submissions/file/' . $obligation->id,
+            $provider->buildForm($item, $officer)->completeUrl,
+        );
+        $this->assertNull($provider->buildForm($item, $this->identity(self::TEST_MEMBER_BRYCE_ID))->completeUrl);
 
         $notifier = new ReportNotifier(null, $this->periods, false);
         $service = new SubmissionService(null, null, $todos, $notifier);
@@ -219,6 +228,7 @@ class ReportGeneratorTest extends BaseTestCase
         $this->assertSame('completed', $item->status);
         $this->assertTrue($provider->validateCompletion($item)->success);
         $this->assertSame([], $provider->buildForm($item, $officer)->payload);
+        $this->assertNull($provider->buildForm($item, $officer)->completeUrl);
 
         // Filer, office and the office directly above hear about it; nobody further up (digest).
         $submitted = $this->sentTo($notifier, ReportNotifier::SUBMITTED);
@@ -311,6 +321,141 @@ class ReportGeneratorTest extends BaseTestCase
 
         $again = $this->generator(null, $this->notifier())->run($morning->addHours(3));
         $this->assertSame(0, $again['digests']);
+    }
+
+    public function testAVacantOfficeAboveIsPassedOverSoSomeoneAboveIsTold(): void
+    {
+        // Nobody is Regional Seneschal above Stargate, and that office has no address of its own.
+        $stargate = self::TEST_BRANCH_STARGATE_ID;
+        $region = (int)$this->getTableLocator()->get('Branches')->get($stargate)->parent_id;
+        ConnectionManager::get('test')->update(
+            'officers_officers',
+            ['status' => 'Expired', 'expires_on' => DateTime::now()->subDays(30)->format('Y-m-d H:i:s')],
+            ['office_id' => self::REGIONAL_SENESCHAL, 'branch_id' => $region],
+        );
+        $addresses = new OfficeContactAddress();
+        $this->assertNull($addresses->forSeat(self::REGIONAL_SENESCHAL, $region));
+        $kingdom = $addresses->forSeat(self::KINGDOM_SENESCHAL, self::KINGDOM_BRANCH_ID);
+        $this->assertNotNull($kingdom);
+
+        $uplines = (new ReportRecipients())->uplines(self::LOCAL_SENESCHAL, $stargate);
+        $regionalSeat = ['office_id' => self::REGIONAL_SENESCHAL, 'branch_id' => $region];
+        $kingdomSeat = ['office_id' => self::KINGDOM_SENESCHAL, 'branch_id' => self::KINGDOM_BRANCH_ID];
+        $this->assertSame([$regionalSeat, $kingdomSeat], $uplines['direct']);
+        $this->assertNotContains($kingdomSeat, $uplines['higher'], 'It is not told twice, by the digest.');
+
+        $this->generator()->run();
+        $notifier = $this->notifier();
+        $service = new SubmissionService(null, null, null, $notifier);
+        $submission = $service->forObligation($this->obligationAt($stargate));
+        $this->assertSame([], $service->submit(
+            $submission,
+            ['newcomers' => '3'],
+            $this->identity(self::TEST_MEMBER_BRYCE_ID),
+            'officer',
+        ));
+
+        $this->assertContains($kingdom, $this->sentTo($notifier, ReportNotifier::SUBMITTED));
+        $emailed = $this->getTableLocator()->get('Reports.SubmissionRecipients')->find()
+            ->where(['submission_id' => $submission->id, 'event' => 'submitted', 'reason' => 'upline'])
+            ->all()
+            ->combine('office_id', 'emailed')
+            ->toArray();
+        $this->assertSame([self::REGIONAL_SENESCHAL => false, self::KINGDOM_SENESCHAL => true], $emailed);
+
+        // The overdue copy follows the same rule.
+        $overdue = $this->notifier();
+        $overdue->overdue($this->obligationAt($stargate));
+        $this->assertContains($kingdom, $this->sentTo($overdue, ReportNotifier::OVERDUE));
+    }
+
+    public function testMembersToldGetTheSubmittedEmailAndNoEmailCarriesAnswers(): void
+    {
+        $this->generator()->run();
+        $members = $this->getTableLocator()->get('Members');
+        $agatha = $members->get(self::TEST_MEMBER_AGATHA_ID);
+        $devon = $members->get(self::TEST_MEMBER_DEVON_ID);
+        $filer = $this->identity(self::ELFSEA_SENESCHAL);
+        $notifier = $this->notifier();
+        $service = new SubmissionService(null, null, null, $notifier);
+        $submission = $service->forObligation($this->obligationAt(self::ELFSEA));
+
+        $this->assertSame([], $service->submit(
+            $submission,
+            ['newcomers' => '3'],
+            $filer,
+            'officer',
+            null,
+            null,
+            [(int)$agatha->id],
+        ));
+        $this->assertContains($agatha->email_address, $this->sentTo($notifier, ReportNotifier::SUBMITTED));
+        $this->assertNotContains($devon->email_address, $this->sentTo($notifier, ReportNotifier::SUBMITTED));
+
+        // Told afterwards: the same message, straight away.
+        $this->assertSame(ReportSharing::ADDED, $service->share($submission, (int)$devon->id, $filer));
+        $this->assertContains($devon->email_address, $this->sentTo($notifier, ReportNotifier::SUBMITTED));
+
+        $told = [];
+        foreach ((new ReportSharing())->told((int)$submission->id) as $row) {
+            if ($row['reason'] === ReportSharing::REASON_ADDED) {
+                $told[$row['member_id']] = $row['emailed'];
+            }
+        }
+        $this->assertSame([(int)$agatha->id => true, (int)$devon->id => true], $told);
+        $this->assertSame(1, $this->getTableLocator()->get('Reports.SubmissionRecipients')->find()
+            ->where(['submission_id' => $submission->id, 'event' => ReportSharing::EVENT_SHARED])
+            ->count());
+
+        // Every message says only that a report was filed, and links to it in KMP.
+        $allowed = [
+            'siteTitle', 'formName', 'periodLabel', 'officeName', 'branchName', 'dueDate', 'reportUrl',
+            'submitterName', 'submittedOn', 'hasConfirmation', 'confirmation',
+        ];
+        $this->assertNotEmpty($notifier->sent());
+        foreach ($notifier->sent() as $message) {
+            $this->assertSame([], array_values(array_diff(array_keys($message['vars']), $allowed)));
+            $this->assertStringContainsString(
+                '/reports/submissions/view/' . $submission->id,
+                (string)$message['vars']['reportUrl'],
+            );
+        }
+    }
+
+    public function testAReturnedReportIsEmailedWithoutWhatTheReviewerWrote(): void
+    {
+        $this->generator()->run();
+        $notifier = $this->notifier();
+        $service = new SubmissionService(null, null, null, $notifier);
+        $submission = $service->forObligation($this->obligationAt(self::ELFSEA));
+        $filer = $this->identity(self::ELFSEA_SENESCHAL);
+        $this->assertSame([], $service->submit($submission, ['newcomers' => '3'], $filer, 'officer'));
+
+        $comment = 'Count the newcomers again.';
+        $service->returnToFiler($submission, $this->identity(self::ADMIN_MEMBER_ID), $comment);
+        $returned = array_values(array_filter(
+            $notifier->sent(),
+            fn($message) => $message['template'] === ReportNotifier::RETURNED,
+        ));
+        $this->assertNotEmpty($returned, 'The filer and the office are told it was returned.');
+        foreach ($returned as $message) {
+            $this->assertArrayNotHasKey('comment', $message['vars']);
+            $this->assertStringNotContainsString($comment, json_encode($message['vars'], JSON_THROW_ON_ERROR));
+            $this->assertStringContainsString('/reports/submissions/', (string)$message['vars']['reportUrl']);
+        }
+
+        // The template has nowhere to put it, and the editor doesn't offer it.
+        $template = $this->getTableLocator()->get('EmailTemplates')->find()
+            ->where(['slug' => ReportNotifier::RETURNED])
+            ->firstOrFail();
+        foreach (['subject_template', 'html_template', 'text_template', 'available_vars', 'variables_schema'] as $field) {
+            $this->assertStringNotContainsString(
+                'comment',
+                json_encode($template->get($field), JSON_THROW_ON_ERROR),
+                $field,
+            );
+        }
+        $this->assertStringContainsString('{{reportUrl}}', (string)$template->html_template);
     }
 
     public function testTheMailTemplatesAreInstalledOnce(): void
@@ -521,5 +666,9 @@ class ReportGeneratorTest extends BaseTestCase
         require_once ROOT . '/config/Migrations/20261206030000_AddReportsScheduling.php';
         $environment = new Environment('reports-scheduling-test', ['connection' => 'test']);
         (new AddReportsScheduling(20261206030000))->setAdapter($environment->getAdapter())->seedTemplates();
+        require_once ROOT . '/config/Migrations/20261211010000_RemoveCommentFromReportReturnedEmail.php';
+        (new RemoveCommentFromReportReturnedEmail(20261211010000))
+            ->setAdapter($environment->getAdapter())
+            ->rewrite();
     }
 }

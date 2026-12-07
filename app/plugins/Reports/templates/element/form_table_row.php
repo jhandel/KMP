@@ -14,8 +14,13 @@ declare(strict_types=1);
  * @var string $row Row index used in names and ids.
  * @var string $number Row position shown to people.
  * @var array<string, mixed> $values Answers in this row by column key.
+ * @var string $idPrefix Prefix that keeps control ids unique on the page.
+ * @var array<string, list<string>>|null $cellMessages Problems in this row by column key.
  */
 
+use Reports\Services\FilingControls;
+
+$cellMessages ??= [];
 $rowLabel = __('Row {0}', $number);
 ?>
 <tr data-reports-form-row>
@@ -24,7 +29,13 @@ $rowLabel = __('Row {0}', $number);
         $columnKey = (string)($column['key'] ?? '');
         $columnLabel = (string)($column['label'] ?? '');
         $columnType = (string)($column['type'] ?? 'text');
-        $cellId = $id . '-' . $row . '-' . str_replace('_', '-', $columnKey);
+        $cellId = FilingControls::cellId($idPrefix, $key, $row, $columnKey);
+        $problems = $cellMessages[$columnKey] ?? [];
+        $cellErrorId = $problems ? $cellId . '-error' : null;
+        $cellErrorAttr = $cellErrorId !== null
+            ? ' aria-invalid="true" aria-describedby="' . h($cellErrorId) . '"'
+            : '';
+        $cellInvalid = $problems ? ' is-invalid' : '';
         $cellName = $name . '[' . $row . '][' . $columnKey . ']';
         $cellLabel = __('{0}, row {1}', $columnLabel, $number);
         $required = !empty($column['required']) ? ' required' : '';
@@ -42,7 +53,12 @@ $rowLabel = __('Row {0}', $number);
                     'required' => $required !== '',
                     'allowOtherValues' => false,
                     'minLength' => 3,
-                    'additionalAttrs' => ['id' => $cellId, 'class' => 'reports-cell-picker mb-0'],
+                    'additionalAttrs' => [
+                        'id' => $cellId,
+                        'class' => 'reports-cell-picker mb-0',
+                        'describedBy' => (string)$cellErrorId,
+                        'invalid' => (bool)$problems,
+                    ],
                 ]) ?>
             <?php else : ?>
                 <label class="visually-hidden" for="<?= h($cellId) ?>"><?= h($cellLabel) ?></label>
@@ -54,8 +70,8 @@ $rowLabel = __('Row {0}', $number);
                             array_values(array_filter((array)($column['options'] ?? []), 'is_string')),
                         );
                     ?>
-                    <select class="form-select form-select-sm" id="<?= h($cellId) ?>"
-                        name="<?= h($cellName) ?>"<?= $required ?>>
+                    <select class="form-select form-select-sm<?= $cellInvalid ?>" id="<?= h($cellId) ?>"
+                        name="<?= h($cellName) ?>"<?= $required . $cellErrorAttr ?>>
                         <option value=""><?= h(__('Choose…')) ?></option>
                         <?php foreach ($options as $optionValue => $optionLabel) : ?>
                             <option value="<?= h((string)$optionValue) ?>"<?= (string)$optionValue === $scalar
@@ -64,10 +80,15 @@ $rowLabel = __('Row {0}', $number);
                     </select>
                 <?php else : ?>
                     <?php $inputType = in_array($columnType, ['number', 'date'], true) ? $columnType : 'text'; ?>
-                    <input class="form-control form-control-sm" type="<?= h($inputType) ?>" id="<?= h($cellId) ?>"
-                        name="<?= h($cellName) ?>" value="<?= h($scalar) ?>"
-                        <?= $columnType === 'number' ? ' step="any"' : '' ?><?= $required ?>>
+                    <input class="form-control form-control-sm<?= $cellInvalid ?>" type="<?= h($inputType) ?>"
+                        id="<?= h($cellId) ?>" name="<?= h($cellName) ?>" value="<?= h($scalar) ?>"
+                        <?= $columnType === 'number' ? ' step="any"' : '' ?><?= $required . $cellErrorAttr ?>>
                 <?php endif; ?>
+            <?php endif; ?>
+            <?php if ($cellErrorId !== null) : ?>
+                <div class="invalid-feedback d-block" id="<?= h($cellErrorId) ?>">
+                    <?= implode('<br>', array_map('h', $problems)) ?>
+                </div>
             <?php endif; ?>
         </td>
     <?php endforeach; ?>

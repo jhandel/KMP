@@ -20,12 +20,14 @@ class ObligationPolicy extends BasePolicy
     private ?OfficeReach $reach = null;
 
     /**
-     * Start or continue the report: anyone who can file it while it is open.
+     * Start or continue the report: anyone who can file it, once it has opened and while it still takes a
+     * report. Before its opening time nobody files it, whatever its status says.
      */
     public function canFile(KmpIdentityInterface $user, BaseEntity $entity, ...$optionalArgs): bool
     {
         return $entity instanceof Obligation
             && $entity->acceptsFiling()
+            && $entity->hasOpened()
             && ($this->eligibility ??= new ReportEligibilityService())->capacityFor($user, $entity) !== null;
     }
 

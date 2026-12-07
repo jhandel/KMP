@@ -17,9 +17,11 @@ use Throwable;
 
 /**
  * Report email (design section 10). Office notices go to the office's address; offices above the direct
- * upline hear about submitted reports in a daily digest unless the schedule says otherwise. Emails link to the
- * report and never carry answers. Each message is queued for one recipient; a missing or switched-off
- * template is logged and skipped.
+ * upline hear about submitted reports in a daily digest unless the schedule says otherwise. The direct upline
+ * is the nearest office above that has an address (`ReportRecipients::uplines`). Members a report is shared
+ * with are told it was submitted. Emails link to the report and never carry answers: the report is read in
+ * KMP, signed in. Each message is queued for one recipient; a missing or switched-off template is logged and
+ * skipped.
  */
 final class ReportNotifier
 {
@@ -49,6 +51,8 @@ final class ReportNotifier
 
     private ObligationLabels $labels;
 
+    private ReportSharing $sharing;
+
     /**
      * @var array<string, bool>
      */
@@ -60,9 +64,9 @@ final class ReportNotifier
     private array $sent = [];
 
     /**
-     * @var array<string, list<array{office_id: int, branch_id: int}>>
+     * @var array<string, array{direct: list<array{office_id: int, branch_id: int}>, higher: list<array{office_id: int, branch_id: int}>}>
      */
-    private array $chains = [];
+    private array $uplines = [];
 
     /**
      * @param \Reports\Services\ReportLinks|null $links Absolute links.
@@ -79,6 +83,7 @@ final class ReportNotifier
         $this->addresses = new OfficeContactAddress();
         $this->chain = new ReportingChain();
         $this->recipients = new ReportRecipients(null, $this->addresses, $this->chain);
+        $this->sharing = new ReportSharing();
         $this->labels = new ObligationLabels();
     }
 
@@ -143,14 +148,13 @@ final class ReportNotifier
     }
 
     /**
-     * The report is overdue: tell the office, with a copy to the office directly above.
+     * The report is overdue: tell the office, with a copy to the nearest office above that has an address.
      */
     public function overdue(Obligation $obligation): int
     {
         $vars = $this->obligationVars($obligation);
         $addresses = [$this->addresses->forSeat((int)$obligation->office_id, (int)$obligation->branch_id)];
-        $upline = $this->chainOf((int)$obligation->office_id, (int)$obligation->branch_id)[0] ?? null;
-        if ($upline !== null) {
+        foreach ($this->uplinesOf((int)$obligation->office_id, (int)$obligation->branch_id)['direct'] as $upline) {
             $addresses[] = $this->addresses->forSeat($upline['office_id'], $upline['branch_id']);
         }
         $count = 0;
@@ -163,19 +167,15 @@ final class ReportNotifier
 
     /**
      * A report was submitted. The filer is told it arrived, with the form's confirmation message. The owning
-     * office, the office directly above (every office above when the schedule asks for it) and the schedule's
-     * and form's extra recipients are told it was submitted. Who was told is recorded.
+     * office, the office directly above (every office above when the schedule asks for it), the schedule's
+     * and form's extra recipients and the members the report is shared with are told it was submitted. Who
+     * was told is recorded.
      *
      * @param \Reports\Model\Entity\Obligation|null $obligation Null for a catalog report.
      */
     public function submitted(Submission $submission, ?Obligation $obligation, Member $filer): int
     {
-        $vars = $this->submissionVars($submission, $obligation) + [
-            'submitterName' => (string)$filer->sca_name,
-            'submittedOn' => $submission->submitted_at !== null
-                ? $this->periods->localDate($submission->submitted_at)->format('j M Y') : '',
-            'reportUrl' => $this->links->view((int)$submission->id),
-        ];
+        $vars = $this->submittedVars($submission, $obligation, (string)$filer->sca_name);
         $form = $submission->form ?? $this->fetchTable('Reports.Forms')->get($submission->form_id);
         $confirmation = trim((string)$form->confirmation_message);
         $addressed = [];
@@ -199,11 +199,45 @@ final class ReportNotifier
             (array)$submission->answers,
         );
 
+        foreach ($this->sharing->members((int)$submission->id) as $member) {
+            $others[] = [
+                'reason' => ReportSharing::REASON_ADDED,
+                'member_id' => $member['id'],
+                'address' => $member['email'],
+            ];
+        }
+
         return $count + $this->deliver('submitted', self::SUBMITTED, $submission, $others, $vars, $addressed);
     }
 
     /**
-     * A report was returned: tell the filer and the office.
+     * A submitted report was shared with one more member: tell them it was filed.
+     *
+     * @param \Reports\Model\Entity\Obligation|null $obligation Null for a catalog report.
+     */
+    public function shared(Submission $submission, ?Obligation $obligation, int $memberId): int
+    {
+        $members = $this->fetchTable('Members')->find()
+            ->select(['id', 'sca_name', 'email_address'])
+            ->where(['id IN' => [$memberId, (int)$submission->submitted_by_member_id]])
+            ->all()
+            ->indexBy('id')
+            ->toArray();
+        if (!isset($members[$memberId])) {
+            return 0;
+        }
+        $filer = $members[(int)$submission->submitted_by_member_id] ?? null;
+
+        return $this->deliver(ReportSharing::EVENT_SHARED, self::SUBMITTED, $submission, [[
+            'reason' => ReportSharing::REASON_ADDED,
+            'member_id' => $memberId,
+            'address' => (string)$members[$memberId]->email_address,
+        ]], $this->submittedVars($submission, $obligation, (string)($filer->sca_name ?? '')));
+    }
+
+    /**
+     * A report was returned: tell the filer and the office. The email says only that it was returned; what
+     * the reviewer wrote is read on the report, signed in.
      *
      * @param \Reports\Model\Entity\Obligation|null $obligation Null for a catalog report.
      */
@@ -211,11 +245,9 @@ final class ReportNotifier
         Submission $submission,
         ?Obligation $obligation,
         Member $returnedBy,
-        string $comment,
     ): int {
         $vars = $this->submissionVars($submission, $obligation) + [
             'returnedBy' => (string)$returnedBy->sca_name,
-            'comment' => $comment,
         ];
         $recipients = [];
         if ($submission->submitted_by_member_id !== null) {
@@ -307,7 +339,7 @@ final class ReportNotifier
         // Offices above the direct upline, with their events.
         $bySeat = [];
         foreach ($events as $event) {
-            foreach (array_slice($this->chainOf($event['office_id'], $event['branch_id']), 1) as $seat) {
+            foreach ($this->uplinesOf($event['office_id'], $event['branch_id'])['higher'] as $seat) {
                 $bySeat[$seat['office_id'] . ':' . $seat['branch_id']][] = $event;
             }
         }
@@ -386,6 +418,23 @@ final class ReportNotifier
     }
 
     /**
+     * Template variables for the "submitted" message. It links to the report page and holds nothing the
+     * report says.
+     *
+     * @return array<string, mixed>
+     */
+    private function submittedVars(Submission $submission, ?Obligation $obligation, string $filerName): array
+    {
+        // The link goes to the report page, which every reader can open; the filing page only takes filers.
+        return [
+            'submitterName' => $filerName,
+            'submittedOn' => $submission->submitted_at !== null
+                ? $this->periods->localDate($submission->submitted_at)->format('j M Y') : '',
+            'reportUrl' => $this->links->view((int)$submission->id),
+        ] + $this->submissionVars($submission, $obligation);
+    }
+
+    /**
      * Template variables for a submitted or returned report. A catalog report has no due date, and its filer
      * changes it on its own page.
      *
@@ -440,7 +489,8 @@ final class ReportNotifier
     }
 
     /**
-     * Send one message per distinct address and record every recipient that has one.
+     * Send one message per distinct address and record every recipient that has one. An office is recorded
+     * even without an address (`emailed` false): whoever holds it reads the report in KMP.
      *
      * @param list<array<string, mixed>> $recipients
      * @param array<string, mixed> $vars
@@ -458,9 +508,17 @@ final class ReportNotifier
         $count = 0;
         foreach ($recipients as $recipient) {
             $address = trim((string)($recipient['address'] ?? ''));
-            if ($address === '' || filter_var($address, FILTER_VALIDATE_EMAIL) === false) {
+            $usable = $address !== '' && filter_var($address, FILTER_VALIDATE_EMAIL) !== false;
+            if (!$usable && !isset($recipient['office_id'])) {
                 continue;
             }
+            // An address shared with an earlier recipient was written to once, for both.
+            $key = strtolower($address);
+            if ($usable && !isset($addressed[$key])) {
+                $addressed[$key] = $this->send($template, $address, $vars);
+                $count += (int)$addressed[$key];
+            }
+            $emailed = $usable && $addressed[$key];
             $row = $table->newEmptyEntity();
             $row->patch([
                 'submission_id' => $submission->id,
@@ -470,13 +528,9 @@ final class ReportNotifier
                 'branch_id' => $recipient['branch_id'] ?? null,
                 'member_id' => $recipient['member_id'] ?? null,
                 'fixed_address' => $recipient['fixed_address'] ?? null,
+                'emailed' => $emailed,
             ], ['guard' => false]);
             $table->saveOrFail($row);
-            if (isset($addressed[strtolower($address)])) {
-                continue;
-            }
-            $addressed[strtolower($address)] = true;
-            $count += (int)$this->send($template, $address, $vars);
         }
 
         return $count;
@@ -525,13 +579,13 @@ final class ReportNotifier
     }
 
     /**
-     * Offices above a seat, nearest first.
+     * Offices above a seat: the ones told directly and the ones that get the digest.
      *
-     * @return list<array{office_id: int, branch_id: int}>
+     * @return array{direct: list<array{office_id: int, branch_id: int}>, higher: list<array{office_id: int, branch_id: int}>}
      */
-    private function chainOf(int $officeId, int $branchId): array
+    private function uplinesOf(int $officeId, int $branchId): array
     {
-        return $this->chains[$officeId . ':' . $branchId] ??= $this->chain->above($officeId, $branchId);
+        return $this->uplines[$officeId . ':' . $branchId] ??= $this->recipients->uplines($officeId, $branchId);
     }
 
     /**

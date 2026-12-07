@@ -25,6 +25,7 @@ declare(strict_types=1);
  * @var array<string, mixed> $catalogSettings Saved catalog settings.
  * @var array<string, mixed> $catalogChoices Choices and questions for the catalog settings editor.
  * @var array{id: string, from: int|null, newest: int|null}|null $templateSource The template it started from.
+ * @var string $designerState The form's versions as the page was opened (`FormVersionService::stateToken`).
  */
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -128,6 +129,7 @@ $newerTemplate = $templateSource !== null && $templateSource['newest'] !== null
     data-reports-form-designer-type-labels-value="<?= $jsonAttr($typeLabels) ?>"
     data-reports-form-designer-choices-value="<?= $jsonAttr($choices) ?>"
     data-reports-form-designer-editable-value="<?= $canEdit ? 'true' : 'false' ?>"
+    data-reports-form-designer-state-value="<?= h($designerState) ?>"
     data-reports-form-designer-save-url-value="<?= h($this->Url->build(['action' => 'saveDraft', $form->id])) ?>"
     data-reports-form-designer-publish-url-value="<?= h($this->Url->build(['action' => 'publish', $form->id])) ?>"
     data-reports-form-designer-preview-url-value="<?= h($this->Url->build(['action' => 'preview', $form->id])) ?>"

@@ -91,5 +91,14 @@
                 ]
             }
         ]
+    },
+    "catalog": {
+        "catalog_enabled": false,
+        "extra_recipients": [
+            {
+                "office_id": "Landed Nobility",
+                "branch": "nearest_filled_ancestor"
+            }
+        ]
     }
 }

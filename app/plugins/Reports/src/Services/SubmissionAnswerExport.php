@@ -10,7 +10,12 @@ use Reports\Model\Entity\Submission;
 /**
  * Rows for the answers CSV of one form (design section 10). Each question is a column, labelled from the
  * newest version that has it. A question marked sensitive in any version is left out entirely, so the
- * export never carries sensitive answers whichever version a report was filed on.
+ * export never carries sensitive answers whichever version a report was filed on. Answers that were removed
+ * (a section, or the whole report) are left empty; the report's own row always stays.
+ *
+ * A column belongs to one question by its key, and every heading in the file is different: the report's own
+ * columns (Period, Office, Branch...) keep their names, and a question whose label is already used gets its
+ * key added, then a number if that is used too.
  */
 final class SubmissionAnswerExport
 {
@@ -38,15 +43,19 @@ final class SubmissionAnswerExport
                 $schemas[(int)$version->id] = (array)$version->schema;
             }
         }
-        $columns = $this->answerColumns($schemas);
         $answers = new SubmissionAnswers();
         $periods = new ReportPeriods();
+        $removed = (new RetentionService())->removedFor(array_map(fn(Submission $s) => (int)$s->id, $submissions));
 
         $rows = [];
         foreach ($submissions as $submission) {
             $schema = $schemas[(int)$submission->form_version_id] ?? [];
-            $values = $answers->forExport($schema, (array)$submission->answers);
-            $row = [
+            $gone = $removed[(int)$submission->id] ?? [];
+            $values = $gone === true ? [] : array_diff_key(
+                $answers->forExport($schema, (array)$submission->answers),
+                array_flip(RetentionService::keysIn($schema, $gone)),
+            );
+            $fixed = [
                 __('Period') => ReportPeriods::label($submission->period_start, $submission->period_end),
                 __('Office') => (string)($submission->office->name ?? ''),
                 __('Branch') => (string)($submission->branch->name ?? ''),
@@ -54,16 +63,20 @@ final class SubmissionAnswerExport
                 __('Filed') => $submission->submitted_at === null
                     ? '' : $periods->localDate($submission->submitted_at)->format('Y-m-d'),
                 __('On time') => SubmissionsGridColumns::isLate($submission) ? __('Filed late') : __('On time'),
-                __('Status') => $submission->status === Submission::STATUS_RETURNED
-                    ? __('Returned for changes') : __('Submitted'),
+                __('Status') => SubmissionsGridColumns::statusLabel((string)$submission->status, $gone === true),
             ];
-            foreach ($columns as $key => $label) {
-                $row[$label] = self::cell($values[$key] ?? null);
-            }
-            $rows[] = $row;
+            $rows[] = ['fixed' => $fixed, 'values' => $values];
         }
+        $headings = self::headings($this->answerColumns($schemas), array_keys($rows[0]['fixed'] ?? []));
 
-        return $rows;
+        return array_map(function (array $row) use ($headings): array {
+            $line = $row['fixed'];
+            foreach ($headings as $key => $heading) {
+                $line[$heading] = self::cell($row['values'][$key] ?? null);
+            }
+
+            return $line;
+        }, $rows);
     }
 
     /**
@@ -95,16 +108,41 @@ final class SubmissionAnswerExport
                 $columns[$key] = trim((string)($field['label'] ?? '')) ?: $key;
             }
         }
-        // Two questions can share a label; keep both columns apart.
-        $seen = [];
-        foreach ($columns as $key => $label) {
-            if (isset($seen[$label])) {
-                $columns[$key] = $label . ' (' . $key . ')';
-            }
-            $seen[$label] = true;
-        }
 
         return $columns;
+    }
+
+    /**
+     * A heading for each question that no other column of the file uses. Headings are compared without
+     * regard to case, as spreadsheets do. A label already in use gets the question's key in brackets, and
+     * a number after that when even that is in use (a question can be labelled "Notes (notes)").
+     *
+     * @param array<string, string> $columns Question key => label.
+     * @param list<string> $taken Headings of the report's own columns.
+     * @return array<string, string> Question key => heading.
+     */
+    public static function headings(array $columns, array $taken): array
+    {
+        $used = [];
+        foreach ($taken as $heading) {
+            $used[mb_strtolower($heading)] = true;
+        }
+        $headings = [];
+        foreach ($columns as $key => $label) {
+            $key = (string)$key;
+            $heading = $label;
+            if (isset($used[mb_strtolower($heading)])) {
+                $heading = $label . ' (' . $key . ')';
+            }
+            $n = 2;
+            while (isset($used[mb_strtolower($heading)])) {
+                $heading = $label . ' (' . $key . ') ' . $n++;
+            }
+            $used[mb_strtolower($heading)] = true;
+            $headings[$key] = $heading;
+        }
+
+        return $headings;
     }
 
     /**

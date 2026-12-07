@@ -42,7 +42,9 @@ declare(strict_types=1);
  * - required: Whether field is required for form validation
  * - allowOtherValues: Enable custom value entry beyond search results
  * - minLength: Minimum characters required before triggering search
- * - additionalAttrs: Array of additional HTML attributes
+ * - additionalAttrs: Array of additional HTML attributes. Two keys are read rather than
+ *   copied to the wrapper: `describedBy` (IDs of help or error text to add to the input's
+ *   aria-describedby) and `invalid` (true marks the input with aria-invalid).
  *
  * AJAX Endpoint Requirements:
  * ```php
@@ -136,11 +138,21 @@ $idPrefix = $additionalAttrs['id'] ?? str_replace('_', '-', $inputField);
 $inputId = $idPrefix . '-disp';
 $resultsId = $idPrefix . '-results';
 $statusId = $idPrefix . '-status';
+$describedBy = '';
+$invalid = false;
 if ($additionalAttrs) {
     if (isset($additionalAttrs['class'])) {
         $class = $additionalAttrs['class'];
     }
     foreach ($additionalAttrs as $key => $value) {
+        if ($key === 'describedBy') {
+            $describedBy = trim((string)$value) === '' ? '' : ' ' . trim((string)$value);
+            continue;
+        }
+        if ($key === 'invalid') {
+            $invalid = (bool)$value;
+            continue;
+        }
         $attrs .= $key . "='" . StaticHelpers::makeSafeForHtmlAttribute($value) . "' ";
     }
 }
@@ -154,7 +166,8 @@ $textEntry = $Form->control($inputField . '-Disp', [
     'aria-autocomplete' => 'list',
     'aria-expanded' => 'false',
     'aria-controls' => $resultsId,
-    'aria-describedby' => $statusId,
+    'aria-describedby' => $statusId . $describedBy,
+    'aria-invalid' => $invalid ? 'true' : null,
     'data-ac-target' => 'input',
     'container' => ['style' => 'margin:0 !important;'],
     'append' => ['clearBtn'],

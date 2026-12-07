@@ -35,7 +35,7 @@ final class ReportTodoDescriptors
         $labels = new ObligationLabels();
         foreach ($obligations as $obligation) {
             $period = $labels->label($obligation);
-            $canFile = $user !== null && $obligation->acceptsFiling()
+            $canFile = $user !== null && $obligation->acceptsFiling() && $obligation->hasOpened()
                 && $eligibility->capacityFor($user, $obligation) !== null;
             $descriptors[(int)$obligation->id] = [
                 'label' => sprintf('%s, %s — %s', $obligation->form->name, $period, $obligation->branch->name),

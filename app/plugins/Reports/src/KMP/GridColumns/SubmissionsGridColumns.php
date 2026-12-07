@@ -151,8 +151,10 @@ class SubmissionsGridColumns extends BaseGridColumns
                 'defaultVisible' => true,
                 'width' => '150px',
                 'alignment' => 'left',
-                'cellRenderer' => fn($value) => h($value === Submission::STATUS_RETURNED
-                    ? __('Returned for changes') : __('Submitted')),
+                'cellRenderer' => fn($value, $row) => h(self::statusLabel(
+                    (string)$value,
+                    ($row->submission_removals ?? []) !== [],
+                )),
             ],
             'reviewed_at' => [
                 'key' => 'reviewed_at',
@@ -167,6 +169,19 @@ class SubmissionsGridColumns extends BaseGridColumns
                 'alignment' => 'left',
             ],
         ];
+    }
+
+    /**
+     * A filed report's status in words. A report removed whole while it was returned can't be sent again, so
+     * it doesn't read as waiting for changes.
+     */
+    public static function statusLabel(string $status, bool $removedWhole): string
+    {
+        if ($status !== Submission::STATUS_RETURNED) {
+            return __('Submitted');
+        }
+
+        return $removedWhole ? __('Returned, then removed') : __('Returned for changes');
     }
 
     /**

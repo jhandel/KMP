@@ -12,24 +12,59 @@ use DateTimeImmutable;
  * Questions hidden by a show rule (or in a hidden section) are dropped, never stored. Yes/no and
  * attestation answers become booleans, numbers become int or float, pickers become record ids, and
  * table rows with no values are removed. Drafts skip the "required" checks; submitting applies them.
+ *
+ * A picker's answer must be a record that exists and that the picker offers (`PickerOptions::allows`), in
+ * table cells too, so a posted id can't name a record outside the picker's limits or one that has gone.
  */
 final class AnswerValidator
 {
     /**
+     * Messages of the table being checked, by row and column.
+     *
+     * @var array<int, array<string, list<string>>>
+     */
+    private array $tableCells = [];
+
+    /**
+     * The report's branch, for gathering pickers limited to it.
+     */
+    private ?int $branchId = null;
+
+    /**
+     * @param \Reports\Services\PickerOptions|null $pickers Says which records a picker offers.
+     */
+    public function __construct(private ?PickerOptions $pickers = null)
+    {
+    }
+
+    /**
      * @param array<string, mixed> $schema Decoded version schema.
      * @param array<string, mixed> $posted Posted `answers` array.
      * @param bool $submitting Whether required answers must be present.
-     * @return array{answers: array<string, mixed>, errors: array<string, list<string>>}
+     * @param array{removed_sections?: list<string>, kept?: array<string, mixed>, branch_id?: int|null} $context
+     *   `removed_sections`: sections whose data was removed, never asked or stored again. `kept`: stored
+     *   answers the filer can't see, kept as they are whatever was posted and whether or not their question
+     *   is still shown. `branch_id`: the report's branch.
+     * @return array{answers: array<string, mixed>, errors: array<string, list<string>>,
+     *     cells: array<string, array<int, array<string, list<string>>>>} Answers to store, problems by field
+     *     key, and for tables the problems of single cells by field key, row (as stored) and column key.
      */
-    public function check(array $schema, array $posted, bool $submitting): array
+    public function check(array $schema, array $posted, bool $submitting, array $context = []): array
     {
         $answers = [];
         $errors = [];
+        $cells = [];
+        $removed = (array)($context['removed_sections'] ?? []);
+        $kept = (array)($context['kept'] ?? []);
+        $this->branchId = isset($context['branch_id']) ? (int)$context['branch_id'] : null;
         $valueOf = function (string $key) use (&$answers): mixed {
             return $answers[$key] ?? null;
         };
 
         foreach (array_values(array_filter((array)($schema['sections'] ?? []), 'is_array')) as $section) {
+            if (in_array((string)($section['key'] ?? ''), $removed, true)) {
+                continue;
+            }
             $sectionShown = !isset($section['show_if']) || self::evaluate($section['show_if'], $valueOf);
             foreach (array_values(array_filter((array)($section['fields'] ?? []), 'is_array')) as $field) {
                 $key = (string)($field['key'] ?? '');
@@ -37,11 +72,23 @@ final class AnswerValidator
                 if ($key === '' || !FormSchema::isInput($type) || $type === 'data_block') {
                     continue;
                 }
+                // Kept before the show rules: someone who can't see an answer never removes it, not even by
+                // changing the answer that decides whether its question is asked.
+                if (array_key_exists($key, $kept)) {
+                    if (self::isAnswered($kept[$key])) {
+                        $answers[$key] = $kept[$key];
+                    }
+                    continue;
+                }
                 if (!$sectionShown || (isset($field['show_if']) && !self::evaluate($field['show_if'], $valueOf))) {
                     continue;
                 }
                 $messages = [];
+                $this->tableCells = [];
                 $value = $this->normalize($field, $posted[$key] ?? null, $messages);
+                if ($this->tableCells !== []) {
+                    $cells[$key] = $this->tableCells;
+                }
                 $required = !empty($field['required']) || $type === 'attestation';
                 if ($submitting && $required && !self::isAnswered($value)) {
                     $messages[] = $type === 'attestation'
@@ -57,7 +104,7 @@ final class AnswerValidator
             }
         }
 
-        return ['answers' => $answers, 'errors' => $errors];
+        return ['answers' => $answers, 'errors' => $errors, 'cells' => $cells];
     }
 
     /**
@@ -212,8 +259,20 @@ final class AnswerValidator
             if ($raw === null || $raw === '') {
                 return null;
             }
+            if ($type === 'member' && is_string($raw) && !ctype_digit($raw)) {
+                // The member search gives public ids.
+                $this->pickers ??= new PickerOptions();
+                $raw = $this->pickers->memberId(trim($raw));
+            }
             if (!is_scalar($raw) || !ctype_digit((string)$raw) || (int)$raw < 1) {
                 $messages[] = __('Choose from the list.');
+
+                return null;
+            }
+            $filter = is_array($field['filter'] ?? null) ? $field['filter'] : [];
+            $this->pickers ??= new PickerOptions();
+            if (!$this->pickers->allows($type, $filter, (int)$raw, $this->branchId)) {
+                $messages[] = __('That choice is not available any more. Choose from the list.');
 
                 return null;
             }
@@ -298,12 +357,14 @@ final class AnswerValidator
     {
         $columns = array_values(array_filter((array)($field['columns'] ?? []), 'is_array'));
         $rows = [];
+        $cells = [];
         foreach (is_array($raw) ? $raw : [] as $postedRow) {
             if (!is_array($postedRow)) {
                 continue;
             }
             $row = [];
             $missing = [];
+            $rowCells = [];
             foreach ($columns as $column) {
                 $columnKey = (string)($column['key'] ?? '');
                 $cellMessages = [];
@@ -314,10 +375,11 @@ final class AnswerValidator
                 );
                 foreach ($cellMessages as $message) {
                     $messages[] = __('Row {0}, {1}: {2}', count($rows) + 1, $column['label'] ?? $columnKey, $message);
+                    $rowCells[$columnKey][] = $message;
                 }
                 if (!self::isAnswered($value)) {
-                    if (!empty($column['required'])) {
-                        $missing[] = (string)($column['label'] ?? $columnKey);
+                    if (!empty($column['required']) && $cellMessages === []) {
+                        $missing[$columnKey] = (string)($column['label'] ?? $columnKey);
                     }
                     continue;
                 }
@@ -326,11 +388,16 @@ final class AnswerValidator
             if ($row === []) {
                 continue;
             }
-            foreach ($missing as $label) {
+            foreach ($missing as $columnKey => $label) {
                 $messages[] = __('Row {0}: fill in {1}.', count($rows) + 1, $label);
+                $rowCells[$columnKey][] = __('Fill this in.');
+            }
+            if ($rowCells !== []) {
+                $cells[count($rows)] = $rowCells;
             }
             $rows[] = $row;
         }
+        $this->tableCells = $cells;
         $min = (int)($field['min_rows'] ?? 0);
         $max = isset($field['max_rows']) ? (int)$field['max_rows'] : null;
         if ($rows !== [] && count($rows) < $min) {

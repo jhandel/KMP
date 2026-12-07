@@ -280,7 +280,8 @@ final class ReportDataSources
      *
      * @param array<string, mixed> $block Data block field from the schema.
      * @param array<string, mixed> $context office_id, branch_id, form_id, obligation_id, period_start, period_end,
-     *   due_on, member_id, now.
+     *   due_on, member_id, now, and `viewer` (the identity the rows are for). A source that shows another
+     *   report returns it only when the viewer may read that report, so it needs the viewer.
      * @param list<int>|null $ids Only these records, ignoring scope and period.
      * @return list<array{entity_id: int, cells: array<string, string>, values: array<string, mixed>, member_id?: int|null}>
      */
@@ -954,8 +955,21 @@ final class ReportDataSources
     }
 
     /**
+     * Whether the viewer in the context may read another report a block would show: the report's own view
+     * rule (`SubmissionPolicy::canView`), asked as that viewer. Without a viewer nothing is shown.
+     *
+     * @param array<string, mixed> $context Report context with `viewer`.
+     */
+    public function mayReadReport(array $context, Submission $report): bool
+    {
+        $viewer = $context['viewer'] ?? null;
+
+        return $viewer instanceof KmpIdentityInterface && $viewer->checkCan('view', $report);
+    }
+
+    /**
      * Chosen answers of the last report this office filed at this branch on the same form, one row per
-     * answered question. Sensitive answers are never shown.
+     * answered question. Shown only to someone who may read that report; sensitive answers are never shown.
      *
      * @param array<string, mixed> $block
      * @param array<string, mixed> $context
@@ -964,43 +978,8 @@ final class ReportDataSources
      */
     private function previousSubmission(array $block, array $context, ?array $ids): array
     {
-        $submissions = $this->fetchTable('Reports.Submissions');
-        $query = $submissions->find()
-            ->contain(['FormVersions' => ['fields' => ['id', 'schema']]])
-            ->where([
-                'Submissions.status !=' => Submission::STATUS_DRAFT,
-                'Submissions.submitted_at IS NOT' => null,
-            ]);
-        if ($ids !== null) {
-            $query->where(['Submissions.id' => (int)($ids[0] ?? 0)]);
-        } else {
-            if (empty($context['form_id'])) {
-                return [];
-            }
-            $query->where([
-                'Submissions.form_id' => (int)$context['form_id'],
-                'Submissions.office_id' => (int)($context['office_id'] ?? 0),
-                'Submissions.branch_id' => (int)($context['branch_id'] ?? 0),
-            ])->orderBy(['Submissions.submitted_at' => 'DESC', 'Submissions.id' => 'DESC']);
-            if (!empty($context['obligation_id'])) {
-                $query->where(['OR' => [
-                    'Submissions.obligation_id IS' => null,
-                    'Submissions.obligation_id !=' => (int)$context['obligation_id'],
-                ]]);
-            }
-            if (!empty($context['submission_id'])) {
-                $query->where(['Submissions.id !=' => (int)$context['submission_id']]);
-            }
-            if ($context['period_start'] instanceof Date) {
-                $query->where(['OR' => [
-                    'Submissions.period_start IS' => null,
-                    'Submissions.period_start <' => $context['period_start'],
-                ]]);
-            }
-        }
-        /** @var \Reports\Model\Entity\Submission|null $submission */
-        $submission = $query->first();
-        if ($submission === null) {
+        $submission = $this->previousReport($context, $ids);
+        if ($submission === null || !$this->mayReadReport($context, $submission)) {
             return [];
         }
 
@@ -1037,6 +1016,56 @@ final class ReportDataSources
         }
 
         return $rows;
+    }
+
+    /**
+     * The report a "previous report" block shows: the last one this office filed at this branch on the same
+     * form before this one, or the saved one for a filed block. Finding it says nothing about who may read
+     * it; see `mayReadReport()`.
+     *
+     * @param array<string, mixed> $context
+     * @param list<int>|null $ids The saved report's id, for a filed block.
+     */
+    public function previousReport(array $context, ?array $ids): ?Submission
+    {
+        $submissions = $this->fetchTable('Reports.Submissions');
+        $query = $submissions->find()
+            ->contain(['FormVersions' => ['fields' => ['id', 'schema']]])
+            ->where([
+                'Submissions.status !=' => Submission::STATUS_DRAFT,
+                'Submissions.submitted_at IS NOT' => null,
+            ]);
+        if ($ids !== null) {
+            $query->where(['Submissions.id' => (int)($ids[0] ?? 0)]);
+        } else {
+            if (empty($context['form_id'])) {
+                return null;
+            }
+            $query->where([
+                'Submissions.form_id' => (int)$context['form_id'],
+                'Submissions.office_id' => (int)($context['office_id'] ?? 0),
+                'Submissions.branch_id' => (int)($context['branch_id'] ?? 0),
+            ])->orderBy(['Submissions.submitted_at' => 'DESC', 'Submissions.id' => 'DESC']);
+            if (!empty($context['obligation_id'])) {
+                $query->where(['OR' => [
+                    'Submissions.obligation_id IS' => null,
+                    'Submissions.obligation_id !=' => (int)$context['obligation_id'],
+                ]]);
+            }
+            if (!empty($context['submission_id'])) {
+                $query->where(['Submissions.id !=' => (int)$context['submission_id']]);
+            }
+            if ($context['period_start'] instanceof Date) {
+                $query->where(['OR' => [
+                    'Submissions.period_start IS' => null,
+                    'Submissions.period_start <' => $context['period_start'],
+                ]]);
+            }
+        }
+        /** @var \Reports\Model\Entity\Submission|null $submission */
+        $submission = $query->first();
+
+        return $submission;
     }
 
     /**

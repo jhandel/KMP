@@ -108,6 +108,19 @@ class AnswerValidatorTest extends TestCase
         $this->assertSame(['held_demo' => false, 'true_report' => true], $result['answers']);
     }
 
+    public function testAnAnswerKeptForSomeoneWhoCanNotSeeItSurvivesItsQuestionBeingHidden(): void
+    {
+        // The demo was answered "yes" by the first filer; a replacement filer now says "no".
+        $posted = ['held_demo' => '0', 'demo_notes' => 'Typed over it', 'true_report' => '1'];
+        $result = (new AnswerValidator())->check($this->schema(), $posted, true, [
+            'kept' => ['demo_notes' => 'What the first filer wrote', 'demo_date' => null],
+        ]);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame('What the first filer wrote', $result['answers']['demo_notes']);
+        $this->assertArrayNotHasKey('demo_date', $result['answers'], 'A kept question with no answer stays empty');
+    }
+
     public function testSubmittingNeedsRequiredAnswersButDraftsDoNot(): void
     {
         $validator = new AnswerValidator();
@@ -137,6 +150,28 @@ class AnswerValidatorTest extends TestCase
         $this->assertSame(['Enter a whole number.'], $result['errors']['newcomers']);
         $this->assertSame(['Row 1: fill in Name.'], $result['errors']['helpers']);
         $this->assertSame(['topics' => ['Garb'], 'helpers' => [['hours' => 3]]], $result['answers']);
+    }
+
+    public function testAMemberPickerTakesThePublicIdTheMemberSearchPosts(): void
+    {
+        $schema = ['sections' => [[
+            'key' => 's',
+            'title' => 'S',
+            'fields' => [['key' => 'who', 'type' => 'member', 'label' => 'Who']],
+        ]]];
+        $member = $this->getTableLocator()->get('Members')->get(2872);
+        $validator = new AnswerValidator();
+
+        $picked = $validator->check($schema, ['who' => (string)$member->public_id], true);
+        $this->assertSame([], $picked['errors']);
+        $this->assertSame(2872, $picked['answers']['who']);
+
+        // A saved answer shown again posts the member's id.
+        $again = $validator->check($schema, ['who' => '2872'], true);
+        $this->assertSame(2872, $again['answers']['who']);
+
+        $unknown = $validator->check($schema, ['who' => 'no-such-member'], true);
+        $this->assertArrayHasKey('who', $unknown['errors']);
     }
 
     public function testRulesMatchTheBrowser(): void

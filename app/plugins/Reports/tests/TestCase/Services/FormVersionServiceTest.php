@@ -6,6 +6,7 @@ namespace Reports\Test\TestCase\Services;
 use App\Test\TestCase\BaseTestCase;
 use InvalidArgumentException;
 use Reports\Model\Entity\Form;
+use Reports\Services\CatalogSettings;
 use Reports\Services\FormVersionService;
 
 class FormVersionServiceTest extends BaseTestCase
@@ -142,5 +143,88 @@ class FormVersionServiceTest extends BaseTestCase
             ['key' => 'events', 'label' => 'Events', 'change' => 'added', 'details' => []],
             ['key' => 'summary', 'label' => 'Summary', 'change' => 'removed', 'details' => []],
         ], $changes);
+    }
+
+    public function testAnOlderCopyOfTheFormNeverWritesToThePublishedVersion(): void
+    {
+        $forms = $this->getTableLocator()->get('Reports.Forms');
+        $versions = $this->getTableLocator()->get('Reports.FormVersions');
+        $form = $this->createForm();
+        $this->assertSame([], $this->service->saveDraft($form, $this->schema()));
+        // Loaded while version 1 was still a draft, then published by another request.
+        $older = $forms->get($form->id);
+        $this->assertSame([], (new FormVersionService())->publish($forms->get($form->id), 'First', self::ADMIN_MEMBER_ID));
+        $publishedId = (int)$forms->get($form->id)->current_version_id;
+        $this->assertNull($older->current_version_id);
+
+        // Saving through the older copy, with no page state to compare, still starts a new draft.
+        $later = $this->schema();
+        $later['sections'][0]['fields'][1]['label'] = 'Changed later';
+        $this->assertSame([], $this->service->saveDraft($older, $later));
+
+        $this->assertSame('Summary', $versions->get($publishedId)->schema['sections'][0]['fields'][1]['label']);
+        $draft = $this->service->draft($older);
+        $this->assertNotNull($draft);
+        $this->assertNotSame($publishedId, (int)$draft->id);
+        $this->assertSame(2, (int)$draft->version);
+        $this->assertSame($publishedId, (int)$older->current_version_id, 'The older copy was brought up to date');
+
+        // Publishing through another older copy publishes that draft, not the version it remembers.
+        $this->assertSame([], $this->service->publish($forms->get($form->id), 'Second', self::ADMIN_MEMBER_ID));
+        $this->assertSame('Summary', $versions->get($publishedId)->schema['sections'][0]['fields'][1]['label']);
+        $this->assertSame((int)$draft->id, (int)$forms->get($form->id)->current_version_id);
+    }
+
+    public function testPublishChecksTheSettingsSavedSinceTheFormWasLoaded(): void
+    {
+        $forms = $this->getTableLocator()->get('Reports.Forms');
+        $withEvent = $this->schema();
+        $withEvent['sections'][0]['fields'][] = ['key' => 'event', 'type' => 'gathering', 'label' => 'Event'];
+        $form = $this->createForm();
+        $this->assertSame([], $this->service->saveDraft($form, $withEvent));
+        $this->assertSame([], $this->service->publish($form, 'First', self::ADMIN_MEMBER_ID));
+        // The next draft drops the event question.
+        $this->assertSame([], $this->service->saveDraft($forms->get($form->id), $this->schema()));
+
+        // A designer's request has loaded the form...
+        $older = $forms->get($form->id, contain: ['CurrentVersions']);
+        // ...when another request saves settings that are about the event question.
+        $officeId = (int)$this->getTableLocator()->get('Officers.Offices')->find()->orderBy(['id' => 'ASC'])->firstOrFail()->id;
+        $current = $forms->get($form->id, contain: ['CurrentVersions']);
+        $this->service->withForm($current, function () use ($current, $forms, $officeId): void {
+            [$settings, $errors] = (new CatalogSettings())->fromInput([
+                'catalog_enabled' => true,
+                'filing_rules' => [['type' => 'any_member']],
+                'anchor' => ['type' => 'gathering', 'field' => 'event'],
+                'route_to' => ['by' => 'office', 'office_ids' => [$officeId]],
+            ], $this->service->liveSchema($current));
+            $this->assertSame([], $errors, (string)json_encode($errors));
+            $current->patch($settings, ['guard' => false]);
+            $forms->saveOrFail($current);
+        });
+
+        $problems = $this->service->publish($older, 'Second', self::ADMIN_MEMBER_ID);
+
+        $this->assertNotSame([], $problems, 'The draft was published although the saved settings need its question');
+        $this->assertStringContainsString('Who files and who receives', $problems[0]['message']);
+        $this->assertNotNull($this->service->draft($forms->get($form->id)), 'The draft is still a draft');
+    }
+
+    public function testLiveSchemaIsThePublishedVersionOnceThereIsOne(): void
+    {
+        $forms = $this->getTableLocator()->get('Reports.Forms');
+        $form = $this->createForm();
+        $this->assertSame([], $this->service->saveDraft($form, $this->schema()));
+        $this->assertSame('number', $this->service->liveSchema($form)['sections'][0]['fields'][0]['type']);
+
+        $this->assertSame([], $this->service->publish($form, 'First', self::ADMIN_MEMBER_ID));
+        $later = $this->schema();
+        $later['sections'][0]['fields'][1]['label'] = 'Only in the draft';
+        $this->assertSame([], $this->service->saveDraft($forms->get($form->id), $later));
+
+        // Whether or not the caller loaded the published version with the form.
+        foreach ([$forms->get($form->id), $forms->get($form->id, contain: ['CurrentVersions'])] as $loaded) {
+            $this->assertSame('Summary', $this->service->liveSchema($loaded)['sections'][0]['fields'][1]['label']);
+        }
     }
 }

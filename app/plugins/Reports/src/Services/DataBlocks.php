@@ -168,9 +168,46 @@ final class DataBlocks
         if (!$block['available']) {
             return $block;
         }
+        $context['viewer'] = $viewer;
+        if ($this->withheld($field, $context, null)) {
+            return $this->withholdBlock($block);
+        }
         $rows = $this->sources->rows($field, $context);
         $block['rows'] = $this->displayRows($field, $rows, $viewer, $block);
         $block['summary'] = $this->labelSummary($field, $this->sources->summarize($field, $rows));
+
+        return $block;
+    }
+
+    /**
+     * Whether a block shows another report that the viewer may not read.
+     *
+     * @param array<string, mixed> $field Data block field.
+     * @param array<string, mixed> $context Report context, with the viewer.
+     * @param list<int>|null $ids The saved report, for a filed block.
+     */
+    private function withheld(array $field, array $context, ?array $ids): bool
+    {
+        if (($field['source'] ?? null) !== 'reports.previous_submission') {
+            return false;
+        }
+        $previous = $this->sources->previousReport($context, $ids);
+
+        return $previous !== null && !$this->sources->mayReadReport($context, $previous);
+    }
+
+    /**
+     * A block with nothing in it but the reason: the viewer can't read the report it shows.
+     *
+     * @param array<string, mixed> $block
+     * @return array<string, mixed>
+     */
+    private function withholdBlock(array $block): array
+    {
+        $block['rows'] = [];
+        $block['summary'] = [];
+        $block['mode'] = 'table';
+        $block['empty'] = __('You don\'t have access to the report this would show.');
 
         return $block;
     }
@@ -194,17 +231,27 @@ final class DataBlocks
     ): array {
         $block = $this->frame($field, true);
         $source = (string)$field['source'];
-        $byRow = [];
+        $context['viewer'] = $viewer;
+        // Values belong to a row by its position. Reports filed before positions were kept match by record.
+        $byPosition = [];
+        $byRecord = [];
         $summary = [];
         foreach ($values as $value) {
             if ($value->entity_id === null) {
                 $summary[$value->name] = $value->value;
+            } elseif ($value->position !== null) {
+                $byPosition[(int)$value->position][$value->name] = $value->value;
             } else {
-                $byRow[$value->entity_id][$value->name] = $value->value;
+                $byRecord[(int)$value->entity_id][$value->name] = $value->value;
             }
         }
+        $savedFor = fn($reference): array => $byPosition[(int)$reference->position]
+            ?? $byRecord[(int)$reference->entity_id] ?? [];
         usort($references, fn($a, $b) => $a->position <=> $b->position);
         $ids = array_map(fn($r) => (int)$r->entity_id, $references);
+        if ($ids !== [] && $this->withheld($field, $context, [$ids[0]])) {
+            return $this->withholdBlock($block);
+        }
 
         if ($source === 'officers.vacancies') {
             $current = [];
@@ -213,15 +260,19 @@ final class DataBlocks
             }
             $rows = [];
             $offices = $this->names('Officers.Offices', $ids);
-            foreach ($references as $reference) {
-                $saved = $byRow[$reference->entity_id] ?? [];
+            $savedRows = array_map($savedFor, $references);
+            $branches = $this->names('Branches', array_values(array_unique(array_map(
+                fn(array $saved): int => (int)($saved['branch_id'] ?? 0),
+                $savedRows,
+            ))));
+            foreach ($references as $index => $reference) {
+                $saved = $savedRows[$index];
                 $branchId = (int)($saved['branch_id'] ?? 0);
-                $branch = $this->names('Branches', [$branchId]);
                 $rows[] = [
                     'entity_id' => (int)$reference->entity_id,
                     'cells' => [
                         'office' => $offices[(int)$reference->entity_id] ?? __('Record removed'),
-                        'branch' => $branch[$branchId] ?? '',
+                        'branch' => $branches[$branchId] ?? '',
                     ],
                     'values' => $saved,
                     'now' => isset($current[$reference->entity_id . ':' . $branchId])
@@ -233,8 +284,8 @@ final class DataBlocks
             $rows = $ids === [] ? [] : $this->sources->rows($field, $context, [$ids[0]]);
         } elseif ($source === 'core.report_context') {
             $rows = $this->sources->rows($field, $context);
-            foreach ($rows as &$row) {
-                $saved = $byRow[$row['entity_id']] ?? [];
+            foreach ($rows as $index => &$row) {
+                $saved = $byPosition[$index] ?? $byRecord[$row['entity_id']] ?? [];
                 $row = $this->applySaved($field, $row, $saved);
             }
             unset($row);
@@ -246,7 +297,7 @@ final class DataBlocks
             $rows = [];
             foreach ($references as $reference) {
                 $id = (int)$reference->entity_id;
-                $saved = $byRow[$id] ?? [];
+                $saved = $savedFor($reference);
                 if (!isset($liveRows[$id])) {
                     $rows[] = [
                         'entity_id' => $id,

@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 $forDesigner ??= false;
+$siteTitle = (string)$this->KMP->getAppSetting('KMP.ShortSiteTitle');
 $settingErrors ??= [];
 $notes = [
     'owning' => __('receives the report'),
@@ -49,13 +50,17 @@ $notes = [
                     <span class="small text-body-secondary">
                         — <?= $recipient['address'] !== null
                             ? h((string)$recipient['address'])
-                            : h(__('no email address; they read it in KMP')) ?>
+                            : h(__('no email address; they read it in {0}', $siteTitle)) ?>
+                    </span>
+                <?php elseif ($recipient['address'] === null) : ?>
+                    <span class="small text-body-secondary">
+                        — <?= h(__('no email address there now, so no email is sent')) ?>
                     </span>
                 <?php endif; ?>
             </li>
         <?php endforeach; ?>
     </ul>
     <p class="small text-body-secondary mb-0">
-        <?= __('Offices further up read it in KMP and get it in their daily summary.') ?>
+        <?= h(__('Offices further up read it in {0} and get it in their daily summary.', $siteTitle)) ?>
     </p>
 <?php endif; ?>

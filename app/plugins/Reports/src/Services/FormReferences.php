@@ -11,9 +11,18 @@ use Cake\ORM\Locator\LocatorAwareTrait;
  * Ids only mean something inside one kingdom, so an exported form names the offices, departments,
  * activities and other records it refers to, and importing finds each name among the kingdom's own records.
  * This class knows every place a form document keeps a reference: picker filters and data block filters in
- * the schema, catalog settings (filing rules, routing, extra recipients), schedules and triggers. The
- * document keeps each setting's key (`office_ids`, `office_id`) and only swaps the values; maps keyed by a
- * record (`group_map`, `office_map`) swap their keys too.
+ * the schema, catalog settings (filing rules, routing, extra recipients and the branch a recipient's
+ * condition names), schedules and triggers. The document keeps each setting's key (`office_ids`,
+ * `office_id`) and only swaps the values; maps keyed by a record (`group_map`, `office_map`) swap their keys
+ * too.
+ *
+ * Some of those lists are limits: a picker offers only the offices of the listed departments, a data block
+ * shows only the listed gathering types, a filing rule lets only warranted officers of the listed departments
+ * file. An empty limit means "no limit", so leaving out every name of one would quietly widen the form, and
+ * leaving out any name of an "all except" list would include what it kept out. `lostLimits()` finds those
+ * before an import, so the designer matches the names or chooses the wider scope knowingly. A limit whose
+ * records were all removed before the export is written as `REMOVED`, which matches nothing, so it is asked
+ * about too instead of leaving as "no limit".
  */
 class FormReferences
 {
@@ -29,7 +38,11 @@ class FormReferences
         'gathering_activity' => ['table' => 'GatheringActivities', 'label' => 'Gathering activities'],
         'award_domain' => ['table' => 'Awards.Domains', 'label' => 'Award domains'],
         'report_form' => ['table' => 'Reports.Forms', 'label' => 'Report forms'],
+        'branch' => ['table' => 'Branches', 'label' => 'Branches'],
     ];
+
+    /** What an exported limit holds when every record it named has been removed. */
+    public const REMOVED = '(removed record)';
 
     /** Picker filter settings holding record lists, by picker type. */
     private const PICKER_FILTERS = [
@@ -56,6 +69,32 @@ class FormReferences
         'gathering_activity_ids' => 'gathering_activity',
     ];
 
+    /** A list that narrows something; empty means no limit. */
+    public const LIMIT_ONLY = 'only';
+
+    /** A list that keeps records out; every name left out lets its record back in. */
+    public const LIMIT_EXCEPT = 'except';
+
+    /** Data block filters that are limits. Every picker filter is a `LIMIT_ONLY`. */
+    private const BLOCK_LIMITS = [
+        'gathering_type_ids' => self::LIMIT_ONLY,
+        'exclude_gathering_type_ids' => self::LIMIT_EXCEPT,
+        'activity_ids' => self::LIMIT_ONLY,
+        'award_domain_ids' => self::LIMIT_ONLY,
+        'office_ids' => self::LIMIT_ONLY,
+        'department_ids' => self::LIMIT_ONLY,
+        'form_ids' => self::LIMIT_ONLY,
+    ];
+
+    /**
+     * Filing rule lists that are limits, by rule type. The other rules need their lists to allow anyone at
+     * all (`holds_office`, `authorized_for_activity`), so losing names only narrows them.
+     */
+    private const RULE_LIMITS = [
+        'warranted_officer' => ['department_ids' => self::LIMIT_ONLY],
+        'responsible_staff' => ['gathering_activity_ids' => self::LIMIT_ONLY],
+    ];
+
     /**
      * Names by id and ids by lower-case name, per kind, loaded on first use.
      *
@@ -65,20 +104,24 @@ class FormReferences
 
     /**
      * Replace the ids in a document with the names of the records they point to, leaving out ids that no
-     * longer point to anything.
+     * longer point to anything. A narrowing list left with no names keeps `REMOVED` in their place: it was a
+     * limit, and an empty list would read as "no limit".
      *
      * @param array<string, mixed> $document
      * @return array<string, mixed>
      */
     public function toNames(array $document): array
     {
-        return $this->walk($document, function (string $kind, array $values): array {
+        return $this->walk($document, function (string $kind, array $values, array $place = []): array {
             $names = [];
             foreach ($values as $value) {
                 $name = is_numeric($value) ? ($this->load($kind)['names'][(int)$value] ?? null) : null;
                 if ($name !== null) {
                     $names[] = $name;
                 }
+            }
+            if ($names === [] && $values !== [] && ($place['limit'] ?? null) === self::LIMIT_ONLY) {
+                $names[] = self::REMOVED;
             }
 
             return $names;
@@ -165,6 +208,63 @@ class FormReferences
     }
 
     /**
+     * The limits a mapping would remove from a document: a narrowing list with none of its names matched
+     * (it would become "no limit"), and an "all except" list with any name unmatched.
+     *
+     * @param array<string, mixed> $document A document holding names.
+     * @param array<string, array<string, int|null>> $mapping Record id by kind and name.
+     * @return list<array{where: string, kind: string, limit: string, names: list<string>, message: string}>
+     *   Where each limit is, the names behind it that have no match, and a sentence for the designer.
+     */
+    public function lostLimits(array $document, array $mapping): array
+    {
+        $lost = [];
+        $this->walk($document, function (string $kind, array $values, array $place = []) use ($mapping, &$lost): array {
+            $limit = $place['limit'] ?? null;
+            $names = array_values(array_unique(array_filter(
+                array_map(fn($value): string => trim((string)$value), $values),
+                fn(string $name): bool => $name !== '',
+            )));
+            if ($limit === null || $names === []) {
+                return $values;
+            }
+            $unmatched = array_values(array_filter(
+                $names,
+                fn(string $name): bool => ($mapping[$kind][$name] ?? null) === null,
+            ));
+            $gone = $limit === self::LIMIT_EXCEPT ? $unmatched !== [] : count($unmatched) === count($names);
+            if (!$gone) {
+                return $values;
+            }
+            $where = (string)($place['where'] ?? '');
+            $label = mb_strtolower(__(self::KINDS[$kind]['label']));
+            $lost[] = [
+                'where' => $where,
+                'kind' => $kind,
+                'limit' => $limit,
+                'names' => $unmatched,
+                'message' => $limit === self::LIMIT_EXCEPT
+                    ? __(
+                        '{0} leaves out these {1}: {2}. Without a match they would be included.',
+                        $where,
+                        $label,
+                        implode(', ', $unmatched),
+                    )
+                    : __(
+                        '{0} is limited to these {1}: {2}. Without a match the limit would be dropped.',
+                        $where,
+                        $label,
+                        implode(', ', $unmatched),
+                    ),
+            ];
+
+            return $values;
+        });
+
+        return $lost;
+    }
+
+    /**
      * The kingdom's records of one kind, by id, sorted by name.
      *
      * @return array<int, string>
@@ -197,7 +297,9 @@ class FormReferences
      * Apply a conversion to every reference in a document.
      *
      * @param array<string, mixed> $document
-     * @param callable(string, list<mixed>): list<mixed> $convert Converts one list of references of a kind.
+     * @param callable(string, list<mixed>, array{where?: string, limit?: string|null}=): list<mixed> $convert
+     *   Converts one list of references of a kind. It is also told where the list is, in words, and whether
+     *   the list is a limit (`LIMIT_ONLY`, `LIMIT_EXCEPT`).
      * @return array<string, mixed>
      */
     private function walk(array $document, callable $convert): array
@@ -214,14 +316,18 @@ class FormReferences
         if (is_array($document['catalog'] ?? null)) {
             $document['catalog'] = $this->catalog($document['catalog'], $convert);
         }
+        $n = 0;
         foreach ((array)($document['schedules'] ?? []) as $i => $schedule) {
+            $n++;
             if (is_array($schedule)) {
-                $document['schedules'][$i] = $this->schedule($schedule, $convert);
+                $document['schedules'][$i] = $this->schedule($schedule, $convert, $n);
             }
         }
+        $n = 0;
         foreach ((array)($document['triggers'] ?? []) as $i => $trigger) {
+            $n++;
             if (is_array($trigger) && is_array($trigger['config'] ?? null)) {
-                $document['triggers'][$i]['config'] = $this->triggerConfig($trigger['config'], $convert);
+                $document['triggers'][$i]['config'] = $this->triggerConfig($trigger['config'], $convert, $n);
             }
         }
 
@@ -236,11 +342,25 @@ class FormReferences
     private function field(array $field, callable $convert): array
     {
         $type = (string)($field['type'] ?? '');
+        $label = trim((string)($field['label'] ?? '')) ?: (string)($field['key'] ?? '');
         if (is_array($field['filter'] ?? null)) {
-            $field['filter'] = $this->lists($field['filter'], self::PICKER_FILTERS[$type] ?? [], $convert);
+            $keys = self::PICKER_FILTERS[$type] ?? [];
+            $field['filter'] = $this->lists(
+                $field['filter'],
+                $keys,
+                $convert,
+                __('The question "{0}"', $label),
+                array_fill_keys(array_keys($keys), self::LIMIT_ONLY),
+            );
         }
         if ($type === FormSchema::DATA_BLOCK && is_array($field['filters'] ?? null)) {
-            $field['filters'] = $this->lists($field['filters'], self::BLOCK_FILTERS, $convert);
+            $field['filters'] = $this->lists(
+                $field['filters'],
+                self::BLOCK_FILTERS,
+                $convert,
+                __('The data block "{0}"', $label),
+                self::BLOCK_LIMITS,
+            );
         }
 
         return $field;
@@ -253,9 +373,17 @@ class FormReferences
      */
     private function catalog(array $catalog, callable $convert): array
     {
+        $n = 0;
         foreach ((array)($catalog['filing_rules'] ?? []) as $i => $rule) {
+            $n++;
             if (is_array($rule)) {
-                $catalog['filing_rules'][$i] = $this->lists($rule, self::RULE_LISTS, $convert);
+                $catalog['filing_rules'][$i] = $this->lists(
+                    $rule,
+                    self::RULE_LISTS,
+                    $convert,
+                    __('Filing rule {0}', $n),
+                    self::RULE_LIMITS[(string)($rule['type'] ?? '')] ?? [],
+                );
             }
         }
         if (is_array($catalog['route_to'] ?? null)) {
@@ -284,16 +412,20 @@ class FormReferences
     /**
      * @param array<string, mixed> $schedule
      * @param callable(string, list<mixed>): list<mixed> $convert
+     * @param int $n Its position among the document's schedules.
      * @return array<string, mixed>
      */
-    private function schedule(array $schedule, callable $convert): array
+    private function schedule(array $schedule, callable $convert, int $n = 1): array
     {
         $schedule = $this->single($schedule, 'office_id', 'office', $convert);
         if (is_array($schedule['stand_in_config'] ?? null)) {
+            // "Another officer of the branch" may be limited to departments; no list means any officer.
             $schedule['stand_in_config'] = $this->lists(
                 $schedule['stand_in_config'],
                 ['department_ids' => 'department', 'activity_ids' => 'activity'],
                 $convert,
+                __('Who else may file for schedule {0}', $n),
+                ['department_ids' => self::LIMIT_ONLY],
             );
         }
         if (is_array($schedule['extra_recipients'] ?? null)) {
@@ -306,15 +438,16 @@ class FormReferences
     /**
      * @param array<string, mixed> $config
      * @param callable(string, list<mixed>): list<mixed> $convert
+     * @param int $n Its position among the document's triggers.
      * @return array<string, mixed>
      */
-    private function triggerConfig(array $config, callable $convert): array
+    private function triggerConfig(array $config, callable $convert, int $n = 1): array
     {
         $config = $this->lists($config, [
             'activity_ids' => 'gathering_activity',
             'exclude_gathering_type_ids' => 'gathering_type',
             'default_office_ids' => 'office',
-        ], $convert);
+        ], $convert, __('Gathering trigger {0}', $n), ['exclude_gathering_type_ids' => self::LIMIT_EXCEPT]);
         if (is_array($config['office_map'] ?? null)) {
             $config['office_map'] = $this->keyedMap($config['office_map'], 'gathering_activity', $convert);
         }
@@ -323,7 +456,9 @@ class FormReferences
     }
 
     /**
-     * Extra recipients, each naming an office or a fixed address.
+     * Extra recipients, each naming an office or a fixed address, and sometimes a condition for when they
+     * get the report. A recipient whose office or whose condition's branch converts to nothing is left out:
+     * without the condition it would get every report.
      *
      * @param array<mixed> $recipients
      * @param callable(string, list<mixed>): list<mixed> $convert
@@ -342,10 +477,51 @@ class FormReferences
                     continue;
                 }
             }
+            if (is_array($recipient['when'] ?? null)) {
+                $recipient['when'] = $this->condition($recipient['when'], $convert);
+                if ($recipient['when'] === null) {
+                    continue;
+                }
+            }
             $kept[] = $recipient;
         }
 
         return $kept;
+    }
+
+    /**
+     * A recipient's condition (`CatalogSettings::condition`): the branch of an `under_branch` test, at any
+     * depth of `all` and `any`.
+     *
+     * @param array<mixed> $when
+     * @param callable(string, list<mixed>): list<mixed> $convert
+     * @return array<mixed>|null Null when a branch it names converts to nothing.
+     */
+    private function condition(array $when, callable $convert): ?array
+    {
+        foreach (['all', 'any'] as $join) {
+            if (is_array($when[$join] ?? null)) {
+                foreach ($when[$join] as $i => $member) {
+                    if (!is_array($member)) {
+                        continue;
+                    }
+                    $member = $this->condition($member, $convert);
+                    if ($member === null) {
+                        return null;
+                    }
+                    $when[$join][$i] = $member;
+                }
+            }
+        }
+        if (isset($when['under_branch'])) {
+            $branch = $convert('branch', [$when['under_branch']]);
+            if ($branch === []) {
+                return null;
+            }
+            $when['under_branch'] = $branch[0];
+        }
+
+        return $when;
     }
 
     /**
@@ -354,13 +530,19 @@ class FormReferences
      * @param array<string, mixed> $entry
      * @param array<string, string> $keys Kind by key.
      * @param callable(string, list<mixed>): list<mixed> $convert
+     * @param string $where Where the entry is, in words a designer reads.
+     * @param array<string, string> $limits Which of the keys are limits, and of which sort.
      * @return array<string, mixed>
      */
-    private function lists(array $entry, array $keys, callable $convert): array
+    private function lists(array $entry, array $keys, callable $convert, string $where = '', array $limits = []): array
     {
         foreach ($keys as $key => $kind) {
             if (array_key_exists($key, $entry) && is_array($entry[$key])) {
-                $entry[$key] = $convert($kind, array_values($entry[$key]));
+                $entry[$key] = $convert(
+                    $kind,
+                    array_values($entry[$key]),
+                    ['where' => $where, 'limit' => $limits[$key] ?? null],
+                );
             }
         }
 

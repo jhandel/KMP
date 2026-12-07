@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Reports\Services;
 
 use App\KMP\StaticHelpers;
+use App\Model\Entity\Member;
 use Cake\ORM\Locator\LocatorAwareTrait;
 
 /**
@@ -15,6 +16,80 @@ use Cake\ORM\Locator\LocatorAwareTrait;
 class PickerOptions
 {
     use LocatorAwareTrait;
+
+    /**
+     * Choices already loaded for `allows`, by picker type and filter.
+     *
+     * @var array<string, array<int, string>>
+     */
+    private array $lists = [];
+
+    /**
+     * Records already checked for `allows`, by picker type, id and limit.
+     *
+     * @var array<string, bool>
+     */
+    private array $checked = [];
+
+    /**
+     * Whether a record can be a picker's answer: it exists, and it is one the picker offers. Branch, office
+     * and activity pickers offer what their filter allows; member pickers offer members who are not
+     * deactivated; a gathering picker limited to the report's branch offers that branch's gatherings.
+     *
+     * @param string $type Picker type.
+     * @param array<string, mixed> $filter The picker's filter from the schema.
+     * @param int|null $branchId The report's branch, for gathering pickers limited to it.
+     */
+    public function allows(string $type, array $filter, int $id, ?int $branchId = null): bool
+    {
+        if ($id < 1) {
+            return false;
+        }
+        if (in_array($type, ['branch', 'office', 'activity'], true)) {
+            $key = $type . ':' . json_encode($filter);
+            $this->lists[$key] ??= match ($type) {
+                'branch' => $this->branches($filter),
+                'office' => $this->offices($filter),
+                default => $this->activities($filter),
+            };
+
+            return isset($this->lists[$key][$id]);
+        }
+        $limited = $type === 'gathering' && !empty($filter['same_branch']) && $branchId !== null;
+        $key = $type . ':' . $id . ':' . ($limited ? $branchId : '');
+
+        return $this->checked[$key] ??= match ($type) {
+            'member' => $this->fetchTable('Members')->exists([
+                'Members.id' => $id,
+                'Members.status <>' => Member::STATUS_DEACTIVATED,
+            ]),
+            'gathering' => $this->fetchTable('Gatherings')->exists(
+                ['Gatherings.id' => $id] + ($limited ? ['Gatherings.branch_id' => $branchId] : []),
+            ),
+            default => false,
+        };
+    }
+
+    /**
+     * The member a member picker's posted value names. The member search hands the browser public ids; a
+     * saved answer shown again posts the member's id.
+     */
+    public function memberId(string $value): ?int
+    {
+        if ($value === '') {
+            return null;
+        }
+        if (ctype_digit($value)) {
+            return (int)$value;
+        }
+        $row = $this->fetchTable('Members')->find()
+            ->select(['id'])
+            ->where(['public_id' => $value])
+            ->enableHydration(false)
+            ->first();
+
+        return $row === null ? null : (int)$row['id'];
+    }
 
     /**
      * Choices by field key for every branch, office and activity picker in the schema, including
@@ -93,12 +168,17 @@ class PickerOptions
 
     /**
      * Gatherings whose name contains the search text, newest first. With a member, gatherings they are on the
-     * staff of come first.
+     * staff of come first. With a branch, only gatherings that branch hosts (a picker limited to the report's
+     * branch).
      *
      * @return list<array{id: int, name: string, start: \Cake\I18n\DateTime|null}>
      */
-    public function searchGatherings(string $search, int $limit = 25, ?int $memberId = null): array
-    {
+    public function searchGatherings(
+        string $search,
+        int $limit = 25,
+        ?int $memberId = null,
+        ?int $branchId = null,
+    ): array {
         $search = trim($search);
         if ($search === '') {
             return [];
@@ -108,6 +188,7 @@ class PickerOptions
             ->where([
                 'Gatherings.name ILIKE' => '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%',
             ])
+            ->where($branchId === null ? [] : ['Gatherings.branch_id' => $branchId])
             ->orderBy(['Gatherings.start_date' => 'DESC', 'Gatherings.id' => 'DESC'])
             ->limit($limit);
         $rows = [];

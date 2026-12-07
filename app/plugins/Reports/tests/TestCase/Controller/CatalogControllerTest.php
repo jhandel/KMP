@@ -6,10 +6,13 @@ namespace Reports\Test\TestCase\Controller;
 use App\Model\Table\AppSettingsTable;
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
 use Cake\Cache\Cache;
+use Cake\Datasource\ConnectionManager;
+use Cake\I18n\DateTime;
 use Reports\Model\Entity\Form;
 use Reports\Model\Entity\Submission;
 use Reports\Services\CatalogSettings;
 use Reports\Services\FormVersionService;
+use Reports\Services\RetentionService;
 
 /**
  * File a report (catalog, start, fill, recipient preview) and the designer's Who files and who receives and
@@ -112,6 +115,50 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         $this->assertResponseContains('A tent pole fell.');
     }
 
+    public function testAReturnedCatalogReportThatWasRemovedIsNoLongerOfferedToItsFiler(): void
+    {
+        $form = $this->catalogForm('Incident Report', [
+            'catalog_enabled' => true,
+            'filing_rules' => [['type' => 'any_member']],
+            'anchor' => ['type' => 'gathering'],
+            'route_to' => ['by' => 'office', 'office_ids' => [self::KINGDOM_EARL_MARSHAL]],
+        ]);
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+        $this->post('/reports/submissions/start/' . $form->id, ['gathering_id' => (string)self::ELFSEA_GATHERING]);
+        $submission = $this->latestSubmission($form);
+        $this->post('/reports/submissions/fill/' . $submission->id, [
+            'intent' => 'submit',
+            'answers' => ['notes' => 'A tent pole fell.'],
+        ]);
+        $this->assertRedirectContains('/reports/submissions/view/' . $submission->id);
+        $submissions = $this->getTableLocator()->get('Reports.Submissions');
+        $submissions->updateAll(['status' => Submission::STATUS_RETURNED], ['id' => $submission->id]);
+        $continue = '/reports/submissions/fill/' . $submission->id;
+        foreach (['catalog', 'mine'] as $page) {
+            $this->get('/reports/submissions/' . $page);
+            $this->assertResponseContains($continue, $page);
+        }
+
+        $this->assertTrue((new RetentionService())->removeWhole(
+            $submissions->get($submission->id),
+            RetentionService::REASON_RETENTION,
+        ));
+
+        foreach (['catalog', 'mine'] as $page) {
+            $this->get('/reports/submissions/' . $page);
+            $this->assertResponseOk();
+            $this->assertResponseNotContains($continue, $page);
+        }
+        $this->get('/reports/submissions/view/' . $submission->id);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Returned, then removed');
+        $this->assertResponseContains('nothing more can be filed for it');
+        $this->assertResponseNotContains('The compliance view lists it');
+        $this->assertResponseNotContains('A tent pole fell.');
+        $this->get($continue);
+        $this->assertRedirectContains('/pages/unauthorized');
+    }
+
     public function testMembersWhoMatchNoRuleCannotStartAndOthersCannotFillADraft(): void
     {
         $restricted = $this->catalogForm('Seneschal Notes', [
@@ -139,6 +186,90 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         $this->get('/reports/submissions/fill/' . $draft->id);
         $this->assertNotSame(200, $this->_response->getStatusCode());
         $this->post('/reports/submissions/recipients/' . $draft->id, ['answers' => []]);
+        $this->assertNotSame(200, $this->_response->getStatusCode());
+    }
+
+    public function testADraftStartedAsAnOfficeTheFilerLeftAsksForTheOfficeAgain(): void
+    {
+        $form = $this->catalogForm('Seneschal Notes', [
+            'catalog_enabled' => true,
+            'filing_rules' => [['type' => 'holds_office', 'office_ids' => [self::LOCAL_SENESCHAL]]],
+            'anchor' => ['type' => 'office'],
+        ]);
+        $stargate = self::TEST_BRANCH_STARGATE_ID;
+        // Bryce is Local Seneschal of Stargate.
+        $this->authenticateAsMember(self::TEST_MEMBER_BRYCE_ID);
+        $this->post('/reports/submissions/start/' . $form->id, ['seat' => self::LOCAL_SENESCHAL . ':' . $stargate]);
+        $this->assertRedirectContains('/reports/submissions/fill/');
+        $draft = $this->latestSubmission($form);
+        $this->assertSame($stargate, $draft->branch_id);
+        $this->post('/reports/submissions/fill/' . $draft->id, ['intent' => 'save', 'answers' => ['notes' => 'First']]);
+        $this->assertRedirectContains('/reports/submissions/fill/' . $draft->id);
+
+        // He moves to Elfsea before finishing it.
+        $connection = ConnectionManager::get('test');
+        $now = DateTime::now();
+        $connection->update(
+            'officers_officers',
+            ['status' => 'Released', 'expires_on' => $now->subDays(1)->format('Y-m-d H:i:s')],
+            ['office_id' => self::LOCAL_SENESCHAL, 'branch_id IN' => [$stargate, self::ELFSEA], 'status' => 'Current'],
+        );
+        $connection->insertQuery('officers_officers', [
+            'member_id' => self::TEST_MEMBER_BRYCE_ID,
+            'branch_id' => self::ELFSEA,
+            'office_id' => self::LOCAL_SENESCHAL,
+            'status' => 'Current',
+            'start_on' => $now->subDays(1)->format('Y-m-d H:i:s'),
+            'expires_on' => $now->addYears(1)->format('Y-m-d H:i:s'),
+            'is_emergency_replacement' => false,
+            'approver_id' => self::ADMIN_MEMBER_ID,
+            'approval_date' => $now->format('Y-m-d H:i:s'),
+            'created' => $now->format('Y-m-d H:i:s'),
+        ], ['is_emergency_replacement' => 'boolean'])->execute();
+        $submissions = $this->getTableLocator()->get('Reports.Submissions');
+
+        // Opening the draft, or submitting it from a page still open, leads to the choice. What was typed is kept.
+        $this->get('/reports/submissions/fill/' . $draft->id);
+        $this->assertRedirectContains('/reports/submissions/seat/' . $draft->id);
+        $this->post('/reports/submissions/fill/' . $draft->id, ['intent' => 'submit', 'answers' => ['notes' => 'Second']]);
+        $this->assertRedirectContains('/reports/submissions/seat/' . $draft->id);
+        $kept = $submissions->get($draft->id);
+        $this->assertSame(Submission::STATUS_DRAFT, $kept->status, 'Not filed as an office he no longer holds');
+        $this->assertSame($stargate, $kept->branch_id);
+        $this->assertSame('Second', $kept->answers['notes']);
+
+        $this->get('/reports/submissions/seat/' . $draft->id);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Which office are you filing as?');
+        $this->assertResponseContains('id="seat-' . self::LOCAL_SENESCHAL . '-' . self::ELFSEA . '"');
+        $this->assertResponseNotContains('id="seat-' . self::LOCAL_SENESCHAL . '-' . $stargate . '"');
+
+        // The old office is not a choice any more, and the problem is tied to the group of choices.
+        $this->post('/reports/submissions/seat/' . $draft->id, ['seat' => self::LOCAL_SENESCHAL . ':' . $stargate]);
+        $this->assertResponseOk();
+        $this->assertResponseContains('aria-invalid="true" aria-describedby="seat-error"');
+        $this->assertResponseContains('id="seat-error">Choose the office you are filing as.');
+        $this->assertSame($stargate, $submissions->get($draft->id)->branch_id);
+
+        $this->post('/reports/submissions/seat/' . $draft->id, ['seat' => self::LOCAL_SENESCHAL . ':' . self::ELFSEA]);
+        $this->assertRedirectContains('/reports/submissions/fill/' . $draft->id);
+        $moved = $submissions->get($draft->id);
+        $this->assertSame(self::LOCAL_SENESCHAL, $moved->office_id);
+        $this->assertSame(self::ELFSEA, $moved->branch_id);
+        $this->assertSame('Second', $moved->answers['notes']);
+        $this->get('/reports/submissions/fill/' . $draft->id);
+        $this->assertResponseOk();
+        $this->assertResponseContains('name="answers[notes]"');
+
+        // With no office the form's rules accept, the draft can't be filed at all.
+        $connection->update(
+            'officers_officers',
+            ['status' => 'Released', 'expires_on' => $now->subDays(1)->format('Y-m-d H:i:s')],
+            ['member_id' => self::TEST_MEMBER_BRYCE_ID, 'status' => 'Current'],
+        );
+        $this->get('/reports/submissions/fill/' . $draft->id);
+        $this->assertNotSame(200, $this->_response->getStatusCode());
+        $this->get('/reports/submissions/seat/' . $draft->id);
         $this->assertNotSame(200, $this->_response->getStatusCode());
     }
 
@@ -188,6 +319,58 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         $form = $this->getTableLocator()->get('Reports.Forms')->get($form->id);
         $this->assertSame('Send photos.', $form->confirmation_message);
         $this->assertTrue($form->catalog_enabled, 'Saving the message keeps the other settings.');
+    }
+
+    public function testLiveRoutingIsCheckedAgainstThePublishedVersionNotTheDraft(): void
+    {
+        $settings = [
+            'catalog_enabled' => '1',
+            'filing_rules' => [['type' => 'any_member']],
+            'anchor' => ['type' => 'gathering', 'field' => 'event'],
+            'route_to' => ['by' => 'office', 'office_ids' => [(string)self::KINGDOM_EARL_MARSHAL]],
+        ];
+        $form = $this->catalogForm('Injury Report', $settings);
+        // The next draft adds a second gathering question; reports are still filed on the published version.
+        $draft = $this->schema();
+        $draft['sections'][0]['fields'][] = ['key' => 'second_event', 'type' => 'gathering', 'label' => 'Second event'];
+        $this->assertSame([], (new FormVersionService())->saveDraft(
+            $this->getTableLocator()->get('Reports.Forms')->get($form->id),
+            $draft,
+        ));
+        $this->authenticateAsSuperUser();
+
+        $this->post("/reports/forms/catalog-settings/{$form->id}", ['settings' => [
+            'anchor' => ['type' => 'gathering', 'field' => 'second_event'],
+        ] + $settings]);
+
+        $this->assertResponseCode(422);
+        $messages = array_column(json_decode((string)$this->_response->getBody(), true)['errors'], 'message');
+        $this->assertStringContainsString('"second_event"', $messages[0]);
+        $this->assertStringContainsString('publish the draft first', (string)end($messages));
+        $saved = CatalogSettings::of($this->getTableLocator()->get('Reports.Forms')->get($form->id));
+        $this->assertSame(['type' => 'gathering', 'field' => 'event'], $saved['anchor'], 'The live settings stand');
+
+        // The routing tester answers for the published version too.
+        $this->post("/reports/forms/routing-test/{$form->id}", [
+            'settings' => ['anchor' => ['type' => 'gathering', 'field' => 'second_event']] + $settings,
+            'branch_id' => (string)self::ELFSEA,
+            'answers' => [],
+        ]);
+        $this->assertResponseOk();
+        $this->assertResponseContains('second_event');
+
+        // Once the draft is published, the same settings save.
+        $this->assertSame([], (new FormVersionService())->publish(
+            $this->getTableLocator()->get('Reports.Forms')->get($form->id),
+            'Second',
+            self::ADMIN_MEMBER_ID,
+        ));
+        $this->post("/reports/forms/catalog-settings/{$form->id}", ['settings' => [
+            'anchor' => ['type' => 'gathering', 'field' => 'second_event'],
+        ] + $settings]);
+        $this->assertResponseOk();
+        $saved = CatalogSettings::of($this->getTableLocator()->get('Reports.Forms')->get($form->id));
+        $this->assertSame(['type' => 'gathering', 'field' => 'second_event'], $saved['anchor']);
     }
 
     public function testMembersWhoCannotEditTheFormCannotChangeItsCatalogSettings(): void

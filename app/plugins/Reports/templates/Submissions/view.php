@@ -17,6 +17,11 @@ declare(strict_types=1);
  *   the whole report.
  * @var bool $canRemoveData
  * @var string|null $confirmation The form's confirmation message, right after the filer submitted.
+ * @var list<array{reason: string, label: string, emailed: bool, member_id: int|null}> $told Who was told the
+ *   report was submitted.
+ * @var list<array{id: int, name: string, email: string, added_by: string|null, added_on: \Cake\I18n\DateTime|null}> $sharedWith
+ *   Members someone chose to tell.
+ * @var bool $canShare Whether the member may tell another member.
  */
 
 use Reports\Model\Entity\Submission;
@@ -40,10 +45,22 @@ $sections = $wholeRemoved !== null ? [] : (new SubmissionAnswers())->forReading(
 $removalText = fn(array $removal): string => $removal['reason'] === RetentionService::REASON_RETENTION
     ? __('Removed under the retention policy on {0}.', $this->Timezone->format($removal['removed_at'], 'j M Y'))
     : __('Removed on {0}.', $this->Timezone->format($removal['removed_at'], 'j M Y'));
+// Returned and then removed whole: it can't be sent again, so it doesn't read as waiting for the filer.
+$removedWhileReturned = $wholeRemoved !== null && $submission->status === Submission::STATUS_RETURNED;
+// Whether the report is back with the filer because an officer above returned it, or because someone who
+// files it reopened it: the last of the two in its history.
+$backBy = null;
+foreach ((array)$submission->submission_revisions as $revision) {
+    $backBy = in_array($revision->action, ['returned', 'reopened'], true) ? $revision->action : $backBy;
+}
 $statusLabels = [
     Submission::STATUS_DRAFT => __('Draft'),
     Submission::STATUS_SUBMITTED => __('Submitted'),
-    Submission::STATUS_RETURNED => __('Returned to the filer'),
+    Submission::STATUS_RETURNED => match (true) {
+        $removedWhileReturned => __('Returned, then removed'),
+        $backBy === 'reopened' => __('Reopened by the filer'),
+        default => __('Returned to the filer'),
+    },
 ];
 $late = $submission->submitted_at !== null && $submission->obligation !== null
     && $submission->submitted_at > $submission->obligation->due_at;
@@ -51,6 +68,7 @@ $actionLabels = [
     'submitted' => __('Submitted'),
     'resubmitted' => __('Submitted again'),
     'returned' => __('Returned'),
+    'reopened' => __('Reopened to change it'),
     'reviewed' => __('Marked reviewed'),
     'corrected' => __('Corrected'),
 ];
@@ -73,7 +91,8 @@ $actionLabels = [
             <?php endif; ?>
         </p>
         <p class="mb-0">
-            <?php $badge = $submission->status === Submission::STATUS_RETURNED ? 'warning' : 'secondary'; ?>
+            <?php $badge = $submission->status === Submission::STATUS_RETURNED && !$removedWhileReturned
+                ? 'warning' : 'secondary'; ?>
             <span class="badge text-bg-<?= $badge ?>">
                 <?= h($statusLabels[$submission->status] ?? $submission->status) ?>
             </span>
@@ -131,6 +150,13 @@ $actionLabels = [
     <div class="alert alert-secondary" role="status">
         <?= h($removalText($wholeRemoved)) ?>
         <?= __('Only the record that this report was filed is kept.') ?>
+        <?php if ($removedWhileReturned) : ?>
+            <?= __('It had been returned for changes and was not sent again before it was removed, so nothing '
+                . 'more can be filed for it.') ?>
+            <?php if ($submission->obligation_id !== null) : ?>
+                <?= __('The compliance view lists it as "Removed while returned", not as overdue.') ?>
+            <?php endif; ?>
+        <?php endif; ?>
     </div>
 <?php endif; ?>
 
@@ -202,6 +228,105 @@ $actionLabels = [
     </section>
 <?php endforeach; ?>
 
+<?php if ($submission->status !== Submission::STATUS_DRAFT) :
+    $siteTitle = (string)$this->KMP->getAppSetting('KMP.ShortSiteTitle');
+    $toldNotes = [
+        'submitter' => __('filed it'),
+        'owning' => __('receives the report'),
+        'upline' => __('the office above'),
+        'extra' => __('copy'),
+        'conditional' => __('copy, because of the answers'),
+    ];
+    $toldOffices = array_values(array_filter($told, fn(array $row): bool => $row['reason'] !== 'added'));
+    ?>
+    <section class="card mb-4" aria-labelledby="told-heading">
+        <div class="card-body">
+            <h4 class="h6 card-title" id="told-heading"><?= __('Who was told') ?></h4>
+            <?php if ($toldOffices === []) : ?>
+                <p class="mb-2"><?= __('No email is recorded for this report.') ?></p>
+            <?php else : ?>
+                <ul class="mb-2">
+                    <?php foreach ($toldOffices as $row) : ?>
+                        <li>
+                            <?= h($row['label']) ?>
+                            <?php $toldNote = $toldNotes[$row['reason']] ?? $row['reason']; ?>
+                            <span class="text-body-secondary">(<?= h($toldNote) ?>)</span>
+                            <?php if (!$row['emailed']) : ?>
+                                <span class="small text-body-secondary">
+                                    — <?= __('no email address, so no email was sent') ?>
+                                </span>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+            <?php if ($sharedWith !== []) : ?>
+                <h5 class="h6" id="shared-heading"><?= __('Members also told') ?></h5>
+                <ul class="list-unstyled mb-2" aria-labelledby="shared-heading">
+                    <?php foreach ($sharedWith as $member) : ?>
+                        <li class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                            <span>
+                                <?= h($member['name']) ?>
+                                <?php if ($member['added_by'] !== null && $member['added_on'] !== null) : ?>
+                                    <?php $addedOn = $this->Timezone->format($member['added_on'], 'j M Y'); ?>
+                                    <span class="small text-body-secondary">
+                                        — <?= __('added by {0} on {1}', h($member['added_by']), h($addedOn)) ?>
+                                    </span>
+                                <?php endif; ?>
+                                <?php if (filter_var($member['email'], FILTER_VALIDATE_EMAIL) === false) : ?>
+                                    <span class="small text-body-secondary">
+                                        — <?= __('no email address, so no email was sent') ?>
+                                    </span>
+                                <?php endif; ?>
+                            </span>
+                            <?php if ($canShare) : ?>
+                                <?= $this->Form->postButton(
+                                    __('Remove'),
+                                    ['action' => 'unshare', $submission->id],
+                                    [
+                                        'data' => ['member_id' => $member['id']],
+                                        'class' => 'btn btn-sm btn-outline-secondary',
+                                        'aria-label' => __('Remove {0}', $member['name']),
+                                        'form' => ['class' => 'd-inline'],
+                                    ],
+                                ) ?>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+            <p class="small text-body-secondary<?= $canShare ? '' : ' mb-0' ?>">
+                <?= __(
+                    'Emails say only that the report was filed. Everyone listed reads it in {0} after signing in.',
+                    h($siteTitle),
+                ) ?>
+            </p>
+            <?php if ($canShare) : ?>
+                <?= $this->Form->create(null, ['url' => ['action' => 'share', $submission->id]]) ?>
+                <?= $this->element('autoCompleteControl', [
+                    'Form' => $this->Form,
+                    'inputField' => 'tell_search',
+                    'resultField' => 'tell_member',
+                    'url' => $this->Url->build('/members/auto-complete'),
+                    'label' => __('Tell another member'),
+                    'required' => true,
+                    'allowOtherValues' => false,
+                    'minLength' => 3,
+                    'additionalAttrs' => ['id' => 'report-tell', 'describedBy' => 'report-tell-help'],
+                ]) ?>
+                <p class="small text-body-secondary mt-1 mb-2" id="report-tell-help">
+                    <?= __(
+                        'They are emailed that this report was filed and can then read it here. Sensitive '
+                        . 'answers stay hidden from them.',
+                    ) ?>
+                </p>
+                <?= $this->Form->button(__('Tell them'), ['class' => 'btn-outline-primary btn-sm']) ?>
+                <?= $this->Form->end() ?>
+            <?php endif; ?>
+        </div>
+    </section>
+<?php endif; ?>
+
 <?php if ($canReturn) : ?>
     <section class="card mb-4" aria-labelledby="return-heading">
         <div class="card-body">
@@ -212,7 +337,11 @@ $actionLabels = [
                 'rows' => 3,
                 'label' => __('What needs changing'),
                 'required' => true,
+                'aria-describedby' => 'return-comment-help',
             ]) ?>
+            <p class="small text-body-secondary" id="return-comment-help">
+                <?= __('The filer is emailed that the report was returned, and reads this on the report.') ?>
+            </p>
             <?= $this->Form->button(__('Return report'), ['class' => 'btn-outline-warning btn-sm']) ?>
             <?= $this->Form->end() ?>
         </div>

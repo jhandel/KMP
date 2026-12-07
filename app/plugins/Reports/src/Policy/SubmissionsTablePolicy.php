@@ -10,6 +10,7 @@ use Cake\ORM\Query\SelectQuery;
 use Cake\ORM\Table;
 use Reports\Model\Entity\Submission;
 use Reports\Services\OversightScope;
+use Reports\Services\ReportSharing;
 
 /**
  * Lists of reports. Uses the same readers as {@see SubmissionPolicy}.
@@ -30,7 +31,11 @@ class SubmissionsTablePolicy extends BasePolicy
             return $query;
         }
 
-        $visible = array_merge($visible, $scope->ownConditions($user, 'Submissions'));
+        $visible = array_merge(
+            $visible,
+            $scope->ownConditions($user, 'Submissions'),
+            (new ReportSharing())->conditions($user, 'Submissions', $scope),
+        );
         $or = [['Submissions.submitted_by_member_id' => (int)$user->getIdentifier()]];
         $or[] = ['Submissions.status !=' => Submission::STATUS_DRAFT, 'OR' => $visible];
 

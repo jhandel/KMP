@@ -104,6 +104,66 @@ class SharingControllerTest extends HttpIntegrationTestCase
         $this->assertNull($form->current_version_id);
     }
 
+    public function testImportAsksBeforeDroppingALimitWithAnUnmatchedName(): void
+    {
+        $document = (new FormExport())->export($this->form($this->publishedForm('Limited Source Report')));
+        $document['schema']['sections'][0]['fields'][0]['filter']['department_ids'] = ['Martial Office'];
+        $json = (string)json_encode($document);
+        $forms = $this->getTableLocator()->get('Reports.Forms');
+        $this->authenticateAsSuperUser();
+        $confirm = [
+            'step' => 'confirm',
+            'document' => $json,
+            'name' => 'Limited Copy',
+            'department_id' => (string)self::MARSHALLATE,
+            'with_settings' => '0',
+            'map' => ['department' => ['']],
+        ];
+
+        // The mapping page says up front what leaving the name out would do.
+        $this->post('/reports/sharing/import', ['step' => 'upload', 'document_text' => $json]);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Limits that would be lost');
+        $this->assertResponseContains(
+            'The question &quot;Office&quot; is limited to these departments: Martial Office. '
+            . 'Without a match the limit would be dropped.',
+        );
+        $this->assertResponseContains('id="reports-allow-broader"');
+
+        // Leaving it out without saying so creates nothing, and the page asks again with the choice kept.
+        $this->post('/reports/sharing/import', $confirm);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Match them, or confirm that the wider scope is what you want.');
+        $this->assertResponseContains('Limits that would be lost');
+        $this->assertResponseContains('value="Limited Copy"');
+        $this->assertFalse($forms->exists(['name' => 'Limited Copy']));
+
+        // The choice counts only for the limits the page listed when it was made.
+        $this->assertMatchesRegularExpression(
+            '/name="limits_shown"[^>]*value="([0-9a-f]{64})"/',
+            (string)$this->_response->getBody(),
+        );
+        preg_match('/name="limits_shown"[^>]*value="([0-9a-f]{64})"/', (string)$this->_response->getBody(), $shown);
+        $this->assertResponseNotRegExp('/id="reports-allow-broader"[^>]*checked/');
+        foreach ([[], ['limits_shown' => str_repeat('0', 64)]] as $other) {
+            $this->post('/reports/sharing/import', ['allow_broader' => '1'] + $other + $confirm);
+            $this->assertResponseOk();
+            $this->assertResponseContains('Limits that would be lost');
+            $this->assertResponseNotRegExp('/id="reports-allow-broader"[^>]*checked/');
+            $this->assertFalse($forms->exists(['name' => 'Limited Copy']));
+        }
+
+        // Saying so imports it, with a note of what to check before publishing.
+        $this->post('/reports/sharing/import', ['allow_broader' => '1', 'limits_shown' => $shown[1]] + $confirm);
+        $form = $forms->find()->where(['name' => 'Limited Copy'])->firstOrFail();
+        $this->assertRedirectContains('/reports/forms/view/' . $form->id);
+        $draft = (new FormVersionService())->draft($form);
+        $this->assertSame([], $draft->schema['sections'][0]['fields'][0]['filter']['department_ids']);
+        $this->assertFlashMessage(
+            'The question "Office" is no longer limited (Martial Office had no match). Check it before you publish.',
+        );
+    }
+
     public function testImportRefusesABadFileAndAnUnmanagedDepartment(): void
     {
         $this->authenticateAsSuperUser();

@@ -12,14 +12,23 @@ declare(strict_types=1);
  * @var string|null $selectedLabel Name of the member or gathering already picked.
  * @var string|null $gatheringSearchUrl Search endpoint for gathering pickers.
  * @var string $idPrefix Prefix that keeps control ids unique on the page.
+ * @var bool|null $withheld Whether a sensitive answer is saved that the person filing can't see.
+ * @var bool|null $dependent Whether the question depends on a withheld answer and can't be changed.
+ * @var array<int, array<string, list<string>>>|null $cellMessages Table cell messages by row and column key.
+ * @var int|null $reportBranchId Branch the report is about, for pickers limited to it.
  */
 
+use Reports\Services\FilingControls;
 use Reports\Services\FormSchema;
 
 $selectedLabel ??= null;
+$withheld ??= false;
+$dependent ??= false;
+$cellMessages ??= [];
+$reportBranchId ??= null;
 $key = (string)($field['key'] ?? '');
 $type = (string)($field['type'] ?? '');
-$id = $idPrefix . '-' . str_replace('_', '-', $key);
+$id = FilingControls::id($idPrefix, $key);
 $name = 'answers[' . $key . ']';
 $required = !empty($field['required']) || $type === 'attestation';
 $sensitive = !empty($field['sensitive']);
@@ -29,8 +38,11 @@ $helpId = $help !== '' ? $id . '-help' : null;
 $sensitiveId = $sensitive ? $id . '-sensitive' : null;
 $errorId = $messages ? $id . '-error' : null;
 $describedBy = implode(' ', array_filter([$helpId, $sensitiveId, $errorId]));
-$describedByAttr = $describedBy !== '' ? ' aria-describedby="' . h($describedBy) . '"' : '';
-$describedByAttr .= $messages ? ' aria-invalid="true"' : '';
+// A group is described by its help and its error; `aria-invalid` goes on controls and radio groups only.
+$groupAttr = $describedBy !== '' ? ' aria-describedby="' . h($describedBy) . '"' : '';
+$describedByAttr = $groupAttr . ($messages ? ' aria-invalid="true"' : '');
+// Each choice of a group names the error too, so it is read wherever focus lands in the group.
+$choiceErrorAttr = $errorId !== null ? ' aria-describedby="' . h($errorId) . '"' : '';
 $invalid = $messages ? ' is-invalid' : '';
 $requiredText = $required ? ' <span class="reports-required">' . h(__('(required)')) . '</span>' : '';
 $sensitiveBadge = $sensitive
@@ -72,6 +84,28 @@ $initSelection = $scalar !== '' && in_array($type, FormSchema::PICKER_TYPES, tru
     ])
     : null;
 $pickerAttrs = $initSelection === null ? [] : ['data-ac-init-selection-value' => $initSelection];
+$pickerAttrs += ['describedBy' => $describedBy, 'invalid' => (bool)$messages];
+
+if (($withheld || $dependent) && FormSchema::isInput($type) && $type !== 'data_block') {
+    // No control and no value: saving keeps what is stored (see SubmissionService).
+    ?>
+    <div class="reports-field mb-3" data-field-key="<?= h($key) ?>" data-field-locked>
+        <p class="form-label mb-1">
+            <?= $type === 'attestation' ? nl2br(h((string)($field['statement'] ?? ''))) : h($label) ?>
+            <?= $sensitiveBadge ?>
+        </p>
+        <p class="form-text mt-0 mb-0">
+            <?= $withheld
+                ? __('A sensitive answer is saved here. Only people allowed to see sensitive answers can '
+                    . 'read or change it. It stays as it is when you save or submit.')
+                : __('This question depends on a sensitive answer you can\'t see, so it can\'t be changed '
+                    . 'here. Anything saved for it stays as it is.') ?>
+        </p>
+    </div>
+    <?php
+
+    return;
+}
 
 switch ($type) {
     case 'heading':
@@ -154,8 +188,11 @@ switch ($type) {
         $selected = $isChecklist ? array_map('strval', (array)$value) : [$single];
         ?>
         <div <?= $wrapperAttrs ?>>
-            <fieldset<?= $describedByAttr ?>>
-                <legend class="form-label fs-6"><?= $labelHtml ?></legend>
+            <fieldset<?= $isChecklist
+                ? $groupAttr
+                : ' role="radiogroup" aria-labelledby="' . h($id) . '-legend"' . $describedByAttr
+                    . ($required ? ' aria-required="true"' : '') ?>>
+                <legend class="form-label fs-6" id="<?= h($id) ?>-legend"><?= $labelHtml ?></legend>
                 <?php $i = 0;
                 foreach ($items as $itemValue => $itemLabel) :
                     $itemId = $id . '-' . $i++;
@@ -165,7 +202,8 @@ switch ($type) {
                             id="<?= h($itemId) ?>" name="<?= h($name . ($isChecklist ? '[]' : '')) ?>"
                             value="<?= h((string)$itemValue) ?>" data-answer-for="<?= h($key) ?>"
                             <?= in_array((string)$itemValue, $selected, true) ? ' checked' : '' ?>
-                            <?= !$isChecklist ? $requiredAttr : '' ?>>
+                            <?= !$isChecklist ? $requiredAttr : '' ?>
+                            <?= $choiceErrorAttr . ($isChecklist && $messages ? ' aria-invalid="true"' : '') ?>>
                         <label class="form-check-label" for="<?= h($itemId) ?>"><?= h($itemLabel) ?></label>
                     </div>
                 <?php endforeach; ?>
@@ -195,6 +233,11 @@ switch ($type) {
     case 'member':
     case 'gathering':
         $url = $type === 'member' ? $this->Url->build('/members/auto-complete') : $gatheringSearchUrl;
+        $ownBranchOnly = $type === 'gathering' && !empty($field['filter']['same_branch']);
+        if ($ownBranchOnly && $url !== null && $reportBranchId !== null) {
+            // The picker offers only gatherings of the report's branch, as the server checks.
+            $url .= (str_contains($url, '?') ? '&' : '?') . 'branch=' . (int)$reportBranchId;
+        }
         ?>
         <div <?= $wrapperAttrs ?>>
             <?php if ($url === null) : ?>
@@ -236,11 +279,7 @@ switch ($type) {
                 'label' => $pickerLabel,
                 'required' => $required,
                 'allowOtherValues' => false,
-                'additionalAttrs' => [
-                    'idPrefix' => $id,
-                    'data-answer-picker' => $key,
-                    'describedBy' => $describedBy,
-                ] + $pickerAttrs,
+                'additionalAttrs' => ['idPrefix' => $id, 'data-answer-picker' => $key] + $pickerAttrs,
             ]) ?>
             <?= $extras() ?>
         </div>
@@ -253,7 +292,10 @@ switch ($type) {
         $maxRows = isset($field['max_rows']) ? (int)$field['max_rows'] : null;
         $rows = is_array($value) ? array_values(array_filter($value, 'is_array')) : [];
         $rows = array_pad($rows, $minRows, []);
-        $rowArgs = ['field' => $field, 'columns' => $columns, 'id' => $id, 'name' => $name, 'key' => $key];
+        $rowArgs = [
+            'field' => $field, 'columns' => $columns, 'id' => $id, 'name' => $name, 'key' => $key,
+            'idPrefix' => $idPrefix,
+        ];
         ?>
         <div <?= $wrapperAttrs ?> data-min-rows="<?= $minRows ?>"
             <?= $maxRows !== null ? ' data-max-rows="' . $maxRows . '"' : '' ?>
@@ -263,7 +305,7 @@ switch ($type) {
             data-text-remove="<?= h(__('Remove row {0}', '{n}')) ?>"
             data-text-added="<?= h(__('Row {0} added to {1}.', '{n}', $label)) ?>"
             data-text-removed="<?= h(__('Row {0} removed from {1}.', '{n}', $label)) ?>">
-            <fieldset<?= $describedByAttr ?>>
+            <fieldset<?= $groupAttr ?>>
                 <legend class="form-label fs-6"><?= $labelHtml ?></legend>
                 <div class="table-responsive">
                     <table class="table table-sm align-middle mb-2">
@@ -287,6 +329,7 @@ switch ($type) {
                                     'row' => (string)$index,
                                     'number' => (string)($index + 1),
                                     'values' => $row,
+                                    'cellMessages' => $cellMessages[$index] ?? [],
                                 ]) ?>
                             <?php endforeach; ?>
                         </tbody>
@@ -302,8 +345,8 @@ switch ($type) {
                 <p class="form-text mb-2" data-reports-form-empty<?= $rows ? ' hidden' : '' ?>>
                     <?= h(__('No rows yet.')) ?>
                 </p>
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-action="reports-form#addRow"
-                    data-reports-form-add-row>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="<?= h($id) ?>-add"
+                    data-action="reports-form#addRow" data-reports-form-add-row<?= $choiceErrorAttr ?>>
                     <?= h(__('Add row to {0}', $label)) ?>
                 </button>
                 <?= $extras() ?>

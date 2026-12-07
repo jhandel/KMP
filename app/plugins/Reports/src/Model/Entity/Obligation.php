@@ -24,7 +24,7 @@ use Cake\I18n\DateTime;
  * @property \Cake\I18n\Date|null $period_end
  * @property \Cake\I18n\DateTime $opens_at
  * @property \Cake\I18n\DateTime $due_at
- * @property string $status
+ * @property string $status One of the `STATUS_` constants.
  * @property int|null $submission_id
  * @property int|null $excused_by
  * @property string|null $excused_reason
@@ -49,11 +49,27 @@ class Obligation extends BaseEntity
     public const STATUS_CANCELLED = 'cancelled';
 
     /**
+     * The exception: the report was filed, returned for changes, and then removed whole before it was sent
+     * again. Nothing more can be filed, so it is neither filed nor overdue. Set only by `RetentionService`
+     * and by the two places that expect an obligation again (`ObligationService::reinstate`, `TriggerSync`).
+     */
+    public const STATUS_REPORT_REMOVED = 'report_removed';
+
+    /**
      * Whether a report can still be filed or changed for this obligation.
      */
     public function acceptsFiling(): bool
     {
         return in_array($this->status, [self::STATUS_UPCOMING, self::STATUS_OPEN], true);
+    }
+
+    /**
+     * Whether the report's opening time has come. Nobody files or drafts a report before it; excusing and
+     * other oversight don't depend on it.
+     */
+    public function hasOpened(?DateTime $now = null): bool
+    {
+        return $this->opens_at !== null && $this->opens_at <= ($now ?? DateTime::now());
     }
 
     /**

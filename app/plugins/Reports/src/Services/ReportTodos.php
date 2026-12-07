@@ -7,6 +7,7 @@ use App\Model\Entity\ActionItem;
 use App\Services\ActionItems\ActionItemService;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Reports\Model\Entity\Obligation;
+use Reports\Model\Table\ObligationsTable;
 
 /**
  * To-dos for scheduled and triggered reports, through the core ActionItems service (design section 10).
@@ -116,14 +117,29 @@ final class ReportTodos
     }
 
     /**
-     * Reopen the to-do after a report is returned.
+     * Reopen the to-do after a report is returned or an excuse is undone.
+     *
+     * This runs after the change that asked for it has been saved, so the obligation may have moved on in
+     * between: excused, or its returned report removed. The obligation's row is locked and read again, and
+     * the to-do is reopened only while the report is still expected. Whatever closes the obligation next
+     * waits for the lock and then finds the to-do open, so it can cancel it.
      */
     public function reopen(int $obligationId, int $actorId): void
     {
-        $item = $this->item($obligationId);
-        if ($item !== null && $item->status !== ActionItem::STATUS_OPEN) {
-            $this->items->reopen((int)$item->id, $actorId, __('Report returned for changes.'), false);
-        }
+        $obligations = $this->fetchTable('Reports.Obligations');
+        assert($obligations instanceof ObligationsTable);
+        $obligations->getConnection()->transactional(function () use ($obligations, $obligationId, $actorId): bool {
+            $obligation = $obligations->lock($obligationId);
+            if ($obligation === null || $obligation->status !== Obligation::STATUS_OPEN) {
+                return true;
+            }
+            $item = $this->item($obligationId);
+            if ($item !== null && $item->status !== ActionItem::STATUS_OPEN) {
+                $this->items->reopen((int)$item->id, $actorId, __('Report returned for changes.'), false);
+            }
+
+            return true;
+        });
     }
 
     /**

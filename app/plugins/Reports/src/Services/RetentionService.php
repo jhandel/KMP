@@ -7,13 +7,20 @@ use Cake\I18n\DateTime;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Cake\ORM\Query\SelectQuery;
 use Reports\Model\Entity\Form;
+use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Submission;
+use Reports\Model\Table\ObligationsTable;
+use Reports\Model\Table\SubmissionsTable;
 
 /**
  * Retention of submitted report data (design section 11). A form keeps its reports for a number of months
  * from submission, and any section can have a shorter period. When a period ends the data is removed and
  * the removal recorded in `reports_submission_removals`; a bare record of the report always stays, so
  * compliance history still shows it was filed. Nothing is removed until a form has a period.
+ *
+ * One case is an exception: a report removed whole while it is returned to its filer can never be sent again,
+ * so its obligation would stay overdue for good. It moves to `Obligation::STATUS_REPORT_REMOVED` instead and
+ * its to-do is cancelled (`returnedReportRemoved()` is the test for it).
  *
  * Retention is stored on the form as `{"report": months|null, "sections": {"<section key>": months}}`.
  */
@@ -150,6 +157,10 @@ final class RetentionService
      * Remove one section's answers from a submitted report and its revision history, with the saved values
      * and references of the section's data blocks.
      *
+     * The report's row is locked and read again first, so a save or resubmission running at the same moment
+     * either finishes before the removal (and loses the section with it) or starts after it (and finds the
+     * removal recorded).
+     *
      * @return bool False when the report is a draft, has no such section, or it was already removed.
      */
     public function removeSection(
@@ -160,72 +171,62 @@ final class RetentionService
         ?string $note = null,
         ?DateTime $now = null,
     ): bool {
-        if ($submission->submitted_at === null || $this->isRemoved((int)$submission->id, $sectionKey)) {
-            return false;
-        }
-        $schema = (array)$this->fetchTable('Reports.FormVersions')->get($submission->form_version_id)->schema;
-        $keys = [];
-        $blockKeys = [];
-        $found = false;
-        foreach ((array)($schema['sections'] ?? []) as $section) {
-            if (is_array($section) && ($section['key'] ?? null) === $sectionKey) {
-                $found = true;
-            }
-        }
-        foreach (FormSchema::fields($schema) as $entry) {
-            $key = $entry['field']['key'] ?? null;
-            if ($entry['section_key'] !== $sectionKey || !is_string($key)) {
-                continue;
-            }
-            $keys[] = $key;
-            if (($entry['field']['type'] ?? null) === FormSchema::DATA_BLOCK) {
-                $blockKeys[] = $key;
-            }
-        }
-        if (!$found) {
-            return false;
-        }
-
         $submissions = $this->fetchTable('Reports.Submissions');
-        $submissions->getConnection()->transactional(function () use (
+        assert($submissions instanceof SubmissionsTable);
+
+        return (bool)$submissions->getConnection()->transactional(function () use (
             $submissions,
             $submission,
             $sectionKey,
-            $keys,
-            $blockKeys,
             $reason,
             $actorId,
             $note,
             $now,
-        ): void {
+        ): bool {
+            $fresh = $submissions->lock((int)$submission->id);
+            if ($fresh === null || $fresh->submitted_at === null || $this->isRemoved((int)$fresh->id, $sectionKey)) {
+                return false;
+            }
+            $schema = (array)$this->fetchTable('Reports.FormVersions')->get($fresh->form_version_id)->schema;
+            if (!in_array($sectionKey, self::sectionKeys($schema), true)) {
+                return false;
+            }
+            $keys = self::keysIn($schema, [$sectionKey]);
             $drop = array_flip($keys);
-            $submission->patch(['answers' => array_diff_key((array)$submission->answers, $drop)], ['guard' => false]);
-            $submissions->saveOrFail($submission);
+            $fresh->patch(['answers' => array_diff_key((array)$fresh->answers, $drop)], ['guard' => false]);
+            $submissions->saveOrFail($fresh);
             $revisions = $this->fetchTable('Reports.SubmissionRevisions');
             $withAnswers = $revisions->find()
-                ->where(['submission_id' => $submission->id, 'answers IS NOT' => null])
+                ->where(['submission_id' => $fresh->id, 'answers IS NOT' => null])
                 ->all();
             foreach ($withAnswers as $revision) {
                 $revision->patch(['answers' => array_diff_key((array)$revision->answers, $drop)], ['guard' => false]);
                 $revisions->saveOrFail($revision);
             }
-            if ($blockKeys !== []) {
+            if ($keys !== []) {
                 foreach (['Reports.SubmissionReferences', 'Reports.SubmissionValues'] as $table) {
                     $this->fetchTable($table)->deleteAll([
-                        'submission_id' => $submission->id,
-                        'field_key IN' => $blockKeys,
+                        'submission_id' => $fresh->id,
+                        'field_key IN' => $keys,
                     ]);
                 }
             }
-            $this->record((int)$submission->id, $sectionKey, $reason, $actorId, $note, $now);
-        });
+            $this->record((int)$fresh->id, $sectionKey, $reason, $actorId, $note, $now);
+            $submission->set('answers', $fresh->answers);
+            $submission->setDirty('answers', false);
 
-        return true;
+            return true;
+        });
     }
 
     /**
      * Remove everything a submitted report holds except the bare record: answers, revisions, saved values,
-     * references and view log.
+     * references and view log. Afterwards the report can't be returned, changed or sent again
+     * (`SubmissionService`), so nothing is ever put back.
+     *
+     * The obligation's row is locked first and then the report's, the order every writer uses. A report that
+     * is returned to its filer at that moment leaves an obligation nobody can file for any more: it moves to
+     * `Obligation::STATUS_REPORT_REMOVED` and its to-do is cancelled.
      *
      * @return bool False when the report is a draft or was already removed.
      */
@@ -235,21 +236,45 @@ final class RetentionService
         ?int $actorId = null,
         ?string $note = null,
         ?DateTime $now = null,
+        ?ReportTodos $todos = null,
     ): bool {
-        if ($submission->submitted_at === null || $this->isRemoved((int)$submission->id, null)) {
-            return false;
-        }
         $submissions = $this->fetchTable('Reports.Submissions');
-        $submissions->getConnection()->transactional(function () use (
+        assert($submissions instanceof SubmissionsTable);
+        $obligations = $this->fetchTable('Reports.Obligations');
+        assert($obligations instanceof ObligationsTable);
+        $closed = null;
+
+        $removed = (bool)$submissions->getConnection()->transactional(function () use (
             $submissions,
+            $obligations,
             $submission,
             $reason,
             $actorId,
             $note,
             $now,
-        ): void {
-            $submission->patch(['answers' => []], ['guard' => false]);
-            $submissions->saveOrFail($submission);
+            &$closed,
+        ): bool {
+            $obligation = $submission->obligation_id === null
+                ? null
+                : $obligations->lock((int)$submission->obligation_id);
+            $fresh = $submissions->lock((int)$submission->id);
+            if ($fresh === null || $fresh->submitted_at === null || $this->isRemoved((int)$fresh->id, null)) {
+                return false;
+            }
+            if (
+                $fresh->status === Submission::STATUS_RETURNED
+                && $obligation !== null
+                && (int)$fresh->obligation_id === (int)$obligation->id
+                && $obligation->acceptsFiling()
+            ) {
+                $obligations->updateAll(
+                    ['status' => Obligation::STATUS_REPORT_REMOVED],
+                    ['id' => $obligation->id],
+                );
+                $closed = (int)$obligation->id;
+            }
+            $fresh->patch(['answers' => []], ['guard' => false]);
+            $submissions->saveOrFail($fresh);
             $tables = [
                 'Reports.SubmissionRevisions',
                 'Reports.SubmissionReferences',
@@ -257,12 +282,125 @@ final class RetentionService
                 'Reports.ViewLog',
             ];
             foreach ($tables as $table) {
-                $this->fetchTable($table)->deleteAll(['submission_id' => $submission->id]);
+                $this->fetchTable($table)->deleteAll(['submission_id' => $fresh->id]);
             }
-            $this->record((int)$submission->id, null, $reason, $actorId, $note, $now);
-        });
+            $this->record((int)$fresh->id, null, $reason, $actorId, $note, $now);
+            $submission->set('answers', []);
+            $submission->setDirty('answers', false);
 
-        return true;
+            return true;
+        });
+        if ($closed !== null) {
+            ($todos ?? new ReportTodos())->cancel($closed, $actorId ?? 0, __('Report removed.'));
+        }
+
+        return $removed;
+    }
+
+    /**
+     * Whether an obligation's report was returned to its filer and then removed whole, so it can never be
+     * sent again. Whoever expects such an obligation again (undoing an excuse, a gathering that is back on)
+     * sets `Obligation::STATUS_REPORT_REMOVED` instead of opening it.
+     */
+    public function returnedReportRemoved(int $obligationId): bool
+    {
+        return $this->fetchTable('Reports.Submissions')->exists([
+            'Submissions.obligation_id' => $obligationId,
+            'Submissions.status' => Submission::STATUS_RETURNED,
+            'Submissions.id IN' => $this->removedIds(null),
+        ]);
+    }
+
+    /**
+     * Ids of the reports that were removed whole, for leaving them out of lists of reports someone can
+     * still work on and for marking them in lists of reports.
+     */
+    public function wholeRemovedIds(): SelectQuery
+    {
+        return $this->removedIds(null);
+    }
+
+    /**
+     * What has been removed from a report. Every writer of answers, revisions and saved block values asks
+     * this after locking the report, so a removal is never undone.
+     *
+     * @return array{whole: bool, sections: list<string>} Whether the whole report was removed, and the keys of
+     *     removed sections.
+     */
+    public function removed(int $submissionId): array
+    {
+        $found = $this->removedFor([$submissionId])[$submissionId] ?? [];
+
+        return ['whole' => $found === true, 'sections' => $found === true ? [] : $found];
+    }
+
+    /**
+     * What has been removed from several reports: section keys by report id, or `true` when the whole
+     * report was removed. Reports with no removal are left out.
+     *
+     * @param list<int> $submissionIds
+     * @return array<int, list<string>|true>
+     */
+    public function removedFor(array $submissionIds): array
+    {
+        if ($submissionIds === []) {
+            return [];
+        }
+        $rows = $this->fetchTable('Reports.SubmissionRemovals')->find()
+            ->select(['submission_id', 'section_key'])
+            ->where(['submission_id IN' => $submissionIds])
+            ->orderBy(['id' => 'ASC'])
+            ->enableHydration(false)
+            ->all();
+        $removed = [];
+        foreach ($rows as $row) {
+            $id = (int)$row['submission_id'];
+            if ($row['section_key'] === null) {
+                $removed[$id] = true;
+            } elseif (($removed[$id] ?? []) !== true && !in_array($row['section_key'], $removed[$id] ?? [], true)) {
+                $removed[$id][] = (string)$row['section_key'];
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
+     * Keys of every question and data block in the given sections of a schema.
+     *
+     * @param array<string, mixed> $schema Version schema.
+     * @param list<string> $sectionKeys
+     * @return list<string>
+     */
+    public static function keysIn(array $schema, array $sectionKeys): array
+    {
+        $keys = [];
+        foreach (FormSchema::fields($schema) as $entry) {
+            $key = $entry['field']['key'] ?? null;
+            if (is_string($key) && in_array($entry['section_key'], $sectionKeys, true)) {
+                $keys[] = $key;
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Keys of a schema's sections.
+     *
+     * @param array<string, mixed> $schema Version schema.
+     * @return list<string>
+     */
+    private static function sectionKeys(array $schema): array
+    {
+        $keys = [];
+        foreach ((array)($schema['sections'] ?? []) as $section) {
+            if (is_array($section) && is_string($section['key'] ?? null)) {
+                $keys[] = $section['key'];
+            }
+        }
+
+        return $keys;
     }
 
     /**

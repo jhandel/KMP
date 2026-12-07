@@ -288,6 +288,15 @@ class OfficersTable extends BaseTable
                 if (!$officer->get('is_emergency_replacement')) {
                     return true;
                 }
+                // The office's setting governs making an ER: a new assignment, or one turned into an ER or
+                // moved to another office. An ER that already exists must still be released, expired or
+                // replaced after the office stops allowing new ones.
+                $making = $officer->isNew()
+                    || $officer->isDirty('is_emergency_replacement')
+                    || $officer->isDirty('office_id');
+                if (!$making) {
+                    return true;
+                }
 
                 return $this->Offices->exists([
                     'Offices.id' => (int)$officer->get('office_id'),

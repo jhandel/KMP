@@ -115,7 +115,7 @@ reports_obligations     id, form_id, schedule_id | trigger_id,
                         office_id, branch_id (the office the report belongs to),
                         warrant_period_id (per-warrant-period cadence only),
                         period_start, period_end, opens_at, due_at,
-                        status (upcoming|open|submitted|excused|cancelled),
+                        status (upcoming|open|submitted|excused|cancelled|report_removed),
                         submission_id, excused_by, excused_reason
 reports_submissions     id, form_id, form_version_id,
                         obligation_id (null for unprompted ad hoc),
@@ -135,12 +135,17 @@ reports_submission_references
                         Officers.Officers, Members), entity_id, position
 reports_submission_values
                         id, submission_id, field_key, entity_type, entity_id (null for block totals),
+                        position (the row the value belongs to; one record can fill several rows),
                         name (e.g. waiver_status, count, count_by:waiver_status), value (jsonb)
 reports_submission_recipients
-                        id, submission_id, reason (owning|upline|extra|conditional|submitter),
-                        office_id, branch_id, member_id, fixed_address (only for fixed mailboxes)
+                        id, submission_id, event (submitted|returned|shared),
+                        reason (owning|upline|extra|conditional|submitter|added),
+                        office_id, branch_id, member_id, fixed_address (only for fixed mailboxes),
+                        emailed (false for an office that had no address)
+reports_submission_shares
+                        id, submission_id, member_id, added_by, created (members told about the report)
 reports_submission_revisions
-                        id, submission_id, revision, action (submitted|returned|resubmitted|corrected),
+                        id, submission_id, revision, action (submitted|returned|reopened|resubmitted|corrected),
                         answers (jsonb), comment, actor_member_id, created
 reports_view_log        id, submission_id, member_id, viewed_at, showed_sensitive
 reports_submission_removals
@@ -158,7 +163,7 @@ All tables also carry the standard created, modified, created_by and modified_by
 - **Late is derived:** an obligation is *overdue* when it is open past `due_at`, and a submission is *late* when `submitted_at` is after `due_at`. Neither is a stored status, so "missing" and "filed late" stay distinct.
 - **Owning office:** scheduled obligations belong to the schedule's office at each branch. Catalog and triggered reports get theirs from `route_to` or the trigger (section 12).
 - **Drafts:** saved server-side so an officer can come back to a long report.
-- **Returned and history:** an upline can return a report with a comment, which reopens its obligation. The officer resubmits the same submission. Each submit, return and correction writes a row to `reports_submission_revisions`, because KMP has no general tenant audit log.
+- **Returned and history:** an upline can return a report with a comment, which reopens its obligation. The officer resubmits the same submission. Someone who files the report can also take it back to change it, by reopening its to-do (decision 31): it then reads as returned, without a comment or an email. Each submit, return, reopening and correction writes a row to `reports_submission_revisions`, because KMP has no general tenant audit log.
 - **Reviewed:** an upline can mark a submission reviewed. It is a simple acknowledgement, not an approval step.
 - **View log:** reads that show sensitive answers are recorded in `reports_view_log`.
 - **Retention:** each form carries a retention policy for the whole report and for individual sections. What has been removed, and when, is recorded in `reports_submission_removals` (section 11).
@@ -341,7 +346,7 @@ An upline or admin can also exempt a branch from a schedule, with a reason and a
 **Other rules**
 
 - **Mid-period changes:** the obligation belongs to the office, so whoever holds it when it opens gets the to-do. Someone who held the office during the period can still file that period's report (section 9).
-- **Excusing:** an upline or admin can excuse a single obligation with a reason, from the compliance view. Excusing cancels the to-do; undoing it brings the report and its to-do back.
+- **Excusing:** an upline or admin can excuse a single obligation with a reason, from the compliance view. Excusing cancels the to-do; undoing it brings the report and its to-do back, unless the report filed for it was removed while returned (section 11).
 - **Schedule edits:** changing a schedule affects obligations that have not opened yet. Open and submitted ones keep their dates.
 
 ## 9. Who can submit
@@ -418,7 +423,8 @@ Appointments and releases are recorded like other officer changes.
 - **Scheduled to-dos use the existing office lookup.** My To-Dos first filters on a stored lookup, and a plain dynamic assignee matches nobody. Each obligation is materialized with `assignee_config {kind: 'office', source_id: <office>}` and the obligation's branch. Whoever holds that office at that branch sees it, which covers the officer and the ER and stays fast with hundreds of open items.
 - **Who gets one:** scheduled to-dos go only to the officer and the ER. Deputies, past holders and stand-ins see the obligation on a "Reports I can file" page but get no to-do. A vacant office without an ER has no one to give the to-do to, so the obligation shows in the uplines' compliance view instead.
 - **Shared to-dos for triggered reports:** everyone responsible shares one to-do (section 12). They are matched through an action-item delegation provider whose candidate check is a cheap lookup on the responsible-staff table, because it runs for every member's badge count. Staff entries with no linked member can't get a to-do. If nobody responsible has an account, the to-do goes to the owning office.
-- **Completing:** the to-do links to the report form; it isn't completed from the to-do pop-up. A completion provider refuses completion without a submitted report. Submitting completes the item on behalf of whoever filed (deputies and stand-ins aren't assignees), and excusing cancels it. A returned report reopens it.
+- **Completing:** filing the report is the only way to complete the to-do. **Complete** on the To-Dos page, and **Mark complete** on the phone page, open the report form for a member who can file it; there is no "mark complete" pop-up for a report. A completion provider refuses completion without a submitted report, for admins too. Submitting completes the item on behalf of whoever filed (deputies and stand-ins aren't assignees), and excusing cancels it. A returned report reopens it.
+- **Reopening:** the to-do is never open while its report counts as filed. **Reopen** on the completed to-do of a filed report takes the report back for changes, for a member who can file it; the pop-up says so before they confirm. The to-do of an excused report, or of one that can't be filed again, can't be reopened by hand (decision 31).
 - **Core changes this needs:** the To-Dos page only knows how to title and link award bestowals. It gains a small per-type descriptor, so a report to-do shows "Local Chatelaine Report, March — Barony of X" with a link. Report to-dos are non-gating.
 
 **Office notifications** go to the office's address:
@@ -431,9 +437,11 @@ Appointments and releases are recorded like other officer changes.
 | Obligation opens | Office address |
 | Each reminder day | Office address |
 | Overdue | Office address, with a copy to the direct upline office's address |
-| Submitted | Submitter, the owning office address, the direct upline office, and the schedule's or form's extra recipients, straight away. Higher uplines follow the `upline_notice` setting. |
-| Returned | Submitter and office address |
+| Submitted | Submitter, the owning office address, the direct upline office, the schedule's or form's extra recipients, and the members the report's people chose to tell, straight away. Higher uplines follow the `upline_notice` setting. |
+| Returned | Submitter and office address. The email says who returned it and links to the report; what the reviewer wrote is read there, not in the email. |
 
+- **A vacant office above:** the direct upline is the nearest office above that has an address to write to. A vacant office with no address of its own is passed over for the next one up, for the submitted email and the overdue copy alike, so a report never goes unheard above its own office. Offices above that one get the digest.
+- **Telling other members:** the filer can list members to tell on the filing page, and after the report is submitted the filer, anyone who can file it, the owning office and the officers above can tell one more or take one off, on the report page. Each gets the submitted email and can read the report (section 11). At most 20 members per report.
 - **Upline volume:** a kingdom officer sits above every local office, so an email for each report would mean dozens a month. Uplines above the direct one get a **daily digest** by default ("7 new reports, 3 overdue", with links). A schedule can set `upline_notice` to `immediate`, `digest` or `none`. Every upline can always read the reports in KMP (section 11).
 - **Extra recipients:** this replaces FormCraft's per-branch rules. Each entry is one of:
   - an office plus a branch resolution, which reproduces "Baron and Baroness of the branch or of the parent barony" and "Prince and Princess when the branch is in Vindheim":
@@ -444,16 +452,16 @@ Appointments and releases are recorded like other officer changes.
   - a fixed address, such as a waivers mailbox;
   - a conditional entry. Conditions can test an answer ("when `injuries` = yes, notify the Crown offices"), the owning office's branch type ("when the owning office is regional or kingdom level, notify the Crown"), or whether the branch is under a given branch ("when in Vindheim").
 - **Show recipients before submitting:** the form lists who will receive it, resolved live from the current answers with the same logic as the designer's routing tester. Fixed addresses show their office name. This keeps FormCraft's "this will be sent to" lines without hand-maintained text.
-- **Recipient record:** who was notified is saved as references (office, branch, member, or a fixed mailbox) in `reports_submission_recipients`.
+- **Recipient record:** who was notified is saved as references (office, branch, member, or a fixed mailbox) in `reports_submission_recipients`, with whether an email went out. The report page lists them under **Who was told**.
 - **Late and missing reports:**
   - overdue emails as above;
-  - overdue, late and excused reports in the uplines' compliance view;
+  - overdue, late and excused reports in the uplines' compliance view, and reports removed while returned as their own exception (section 11);
   - a "reports overdue" badge on the officer roster and the officer record;
   - when the officer's warrant comes up for renewal, a warning listing missed reports for the approver. Renewal is not blocked.
 - **Mail delivery:**
   - All mail goes through `QueuedMailerAwareTrait`, one queued message per recipient, because the template mailer takes a single recipient.
   - New email templates (`report-open`, `report-reminder`, `report-overdue`, `report-submitted`, `report-returned`, `report-digest`) are seeded into each kingdom by migration. The mailer throws when a template is missing or switched off, so the generator skips and logs that case.
-  - Submission emails link to the report in KMP and never carry the answers. Sensitive answers are never sent by email.
+  - Submission emails link to the report in KMP and never carry the answers. Sensitive answers are never sent by email. Reading a report always needs a KMP account that may read it: a fixed mailbox gets the notice, and whoever opens the link signs in.
   - Training kingdoms copy fixed mailboxes along with the rest of the configuration. Whether that mail is delivered depends on the training kingdom's own mail settings.
 
 ## 11. Visibility and privacy
@@ -464,6 +472,10 @@ A member can view a submission when any of these is true:
 2. They can work with the owning office at the owning branch under the existing Officers rule, `officesMemberCanWork`. That rule already combines the holder of the office (including its ER), its deputies, and every office above it in the reporting tree. It also applies the reporting-tree permission, that permission's branch scope, and warrant validity. Reports reuse it and do not add a second definition of "upline". Successors are covered because the rule looks at who holds the office now.
 3. The form allows stewards (`steward_can_view`) and they are a steward of the report's gathering. For example, activity reports might allow it and injury reports not.
 4. They hold a new `Can View All Submitted Reports` permission in a branch scope that covers the submission's branch. This is for kingdom admins.
+5. The report was sent to an office they hold now: every office recorded as a recipient of the submitted report, which adds the form's and schedule's extra recipients such as the Baron and Baroness. Being emailed about a report always comes with being able to open it.
+6. Someone who may share the report chose to tell them (section 10).
+
+Readers under 5 and 6 read the report while it is submitted. They never see a draft, a report that is back with the filer for changes (they read it again once it is sent back in, and are emailed then), or sensitive answers, and they can't share, return, review or file it.
 
 The existing statistics-page permissions (renamed to "... Analytics" in section 13) grant nothing here.
 
@@ -476,6 +488,7 @@ The existing statistics-page permissions (renamed to "... Analytics" in section 
 **Sensitive answers**
 
 - Answers to fields marked `sensitive` are shown only to the filer and to viewers who hold `Can View Sensitive Report Fields` in scope.
+- The filer's own access holds while they are the only member who has submitted the report. When someone else corrects and resubmits a returned report (a successor, an ER, a stand-in), the earlier filer's sensitive answers stay hidden from them on the filing page and the report page: the page says an answer is saved there, questions that depend on it are locked, and saving keeps what is stored.
 - They are left out of grid search, sorting and filtering, CSV export, emails, and the answer columns of `reports.child_submissions`, so their values can't be inferred from result counts.
 - Each read that shows them is recorded in `reports_view_log`.
 
@@ -501,6 +514,8 @@ Reports, and sections of reports, have retention policies.
 - **How it runs:** the hourly generator applies the policies daily. Each removal is recorded in `reports_submission_removals`.
 - **Changing a policy:** shortening a period affects reports already filed, so the designer shows how many reports would lose data before the change is saved. Changing a retention policy needs the Global `Manage Report Forms` grant.
 - **Manual removal:** a holder of a new `Can Remove Report Data` permission can remove a section or a whole report early, with a reason. This is also recorded.
+- **Removal is final:** a removed section is not asked again when the report is returned, and nothing posted for it is stored in the report, its revisions or its data block snapshot. A report removed whole can't be edited, returned or reviewed; its bare record stays.
+- **Removed while returned:** a report that is removed whole while it is returned to its filer can never be sent again. Its obligation is noted as an exception, `report_removed`, shown as "Removed while returned" in the compliance view with its own tab and count. It is not overdue, late or filed: the to-do is cancelled, no reminders or overdue notices go out, and the roster badge and warrant warning leave it out. The report itself reads "Returned, then removed" and is no longer offered to its filer. The state is final. An excused or cancelled obligation keeps its state when its returned report is removed, and becomes `report_removed` if the excuse is undone or the gathering comes back.
 - **Backups:** removed data can still exist in backups until those age out. Restoring a backup re-runs the retention job.
 - **The periods themselves are not decided yet** (section 15). The mechanism ships with no default period, so nothing is removed until a kingdom sets one.
 
@@ -721,6 +736,10 @@ Decided on 2026-12-05:
 | 24 | Phase 6 scope | Decided 2026-12-06. Starter data blocks follow the report's own office (`own_deputies`, `reports_to_own_office`) and never name ids, so the same files load into any kingdom; activity-specific blocks are added per kingdom in the designer. Starter forms carry no schedules: office names and due days are each kingdom's, so Ansteorra's are in the cutover plan and entered in the designer. A new schedule no longer backfills a period that fell due more than 35 days ago. The Herald Department and Special or Cultural A&S reports stay in FormCraft until their departments decide how they are filed. |
 | 26 | Phase 8 scope | Decided 2026-12-06. Responsibilities are core rows in `gathering_responsibilities` (a staff entry to an activity at the gathering or to a scheduled entry, removed with either), and sponsors are `gatherings_gathering_activities.sponsoring_branch_id`. Naming a sponsor needs activity rights at that branch (`GatheringActivityPolicy::canSponsor`): the activity's own assignment rules there, or edit rights for a gathering there. Cloning a gathering copies neither. A trigger picks gathering activities by name or by type, excludes gathering types, and lists offices per activity plus default offices, tried in order at the sponsor (or the host) and each branch above; one report per gathering uses the host and the default offices. Obligations record the gathering and the branch that ran the activity (`gathering_id`, `anchor_branch_id`); a per-activity obligation keeps the catalog activity id, so its name survives the activity's removal. The gathering tables reconcile obligations in a savepoint after every change, and the hourly generator does the same; nothing is replayed. A cancelled or deleted gathering cancels unfiled obligations (cancelled reports leave compliance) and un-cancelling restores them; an activity removed before the gathering ends removes its report, and after it ends the report is still due; a new sponsor or office re-routes reports not yet filed; dates move only before a report opens. Triggered reports get the open email (also to responsible staff) and the overdue email, no reminders. Responsible staff share the to-do, falling back to the officer and ER, and who is responsible is looked up each time. Uplines can file these reports but My Reports doesn't list them for uplines. Starter forms carry no triggers, because gathering activities are named differently in each kingdom. A catalog report's activity picker, which would anchor it at the sponsor, waits. |
 | 27 | Phase 9 scope | Decided 2026-12-06. A shared form document is a starter form file plus a `format` marker, with names in place of ids under the same keys; one class (`FormReferences`) knows every place a document holds a reference, and export, import, starter forms and the library all use it. A template stores that whole document rather than separate `schema` and `defaults` columns, and is republished in place with its version raised instead of keeping old versions. Imported schedules and triggers arrive switched off, retention is not shared (it is each kingdom's policy), and schedule dates stay behind. The library lives in the platform database; tenant pages read it directly and treat it as empty when it can't be reached. The template list shows only templates platform admins published, and kingdom submissions wait for a platform admin. |
+| 28 | Returned report removed whole | Decided 2026-12-07. When retention or an early removal takes a whole report while it is returned to its filer, the obligation is noted as an exception state (`report_removed`, "Removed while returned") instead of staying overdue or counting as filed (section 11). |
+| 29 | Telling people about a report | Decided 2026-12-07. Everyone a submitted report is sent to can read it in KMP: holders of each office recorded as a recipient, and members the report's people chose to tell (`reports_submission_shares`, up to 20, added on the filing page or afterwards on the report page by the filer, anyone who can file it, the owning office or the officers above). They read it without sensitive answers and can't pass it on. Emails say only that a report was filed and link to it; nothing a report says is ever emailed, and reading needs a KMP account. A vacant office above is passed over for the next office up that has an address. |
+| 30 | Reviewer's comment stays out of email | Decided 2026-12-07. The `report-returned` email says a report was returned and links to it. What the reviewer wrote is free text about the report, so it is read on the report in KMP, signed in, like the answers. The notifier no longer has the comment, and migration `20261211010000` takes it out of the template and its variables. |
+| 31 | Filer takes a report back | Decided 2026-12-07. Reopening the to-do of a filed report takes the report back for changes (`SubmissionService::takeBack`, through the to-do's lifecycle provider), for a member who can file it. The report reads as returned with a `reopened` history row: the obligation is open again, any review is cleared, readers it was sent to lose access until it is resubmitted, and nobody is emailed. Resubmitting sets a new submitted time, so a report reopened after its due date is filed late. An officer above who can't file it returns it from the report page instead. |
 
 Open:
 

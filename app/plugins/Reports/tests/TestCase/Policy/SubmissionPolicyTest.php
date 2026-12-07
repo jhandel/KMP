@@ -19,7 +19,10 @@ use Reports\Services\DataBlockSnapshot;
 use Reports\Services\FormVersionService;
 use Reports\Services\ObligationService;
 use Reports\Services\ReportEligibilityService;
+use Reports\Services\ReportNotifier;
+use Reports\Services\ReportSharing;
 use Reports\Services\SubmissionAnswers;
+use Reports\Services\SubmissionConflictException;
 use Reports\Services\SubmissionService;
 
 /**
@@ -296,6 +299,125 @@ class SubmissionPolicyTest extends BaseTestCase
         $this->assertNull($withheld['value']);
         $shown = $this->answerItem($answers->forReading($schema, $submission->answers, true), 'concerns');
         $this->assertSame('A private matter', $shown['value']);
+    }
+
+    public function testAMemberToldAboutAReportReadsItButCanNotPassItOn(): void
+    {
+        $submission = $this->submitted(self::ELFSEA, self::ELFSEA_SENESCHAL);
+        $policy = new SubmissionPolicy();
+        $service = new SubmissionService();
+        $filer = $this->identity(self::ELFSEA_SENESCHAL);
+        $agatha = self::TEST_MEMBER_AGATHA_ID;
+
+        $this->assertFalse($policy->canView($this->identity($agatha), $submission));
+        $this->assertTrue($policy->canShare($filer, $submission));
+        $this->assertTrue($policy->canShare($this->identity(self::CAROLINE), $submission), 'The office above can.');
+        $this->assertFalse($policy->canShare($this->identity($agatha), $submission));
+
+        $this->assertSame(ReportSharing::ADDED, $service->share($submission, $agatha, $filer));
+        $this->assertSame(ReportSharing::ALREADY, $service->share($submission, $agatha, $filer));
+
+        $told = $this->identity($agatha);
+        $this->assertTrue($policy->canView($told, $submission));
+        $this->assertFalse($policy->canViewSensitive($told, $submission), 'Sensitive answers stay hidden.');
+        $this->assertFalse($policy->canShare($told, $submission), 'A reader can\'t pass the report on.');
+        $this->assertFalse($policy->canReturn($told, $submission));
+        $this->assertFalse($policy->canFile($told, $submission));
+        $this->assertSame([$submission->id], $this->listed($agatha, [$submission->id]));
+        $this->assertFalse($policy->canView($this->identity(self::TEST_MEMBER_DEVON_ID), $submission));
+
+        // Taking them off the list ends it.
+        $this->assertTrue($service->unshare($submission, $agatha));
+        $this->assertFalse($service->unshare($submission, $agatha));
+        $this->assertFalse((new SubmissionPolicy())->canView($this->identity($agatha), $submission));
+        $this->assertSame([], $this->listed($agatha, [$submission->id]));
+    }
+
+    public function testTheMembersToTellAreSavedWithTheReportAndReadItOnlyOnceItIsSubmitted(): void
+    {
+        $obligation = $this->obligationAt(self::ELFSEA);
+        $service = new SubmissionService();
+        $sharing = new ReportSharing();
+        $submission = $service->forObligation($obligation);
+        $filer = $this->identity(self::ELFSEA_SENESCHAL);
+        $agatha = self::TEST_MEMBER_AGATHA_ID;
+        $devon = self::TEST_MEMBER_DEVON_ID;
+
+        // The member search posts public ids; unknown values, row ids and the filer are left out.
+        $members = $this->getTableLocator()->get('Members');
+        $publicId = fn(int $id): string => (string)$members->get($id)->public_id;
+        $tell = $sharing->resolve(
+            [
+                $publicId($agatha),
+                $publicId($devon),
+                'no-such-member',
+                $publicId($devon),
+                (string)self::CAROLINE,
+                $publicId(self::ELFSEA_SENESCHAL),
+            ],
+            self::ELFSEA_SENESCHAL,
+        );
+        $this->assertSame([$agatha, $devon], $tell);
+
+        $this->assertSame([], $service->saveDraft($submission, $this->answers(), $filer, null, null, $tell));
+        $this->assertSame([$agatha, $devon], $sharing->memberIds((int)$submission->id));
+        $this->assertFalse((new SubmissionPolicy())->canView($this->identity($agatha), $submission), 'A draft is private.');
+        $this->assertSame([], $this->listed($agatha, [$submission->id]));
+
+        // A submit that is refused keeps the saved list; one that goes through saves the list sent with it.
+        $this->assertNotSame([], $service->submit($submission, [], $filer, 'officer', null, null, [$agatha]));
+        $this->assertSame([$agatha, $devon], $sharing->memberIds((int)$submission->id));
+        $this->assertSame([], $service->submit($submission, $this->answers(), $filer, 'officer', null, null, [$agatha]));
+        $this->assertSame([$agatha], $sharing->memberIds((int)$submission->id));
+        $this->assertTrue((new SubmissionPolicy())->canView($this->identity($agatha), $submission));
+        $this->assertFalse((new SubmissionPolicy())->canView($this->identity($devon), $submission));
+
+        // A returned report is a working copy again: nobody told reads it, or is told, until it is sent again.
+        $service->returnToFiler($submission, $this->identity(self::CAROLINE), 'Add the newcomer names.');
+        $this->assertFalse((new SubmissionPolicy())->canView($this->identity($agatha), $submission));
+        $this->assertSame([], $this->listed($agatha, [$submission->id]));
+        $this->assertFalse((new SubmissionPolicy())->canShare($filer, $submission));
+        $this->expectException(SubmissionConflictException::class);
+        $service->share($submission, $devon, $filer);
+    }
+
+    public function testWhoeverHoldsAnOfficeTheReportWasSentToReadsIt(): void
+    {
+        $nobility = (int)$this->getTableLocator()->get('Officers.Offices')->find()
+            ->where(['name' => 'Landed Nobility'])
+            ->firstOrFail()
+            ->id;
+        $this->updateSchedule(['extra_recipients' => [['office_id' => $nobility, 'branch' => 'same_branch']]]);
+        $agatha = self::TEST_MEMBER_AGATHA_ID;
+        $devon = self::TEST_MEMBER_DEVON_ID;
+        $this->appoint($agatha, $nobility, self::ELFSEA);
+        $this->appoint($devon, $nobility, self::TEST_BRANCH_STARGATE_ID);
+
+        $service = new SubmissionService(null, null, null, new ReportNotifier(null, null, false));
+        $submission = $service->forObligation($this->obligationAt(self::ELFSEA));
+        $this->assertSame(
+            [],
+            $service->submit($submission, $this->answers(), $this->identity(self::ELFSEA_SENESCHAL), 'officer'),
+        );
+
+        $recorded = $this->getTableLocator()->get('Reports.SubmissionRecipients')->find()
+            ->where(['submission_id' => $submission->id, 'event' => 'submitted', 'office_id' => $nobility])
+            ->all();
+        $this->assertCount(1, $recorded, 'The office is recorded whether or not it has an address.');
+        $this->assertSame(self::ELFSEA, (int)$recorded->first()->branch_id);
+        $this->assertSame('extra', $recorded->first()->reason);
+
+        $policy = new SubmissionPolicy();
+        $baroness = $this->identity($agatha);
+        $this->assertTrue($policy->canView($baroness, $submission));
+        $this->assertFalse($policy->canViewSensitive($baroness, $submission));
+        $this->assertFalse($policy->canShare($baroness, $submission));
+        $this->assertFalse($policy->canReturn($baroness, $submission));
+        $this->assertSame([$submission->id], $this->listed($agatha, [$submission->id]));
+
+        // The same office at another branch was not sent this report.
+        $this->assertFalse($policy->canView($this->identity($devon), $submission));
+        $this->assertSame([], $this->listed($devon, [$submission->id]));
     }
 
     public function testDataBlocksHidePersonalDataAndKeepWhatWasFiled(): void

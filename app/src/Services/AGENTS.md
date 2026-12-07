@@ -63,6 +63,7 @@ Own reusable business workflows, side effects, integrations, registries, workflo
 
 - Tenant email overrides must pass `TenantMailConfigGuard` before secret lookup. Keep logical names tenant-local and mail-specific, API destinations official, and invalid stored settings fail-closed at delivery. See `app/docs/security-review-boundaries.md`.
 - Tenant host maps have a thirty-second maximum age; never cache uncommitted platform state. Invalidate lifecycle/configuration changes after the outer transaction commits.
+- A to-do that is finished by doing its work on another page says so through its completion form: the provider (`ActionItemCompletionFormProviderInterface::buildForm`) sets `ActionItemCompletionForm::completeUrl` to that page for the current member, and its `validateCompletion()` refuses until the work is done. My To-Dos then renders Complete as a link to the page (`ActionItemsGridColumns` row action `complete_elsewhere`, read from the row's `complete_url`), and the mobile To-Dos page does the same from the JSON. Do not add a second way to mark such a to-do complete. Report to-dos (`Reports\Services\ReportTodoCompletionProvider`) are the first use.
 
 ## Work Guidance
 

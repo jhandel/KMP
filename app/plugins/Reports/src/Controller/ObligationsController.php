@@ -92,8 +92,13 @@ class ObligationsController extends AppController
             if ($reason === '') {
                 $this->set('error', __('Say why this report isn\'t needed.'));
             } else {
-                (new ObligationService())->excuse($obligation, (int)$this->identity()->getIdentifier(), $reason);
-                $this->Flash->success(__('The report is excused. Its to-do was cancelled.'));
+                $actorId = (int)$this->identity()->getIdentifier();
+                if ((new ObligationService())->excuse($obligation, $actorId, $reason)) {
+                    $this->Flash->success(__('The report is excused. Its to-do was cancelled.'));
+                } else {
+                    // Filed, excused or cancelled since this page was opened.
+                    $this->Flash->error(__('Only a report that is still expected can be excused.'));
+                }
 
                 return $this->redirect(['action' => 'index']);
             }
@@ -115,10 +120,15 @@ class ObligationsController extends AppController
         $this->request->allowMethod(['post']);
         $obligation = $this->loadObligation($id);
         $this->Authorization->authorize($obligation, 'excuse');
-        if ((new ObligationService())->reinstate($obligation, (int)$this->identity()->getIdentifier())) {
-            $this->Flash->success(__('The report is expected again.'));
-        } else {
+        if (!(new ObligationService())->reinstate($obligation, (int)$this->identity()->getIdentifier())) {
             $this->Flash->error(__('Only an excused report can be expected again.'));
+        } elseif ($obligation->status === Obligation::STATUS_REPORT_REMOVED) {
+            $this->Flash->success(__(
+                'The excuse was undone. The report filed for it was removed while it was returned to its filer, '
+                . 'so nothing more can be filed and it is listed as "Removed while returned".',
+            ));
+        } else {
+            $this->Flash->success(__('The report is expected again.'));
         }
 
         return $this->redirect(['action' => 'index']);

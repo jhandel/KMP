@@ -17,6 +17,10 @@ declare(strict_types=1);
  * @var \Reports\Model\Entity\Form $form
  * @var bool $hasSettings
  * @var bool $withSettings
+ * @var list<array{where: string, kind: string, limit: string, names: list<string>, message: string}> $lostLimits
+ *   Limits the form would lose with the records chosen now.
+ * @var string $limitsToken Names the limits listed, so the choice to go without them covers only those.
+ * @var bool $allowBroader Whether the designer already chose to import without those limits.
  * @var list<array{title: string, questions: list<string>}> $outline
  */
 
@@ -148,6 +152,29 @@ $questionCount = array_sum(array_map(fn($s) => count($s['questions']), $outline)
                 <?php endforeach; ?>
             <?php endif; ?>
         </fieldset>
+
+        <?php if ($lostLimits !== []) : ?>
+            <fieldset class="alert alert-warning mb-3" aria-describedby="reports-limits-help">
+                <legend class="h5"><?= __('Limits that would be lost') ?></legend>
+                <p id="reports-limits-help">
+                    <?= __('The form limits these to records that have no match chosen above. Choose a match '
+                        . 'for them to keep the limit. If you leave them out, the limit goes with them and '
+                        . 'the form covers more than its author meant.') ?>
+                </p>
+                <ul>
+                    <?php foreach ($lostLimits as $limit) : ?>
+                        <li><?= h($limit['message']) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+                <?= $this->Form->hidden('limits_shown', ['value' => $limitsToken]) ?>
+                <?= $this->Form->control('allow_broader', [
+                    'type' => 'checkbox',
+                    'label' => __('Import it without these limits. I will check the wider scope before I publish.'),
+                    'checked' => $allowBroader,
+                    'id' => 'reports-allow-broader',
+                ]) ?>
+            </fieldset>
+        <?php endif; ?>
 
         <div class="text-end">
             <?= $this->Form->button(__('Create the draft form'), ['class' => 'btn-primary']) ?>

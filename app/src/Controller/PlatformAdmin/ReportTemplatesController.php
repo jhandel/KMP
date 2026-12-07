@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use Psr\Http\Message\UploadedFileInterface;
 use Reports\Services\FormImport;
 use Reports\Services\TemplateLibrary;
+use Reports\Services\TemplateReviewConflictException;
 use Throwable;
 
 /**
@@ -191,56 +192,48 @@ class ReportTemplatesController extends PlatformAdminAppController
     {
         $this->request->allowMethod(['post']);
         $submission = $this->submissionRow($id);
-        if ($submission['status'] !== TemplateLibrary::PENDING) {
-            $this->Flash->error(__('This submission was already reviewed.'));
-
-            return $this->redirect(['action' => 'submission', $submission['id']]);
-        }
-        $note = (string)$this->request->getData('review_note', '');
-
-        if ($this->request->getData('outcome') === 'decline') {
-            $this->library()->review(
-                (string)$submission['id'],
-                TemplateLibrary::DECLINED,
-                $this->adminEmail(),
-                $note,
-                null,
-            );
-            $this->audit('report_template.submission_declined', (string)$submission['id'], [
-                'tenant_slug' => $submission['tenant_slug'],
-                'form_name' => $submission['form_name'],
-            ]);
-            $this->Flash->success(__('The submission was declined.'));
-
-            return $this->redirect(['action' => 'index']);
-        }
-
+        $declining = $this->request->getData('outcome') === 'decline';
         $templateId = trim((string)$this->request->getData('template_id', ''));
         try {
-            $template = $this->library()->publish(
-                $submission['document'],
+            // One transaction: the claim, the template, the outcome and the audit record.
+            $template = $this->library()->reviewSubmission(
+                (string)$submission['id'],
+                $declining ? TemplateLibrary::DECLINED : TemplateLibrary::PUBLISHED,
                 $this->adminEmail(),
-                $templateId === '' ? null : $templateId,
-                (string)$this->request->getData('change_summary', ''),
+                (string)$this->request->getData('review_note', ''),
+                $declining || $templateId === '' ? null : $templateId,
+                $declining ? null : (string)$this->request->getData('change_summary', ''),
+                function (?array $template) use ($submission): void {
+                    if ($template === null) {
+                        $this->audit('report_template.submission_declined', (string)$submission['id'], [
+                            'tenant_slug' => $submission['tenant_slug'],
+                            'form_name' => $submission['form_name'],
+                        ]);
+
+                        return;
+                    }
+                    $this->audit('report_template.published', (string)$template['id'], [
+                        'name' => $template['name'],
+                        'version' => (int)$template['version'],
+                        'submission_id' => $submission['id'],
+                        'tenant_slug' => $submission['tenant_slug'],
+                    ]);
+                },
             );
+        } catch (TemplateReviewConflictException $e) {
+            $this->Flash->error($e->getMessage());
+
+            return $this->redirect(['action' => 'submission', $submission['id']]);
         } catch (InvalidArgumentException $e) {
             $this->Flash->error($e->getMessage());
 
             return $this->redirect(['action' => 'submission', $submission['id']]);
         }
-        $this->library()->review(
-            (string)$submission['id'],
-            TemplateLibrary::PUBLISHED,
-            $this->adminEmail(),
-            $note,
-            (string)$template['id'],
-        );
-        $this->audit('report_template.published', (string)$template['id'], [
-            'name' => $template['name'],
-            'version' => (int)$template['version'],
-            'submission_id' => $submission['id'],
-            'tenant_slug' => $submission['tenant_slug'],
-        ]);
+        if ($template === null) {
+            $this->Flash->success(__('The submission was declined.'));
+
+            return $this->redirect(['action' => 'index']);
+        }
         $this->Flash->success(__('Published {0}, version {1}.', $template['name'], (int)$template['version']));
 
         return $this->redirect(['action' => 'view', $template['id']]);

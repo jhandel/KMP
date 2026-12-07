@@ -46,9 +46,10 @@
  * - label: Display label for the form control
  * - required: Whether field is required for form validation
  * - allowOtherValues: Enable custom value entry beyond predefined options
- * - additionalAttrs: Array of additional HTML attributes. Two keys are read rather than
- *   copied to the wrapper: `placeholder` (input placeholder text) and `describedBy`
- *   (IDs of help text to add to the input's aria-describedby).
+ * - additionalAttrs: Array of additional HTML attributes. Three keys are read rather than
+ *   copied to the wrapper: `placeholder` (input placeholder text), `describedBy`
+ *   (IDs of help or error text to add to the input's aria-describedby) and `invalid`
+ *   (true marks the input with aria-invalid).
  * 
  * Usage Examples:
  * ```php
@@ -139,6 +140,7 @@ $attrs = '';
 $idPrefix = '';
 $placeholder = null;
 $describedBy = '';
+$invalid = false;
 if ($additionalAttrs) {
     foreach ($additionalAttrs as $key => $value) {
         if ($key === 'idPrefix') {
@@ -150,7 +152,11 @@ if ($additionalAttrs) {
             continue;
         }
         if ($key === 'describedBy') {
-            $describedBy = ' ' . trim((string)$value);
+            $describedBy = trim((string)$value) === '' ? '' : ' ' . trim((string)$value);
+            continue;
+        }
+        if ($key === 'invalid') {
+            $invalid = (bool)$value;
             continue;
         }
         $attrs .= $key . "='" . \App\KMP\StaticHelpers::makeSafeForHtmlAttribute($value) . "' ";
@@ -186,6 +192,7 @@ $textEntry = $Form->control($inputField . '-Disp', [
     'aria-expanded' => 'false',
     'aria-controls' => $resultsId,
     'aria-describedby' => $statusId . $describedBy,
+    'aria-invalid' => $invalid ? 'true' : null,
     'placeholder' => $placeholder,
     'data-ac-target' => 'input',
     'container' => ['style' => 'margin:0 !important;'],

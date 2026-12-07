@@ -10,7 +10,10 @@ use Cake\Log\Log;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use DateTimeZone;
 use Reports\Model\Entity\Obligation;
+use Reports\Model\Entity\Submission;
 use Reports\Model\Entity\Trigger;
+use Reports\Model\Table\ObligationsTable;
+use Reports\Model\Table\SubmissionsTable;
 use Throwable;
 
 /**
@@ -25,7 +28,15 @@ use Throwable;
  * - a cancelled or deleted gathering cancels its unfiled obligations, and un-cancelling brings them back;
  * - an activity or scheduled entry removed before it ends removes its obligation (cancels it if a draft exists);
  * - a new sponsor or office re-routes obligations not yet filed; dates move only before the report opens;
+ * - a report already started for an obligation (a draft, or one returned for changes) follows it: its office,
+ *   branch, anchor branch, gathering and period are kept the same as the obligation's. A report that is filed
+ *   is left as it was filed;
  * - responsibility is looked up each time (`ResponsibleStaff`), so nothing is stored for it.
+ *
+ * A report is found through `reports_submissions.obligation_id`, which is set from its first draft; the
+ * obligation's own `submission_id` is set only when the report is submitted. Each change locks the obligation's
+ * row and then its report's, the order filing uses, so a report being submitted at the same moment is either
+ * seen as filed and left alone, or waits and is filed for the new owner.
  */
 final class TriggerSync
 {
@@ -179,7 +190,6 @@ final class TriggerSync
         $alive = $gathering->deleted === null && $gathering->cancelled_at === null;
         $existing = [];
         $rows = $this->fetchTable('Reports.Obligations')->find()
-            ->contain(['Submissions' => ['fields' => ['Submissions.id', 'Submissions.status']]])
             ->where([
                 'Obligations.gathering_id' => $gatheringId,
                 'Obligations.trigger_id IN' => array_map(fn(Trigger $t): int => (int)$t->id, $triggers),
@@ -390,93 +400,171 @@ final class TriggerSync
 
     /**
      * Bring an existing obligation in line with what is wanted: restore it after an un-cancel, re-route it to a
-     * new sponsor or office, and move its dates while it has not opened.
+     * new sponsor or office, and move its dates while it has not opened. Its report, when one was started and is
+     * not filed, is brought in line with it.
      *
      * @param array<string, mixed> $plan
      */
-    private function update(Obligation $obligation, array $plan, DateTime $now): void
+    private function update(Obligation $existing, array $plan, DateTime $now): void
     {
-        $restoring = $obligation->status === Obligation::STATUS_CANCELLED;
-        if (!$restoring && !$obligation->acceptsFiling()) {
-            return;
+        $obligations = $this->obligations();
+        $obligations->getConnection()->transactional(function () use ($obligations, $existing, $plan, $now): bool {
+            $obligation = $obligations->lock((int)$existing->id);
+            if ($obligation === null) {
+                return true;
+            }
+            $restoring = $obligation->status === Obligation::STATUS_CANCELLED;
+            if (!$restoring && !$obligation->acceptsFiling()) {
+                return true;
+            }
+            if ($restoring && (new RetentionService())->returnedReportRemoved((int)$obligation->id)) {
+                // Its report was removed while it was returned: nothing can be filed, so it is not opened.
+                $obligations->updateAll(
+                    ['status' => Obligation::STATUS_REPORT_REMOVED],
+                    ['id' => $obligation->id],
+                );
+                $this->stats['restored']++;
+
+                return true;
+            }
+            $changes = [];
+            foreach (['anchor_branch_id', 'office_id', 'branch_id'] as $field) {
+                if ((int)$obligation->get($field) !== (int)$plan[$field]) {
+                    $changes[$field] = $plan[$field];
+                }
+            }
+            $rerouted = $changes !== [];
+            if ($restoring || $obligation->status === Obligation::STATUS_UPCOMING) {
+                foreach (['opens_at', 'due_at'] as $field) {
+                    if ($obligation->get($field) == null || !$obligation->get($field)->equals($plan[$field])) {
+                        $changes[$field] = $plan[$field];
+                    }
+                }
+                foreach (['period_start', 'period_end'] as $field) {
+                    if ((string)$obligation->get($field) !== (string)$plan[$field]) {
+                        $changes[$field] = $plan[$field];
+                    }
+                }
+                $status = ($changes['opens_at'] ?? $obligation->opens_at) <= $now
+                    ? Obligation::STATUS_OPEN : Obligation::STATUS_UPCOMING;
+                if ($status !== $obligation->status) {
+                    $changes['status'] = $status;
+                }
+            }
+            if ($changes !== []) {
+                $obligations->updateAll($changes, ['id' => $obligation->id]);
+                $obligation->patch($changes, ['guard' => false]);
+            }
+            // Also when nothing changed now: a report started before an earlier change may still be behind.
+            $moved = $this->alignReport($obligation);
+            if ($restoring) {
+                $this->todos->reinstate($obligation);
+                $this->stats['restored']++;
+            } elseif ($rerouted) {
+                $this->todos->refresh($obligation);
+                $this->stats['updated']++;
+            } elseif ($changes !== [] || $moved) {
+                $this->stats['updated']++;
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * Keep the report started for an obligation the same as the obligation: who owns it, which branch and
+     * gathering it is about, and the period it covers. A filed report is left as it was filed.
+     *
+     * @return bool Whether the report changed.
+     */
+    private function alignReport(Obligation $obligation): bool
+    {
+        $submissions = $this->submissions();
+        $report = $submissions->lockForObligation((int)$obligation->id);
+        if ($report === null || $report->status === Submission::STATUS_SUBMITTED) {
+            return false;
         }
         $changes = [];
-        foreach (['anchor_branch_id', 'office_id', 'branch_id'] as $field) {
-            if ((int)$obligation->get($field) !== (int)$plan[$field]) {
-                $changes[$field] = $plan[$field];
+        foreach (['office_id', 'branch_id', 'anchor_branch_id', 'gathering_id'] as $field) {
+            if ((int)$report->get($field) !== (int)$obligation->get($field)) {
+                $changes[$field] = $obligation->get($field);
             }
         }
-        $rerouted = $changes !== [];
-        if ($restoring || $obligation->status === Obligation::STATUS_UPCOMING) {
-            foreach (['opens_at', 'due_at'] as $field) {
-                if ($obligation->get($field) == null || !$obligation->get($field)->equals($plan[$field])) {
-                    $changes[$field] = $plan[$field];
-                }
-            }
-            foreach (['period_start', 'period_end'] as $field) {
-                if ((string)$obligation->get($field) !== (string)$plan[$field]) {
-                    $changes[$field] = $plan[$field];
-                }
-            }
-            $status = ($changes['opens_at'] ?? $obligation->opens_at) <= $now
-                ? Obligation::STATUS_OPEN : Obligation::STATUS_UPCOMING;
-            if ($status !== $obligation->status) {
-                $changes['status'] = $status;
+        foreach (['period_start', 'period_end'] as $field) {
+            if ((string)$report->get($field) !== (string)$obligation->get($field)) {
+                $changes[$field] = $obligation->get($field);
             }
         }
         if ($changes === []) {
-            return;
+            return false;
         }
-        $this->fetchTable('Reports.Obligations')->updateAll($changes, ['id' => $obligation->id]);
-        $obligation->patch($changes, ['guard' => false]);
-        if ($rerouted && $obligation->submission !== null && $obligation->submission->status !== 'submitted') {
-            $this->fetchTable('Reports.Submissions')->updateAll([
-                'office_id' => $obligation->office_id,
-                'branch_id' => $obligation->branch_id,
-                'anchor_branch_id' => $obligation->anchor_branch_id,
-            ], ['id' => $obligation->submission->id]);
-        }
-        if ($restoring) {
-            $this->todos->reinstate($obligation);
-            $this->stats['restored']++;
-        } elseif ($rerouted) {
-            $this->todos->refresh($obligation);
-            $this->stats['updated']++;
-        } else {
-            $this->stats['updated']++;
-        }
+        $submissions->updateAll($changes, ['id' => $report->id]);
+
+        return true;
     }
 
     /**
      * An obligation no longer wanted. A cancelled or deleted gathering cancels it until the gathering comes back.
-     * An activity or entry removed before it ends removes it, or cancels it when a draft exists. One that already
-     * opened is kept.
+     * An activity or entry removed before it ends removes it, or cancels it when a report was started for it
+     * (the draft is kept). One that already opened is kept.
      */
-    private function retire(Obligation $obligation, bool $gatheringAlive, DateTime $now): void
+    private function retire(Obligation $existing, bool $gatheringAlive, DateTime $now): void
     {
-        if (!$obligation->acceptsFiling()) {
-            return;
-        }
+        $obligations = $this->obligations();
+        $obligations->getConnection()->transactional(function () use (
+            $obligations,
+            $existing,
+            $gatheringAlive,
+            $now,
+        ): bool {
+            $obligation = $obligations->lock((int)$existing->id);
+            if ($obligation === null || !$obligation->acceptsFiling()) {
+                return true;
+            }
+            if (!$gatheringAlive) {
+                $obligations->updateAll(['status' => Obligation::STATUS_CANCELLED], ['id' => $obligation->id]);
+                $this->todos->cancel((int)$obligation->id, 0, __('Gathering cancelled.'));
+                $this->stats['cancelled']++;
+
+                return true;
+            }
+            if ($obligation->opens_at <= $now) {
+                return true;
+            }
+            if ($this->submissions()->lockForObligation((int)$obligation->id) !== null) {
+                $obligations->updateAll(['status' => Obligation::STATUS_CANCELLED], ['id' => $obligation->id]);
+                $this->stats['cancelled']++;
+
+                return true;
+            }
+            $this->todos->remove((int)$obligation->id);
+            $obligations->deleteAll(['id' => $obligation->id]);
+            $this->stats['removed']++;
+
+            return true;
+        });
+    }
+
+    /**
+     * The obligations table.
+     */
+    private function obligations(): ObligationsTable
+    {
         $table = $this->fetchTable('Reports.Obligations');
-        if (!$gatheringAlive) {
-            $table->updateAll(['status' => Obligation::STATUS_CANCELLED], ['id' => $obligation->id]);
-            $this->todos->cancel((int)$obligation->id, 0, __('Gathering cancelled.'));
-            $this->stats['cancelled']++;
+        assert($table instanceof ObligationsTable);
 
-            return;
-        }
-        if ($obligation->opens_at <= $now) {
-            return;
-        }
-        if ($obligation->submission !== null) {
-            $table->updateAll(['status' => Obligation::STATUS_CANCELLED], ['id' => $obligation->id]);
-            $this->stats['cancelled']++;
+        return $table;
+    }
 
-            return;
-        }
-        $this->todos->remove((int)$obligation->id);
-        $table->deleteAll(['id' => $obligation->id]);
-        $this->stats['removed']++;
+    /**
+     * The submissions table.
+     */
+    private function submissions(): SubmissionsTable
+    {
+        $table = $this->fetchTable('Reports.Submissions');
+        assert($table instanceof SubmissionsTable);
+
+        return $table;
     }
 
     /**

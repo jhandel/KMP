@@ -15,6 +15,9 @@ use RuntimeException;
  *
  * Names in the document become the kingdom's own record ids through a mapping, which the import page builds
  * from automatic name matches and the designer's choices; a name mapped to nothing is left out and reported.
+ * Leaving a name out must never widen the form without anyone deciding so: when it would remove a limit
+ * (`FormReferences::lostLimits`), the import stops with `LostLimitsException` unless the caller passes
+ * `allow_broader`, and then says in its notes which limits went.
  * The form lands as an unpublished draft. Catalog settings apply as they are (a null fixed address is left
  * for the kingdom to add), and schedules and triggers arrive switched off, so nothing is expected of anyone
  * until the department reviews them.
@@ -122,17 +125,36 @@ class FormImport
      *
      * @param array<string, mixed> $document A document `read()` accepted.
      * @param array{name?: string, department_id: int, mapping: array<string, array<string, int|null>>,
-     *     with_settings?: bool, source_template_id?: string|null, source_template_version?: int|null} $options
+     *     with_settings?: bool, allow_broader?: bool, source_template_id?: string|null,
+     *     source_template_version?: int|null} $options
      *     The form's name (the document's when empty), its department, the record for each name, whether to
-     *     bring settings, and the template it came from.
+     *     bring settings, whether limits may be dropped with the names they rest on, and the template it
+     *     came from.
      * @return array{form: \Reports\Model\Entity\Form, notes: list<string>} The new form (with errors when it
      *     could not be created), and what the designer must finish by hand.
+     * @throws \Reports\Services\LostLimitsException When the mapping would drop a limit and `allow_broader`
+     *     is not set. Nothing is created.
      * @throws \RuntimeException When the document's questions are not valid.
      */
     public function import(array $document, array $options): array
     {
         $withSettings = $options['with_settings'] ?? true;
-        [$converted, $notes] = $this->references->toIds($this->scope($document, $withSettings), $options['mapping']);
+        $scoped = $this->scope($document, $withSettings);
+        $lost = $this->references->lostLimits($scoped, $options['mapping']);
+        if ($lost !== [] && empty($options['allow_broader'])) {
+            throw new LostLimitsException($lost);
+        }
+        [$converted, $notes] = $this->references->toIds($scoped, $options['mapping']);
+        foreach ($lost as $limit) {
+            $names = implode(', ', $limit['names']);
+            $notes[] = $limit['limit'] === FormReferences::LIMIT_EXCEPT
+                ? __('{0} no longer leaves out {1}. Check it before you publish.', $limit['where'], $names)
+                : __(
+                    '{0} is no longer limited ({1} had no match). Check it before you publish.',
+                    $limit['where'],
+                    $names,
+                );
+        }
         $forms = $this->fetchTable('Reports.Forms');
         $name = trim((string)($options['name'] ?? ''));
         $data = [
@@ -179,6 +201,33 @@ class FormImport
         assert($form instanceof Form);
 
         return ['form' => $form, 'notes' => array_values(array_unique($notes))];
+    }
+
+    /**
+     * A token for a list of lost limits. The import page sends back the token of the list it showed with the
+     * designer's choice to go without them, so the choice never covers a limit it did not show.
+     *
+     * @param list<array{where: string, kind: string, limit: string, names: list<string>, message: string}> $lost
+     */
+    public static function limitsToken(array $lost): string
+    {
+        return StateToken::of(array_map(
+            fn(array $limit): array => [$limit['where'], $limit['kind'], $limit['limit'], $limit['names']],
+            $lost,
+        ));
+    }
+
+    /**
+     * The limits a mapping would drop from the document (see `FormReferences::lostLimits`), so the import page
+     * can show them before anything is created.
+     *
+     * @param array<string, mixed> $document
+     * @param array<string, array<string, int|null>> $mapping Record id by kind and name.
+     * @return list<array{where: string, kind: string, limit: string, names: list<string>, message: string}>
+     */
+    public function lostLimits(array $document, array $mapping, bool $withSettings = true): array
+    {
+        return $this->references->lostLimits($this->scope($document, $withSettings), $mapping);
     }
 
     /**

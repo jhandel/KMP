@@ -18,7 +18,9 @@ use RuntimeException;
  * offices, departments, activities and activity groups instead of numbering them, since ids differ between
  * kingdoms. A name the kingdom doesn't have is left out and reported, and so is an email recipient whose
  * address is null (the kingdom must add it). Settings that still don't pass `CatalogSettings` are left unset
- * and reported. The same files seed the platform template library.
+ * and reported. A form that limits something to records the kingdom doesn't have is skipped instead of being
+ * created without the limit; start it from the template library, where each name can be matched. The same
+ * files seed the platform template library.
  */
 class StarterForms
 {
@@ -94,10 +96,23 @@ class StarterForms
             }
 
             $import = new FormImport($this->versions ??= new FormVersionService());
-            $imported = $import->import($definition, [
-                'department_id' => (int)$departmentId,
-                'mapping' => $import->matches($definition),
-            ]);
+            try {
+                $imported = $import->import($definition, [
+                    'department_id' => (int)$departmentId,
+                    'mapping' => $import->matches($definition),
+                ]);
+            } catch (LostLimitsException $e) {
+                // Nobody is here to choose the wider scope, so the form is not created without its limits.
+                $result['skipped'][$name] = sprintf(
+                    'it is limited to records this kingdom doesn\'t have (%s); start it from the template '
+                    . 'library, or import its file, to match them',
+                    implode('; ', array_map(
+                        fn(array $limit): string => $limit['where'] . ': ' . implode(', ', $limit['names']),
+                        $e->limits(),
+                    )),
+                );
+                continue;
+            }
             if ($imported['form']->hasErrors()) {
                 throw new RuntimeException(sprintf(
                     'Starter form "%s" could not be created: %s',

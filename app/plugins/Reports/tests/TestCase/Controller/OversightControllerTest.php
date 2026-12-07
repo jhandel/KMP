@@ -119,6 +119,95 @@ class OversightControllerTest extends HttpIntegrationTestCase
         $this->assertSame(Obligation::STATUS_OPEN, $this->reload($obligation)->status);
     }
 
+    public function testAReturnedReportRemovedWholeIsListedAsRemovedWhileReturned(): void
+    {
+        $submission = $this->submitted();
+        $obligation = $this->getTableLocator()->get('Reports.Obligations')->get($submission->obligation_id);
+        $this->authenticateAsMember(self::CAROLINE);
+        $this->post('/reports/submissions/return-report/' . $submission->id, ['comment' => 'Add the numbers.']);
+        $this->assertSame(Obligation::STATUS_OPEN, $this->reload($obligation)->status);
+
+        $this->authenticateAsSuperUser();
+        $this->post('/reports/submissions/remove-data/' . $submission->id, [
+            'part' => '',
+            'reason' => 'Held private details',
+        ]);
+        $this->assertSame(Obligation::STATUS_REPORT_REMOVED, $this->reload($obligation)->status);
+
+        // The officer above sees the exception with its explanation, and the report it came from.
+        $this->authenticateAsMember(self::CAROLINE);
+        $this->get('/reports/obligations');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Removed while returned');
+        $this->assertResponseContains('Nothing more can be filed for it, so it is not counted as overdue.');
+        $this->get('/reports/submissions/view/' . $submission->id);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Returned, then removed');
+        $this->assertResponseContains('nothing more can be filed for it');
+        $this->assertResponseNotContains('Returned to the filer');
+        $this->get('/reports/submissions/export-answers?form_id=' . $this->formId);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Returned, then removed');
+
+        // The filer is not asked to continue a report that can't be sent.
+        $this->authenticateAsMember(self::FILER);
+        $this->get('/reports/submissions/mine');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('Returned to you');
+        $this->get('/reports/submissions/view/' . $submission->id);
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('Change and submit again');
+        $this->get('/reports/submissions/file/' . $obligation->id);
+        $this->assertRedirectContains('/pages/unauthorized');
+
+        $this->authenticateAsMember(self::CAROLINE);
+        $this->configRequest(['headers' => ['Turbo-Frame' => 'report-compliance-grid-table']]);
+        $this->get('/reports/obligations/grid-data');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('Oversight Test Report', 'It is not in the overdue list');
+        $this->get('/reports/obligations/grid-data?view_id=sys-compliance-removed');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Oversight Test Report');
+        $this->assertResponseContains('text-bg-dark">Removed while returned</span>');
+        $this->assertResponseContains('View report');
+        $this->assertResponseNotContains('aria-label="Excuse Oversight Test Report');
+        $this->configRequest(['headers' => ['Turbo-Frame' => 'reports-grid-table']]);
+        $this->get('/reports/submissions/grid-data');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Returned, then removed');
+
+        // The roster shows nothing overdue for the office.
+        $this->authenticateAsSuperUser();
+        $this->configRequest(['headers' => ['Turbo-Frame' => 'branch-officers-grid-table']]);
+        $this->get(sprintf('/officers/officers/grid-data?branch_id=%d&view_id=sys-officers-current', self::ELFSEA));
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('report overdue');
+    }
+
+    public function testUndoingAnExcuseSaysWhenTheReportCanNotBeExpectedAgain(): void
+    {
+        $submission = $this->submitted();
+        $obligation = $this->getTableLocator()->get('Reports.Obligations')->get($submission->obligation_id);
+        $this->authenticateAsMember(self::CAROLINE);
+        $this->post('/reports/submissions/return-report/' . $submission->id, ['comment' => 'Add the numbers.']);
+        $this->post('/reports/obligations/excuse/' . $obligation->id, ['reason' => 'Group went dormant']);
+        $this->assertSame(Obligation::STATUS_EXCUSED, $this->reload($obligation)->status);
+        $this->authenticateAsSuperUser();
+        $this->post('/reports/submissions/remove-data/' . $submission->id, ['part' => '', 'reason' => 'Private']);
+        $this->assertSame(Obligation::STATUS_EXCUSED, $this->reload($obligation)->status);
+
+        $this->authenticateAsMember(self::CAROLINE);
+        $this->post('/reports/obligations/reinstate/' . $obligation->id);
+
+        $this->assertRedirectContains('/reports/obligations');
+        $this->assertFlashMessage(
+            'The excuse was undone. The report filed for it was removed while it was returned to its filer, '
+            . 'so nothing more can be filed and it is listed as "Removed while returned".',
+            'flash',
+        );
+        $this->assertSame(Obligation::STATUS_REPORT_REMOVED, $this->reload($obligation)->status);
+    }
+
     public function testReportsGridAndAnswerExportLeaveOutSensitiveAnswers(): void
     {
         $this->submitted();

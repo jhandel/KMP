@@ -542,6 +542,9 @@ class ActionItemsController extends AppController
 
             $completionForm = ActionItemCompletionFormRegistry::formFor($item, $user);
             $item->completion_form_data = $completionForm?->toArray() ?? [];
+            // Finished by doing its work on another page: Complete goes there (see the row actions).
+            $item->complete_url = $completionForm?->completeUrl;
+            $item->completes_elsewhere = $item->complete_url !== null;
             $ownerKey = $item->entity_type . ':' . $item->entity_id;
             $item->owner_mutable = $ownerMutability[$ownerKey] ??= $lifecycle->ownerIsMutable($item);
             $item->complete_confirmation = $lifecycle->confirmationFor($item, 'complete');

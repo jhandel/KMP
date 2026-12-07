@@ -7,6 +7,8 @@ use Cake\Utility\Inflector;
  *
  * Renders action buttons for a table row based on configuration and user permissions.
  * Supports modal buttons, post links, and regular links with conditions and data attributes.
+ * A link's address is built from its `url` config, or read from the row when `urlField` names a row
+ * field holding a ready URL (the row has no link when that field is empty).
  *
  * @var \App\View\AppView $this
  * @var array $actions Action configurations from GridColumns::getRowActions()
@@ -227,20 +229,28 @@ foreach ($actions as $action) :
             break;
 
         case 'link':
-            // Build URL for regular link
-            $url = $action['url'];
-            $urlParams = [
-                'plugin' => $url['plugin'] ?? null,
-                'controller' => $url['controller'],
-                'action' => $url['action'],
-            ];
+            if (!empty($action['urlField'])) {
+                // The row carries the address, already built on the server.
+                $urlParams = $getNestedValue($action['urlField'], $row);
+                if (!is_string($urlParams) || $urlParams === '') {
+                    break;
+                }
+            } else {
+                // Build URL for regular link
+                $url = $action['url'];
+                $urlParams = [
+                    'plugin' => $url['plugin'] ?? null,
+                    'controller' => $url['controller'],
+                    'action' => $url['action'],
+                ];
 
-            // Add the ID from the row
-            if (!empty($url['idField'])) {
-                $urlParams[] = $getNestedValue($url['idField'], $row);
-            }
-            if (!empty($url['extraArgs']) && is_array($url['extraArgs'])) {
-                $appendExtraArgs($urlParams, $url['extraArgs'], $row);
+                // Add the ID from the row
+                if (!empty($url['idField'])) {
+                    $urlParams[] = $getNestedValue($url['idField'], $row);
+                }
+                if (!empty($url['extraArgs']) && is_array($url['extraArgs'])) {
+                    $appendExtraArgs($urlParams, $url['extraArgs'], $row);
+                }
             }
 
             $linkOptions = [

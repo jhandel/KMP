@@ -13,6 +13,8 @@ use App\Model\Entity\BaseEntity;
  * @property string $field_key
  * @property string|null $entity_type
  * @property int|null $entity_id
+ * @property int|null $position Position of the saved reference the value belongs to; null for block totals
+ *   and for values saved before positions were kept.
  * @property string $name
  * @property mixed $value
  */

@@ -123,6 +123,7 @@ final class GatheringReports
     private function obligationRow(Obligation $obligation, KmpIdentityInterface $viewer, DateTime $now): ?array
     {
         $submission = $obligation->submission;
+        // Someone who will file it sees it from the start; the link to file it waits for its opening time.
         $canFile = $obligation->acceptsFiling() && $this->eligibility->capacityFor($viewer, $obligation, $now) !== null;
         $canRead = $submission !== null && $submission->status !== Submission::STATUS_DRAFT
             && $this->policy->canView($viewer, $submission);
@@ -145,7 +146,8 @@ final class GatheringReports
             'due' => $obligation->due_at,
             'filed' => $submission?->submitted_at,
             'filed_by' => (string)($submission->submitted_by->sca_name ?? ''),
-            'file_url' => $canFile ? '/reports/submissions/file/' . $obligation->id : null,
+            'file_url' => $canFile && $obligation->hasOpened($now)
+                ? '/reports/submissions/file/' . $obligation->id : null,
             'view_url' => $canRead ? '/reports/submissions/view/' . $submission->id : null,
         ];
     }

@@ -15,6 +15,10 @@ use InvalidArgumentException;
  * start a form from. Republishing a template replaces its document and raises its version; kingdoms' forms
  * never change, but a form started from the template shows when a newer version exists. Kingdoms submit
  * their own forms for consideration, and a platform admin publishes or declines each submission.
+ *
+ * A submission is reviewed once (`reviewSubmission`): claiming it, publishing its form, recording the outcome
+ * and the caller's audit record are one transaction on the platform connection, so two admins reviewing it
+ * together get one outcome and a review that fails part-way leaves it pending.
  */
 class TemplateLibrary
 {
@@ -345,27 +349,83 @@ class TemplateLibrary
     }
 
     /**
-     * Record the review of a submission.
+     * Review a pending submission: publish its form as a template (or as the next version of one), or decline
+     * it. Everything happens in one transaction, or nothing does.
      *
-     * @param string $status `published` or `declined`.
+     * The submission is claimed first with an update that only matches while it is pending. Of two reviews
+     * sent together, the database lets one through; the other finds no pending row once the first commits and
+     * gets `TemplateReviewConflictException`. If publishing or `$record` throws, the claim is rolled back with
+     * the rest and the submission is pending again.
+     *
+     * @param string $id Submission id.
+     * @param string $outcome `published` or `declined`.
+     * @param string $reviewedBy Who reviewed it (a platform admin's email).
+     * @param string|null $note A note for the record.
+     * @param string|null $templateId When publishing: the template to replace; a new template when null.
+     * @param string|null $changeSummary When publishing: what changed, shown to designers.
+     * @param (callable(array<string, mixed>|null): void)|null $record Runs last inside the transaction with the
+     *     published template (null when declined), for the audit record that must commit with the review.
+     * @return array<string, mixed>|null The published template without its document; null when declined.
+     * @throws \Reports\Services\TemplateReviewConflictException When the submission is not pending.
+     * @throws \InvalidArgumentException When the form can't be published; the submission stays pending.
      */
-    public function review(string $id, string $status, string $reviewedBy, ?string $note, ?string $templateId): void
-    {
-        if (!in_array($status, [self::PUBLISHED, self::DECLINED], true)) {
+    public function reviewSubmission(
+        string $id,
+        string $outcome,
+        string $reviewedBy,
+        ?string $note = null,
+        ?string $templateId = null,
+        ?string $changeSummary = null,
+        ?callable $record = null,
+    ): ?array {
+        if (!in_array($outcome, [self::PUBLISHED, self::DECLINED], true) || !self::isUuid($id)) {
             throw new InvalidArgumentException('Unknown review outcome.');
         }
-        $this->connection()->execute(
-            'UPDATE report_form_template_submissions SET status = :status, template_id = :template_id, '
-            . 'review_note = :review_note, reviewed_by = :reviewed_by, reviewed_at = :reviewed_at WHERE id = :id',
-            [
-                'status' => $status,
-                'template_id' => $templateId,
-                'review_note' => $note === null || trim($note) === '' ? null : mb_substr(trim($note), 0, 2000),
-                'reviewed_by' => $reviewedBy,
-                'reviewed_at' => date('Y-m-d H:i:s'),
-                'id' => $id,
-            ],
-        );
+        $connection = $this->connection();
+        $template = null;
+        $connection->transactional(function () use (
+            $connection,
+            $id,
+            $outcome,
+            $reviewedBy,
+            $note,
+            $templateId,
+            $changeSummary,
+            $record,
+            &$template,
+        ): bool {
+            $claimed = $connection->execute(
+                'UPDATE report_form_template_submissions SET status = :status, review_note = :review_note, '
+                . 'reviewed_by = :reviewed_by, reviewed_at = :reviewed_at WHERE id = :id AND status = :pending',
+                [
+                    'status' => $outcome,
+                    'review_note' => $note === null || trim($note) === '' ? null : mb_substr(trim($note), 0, 2000),
+                    'reviewed_by' => $reviewedBy,
+                    'reviewed_at' => date('Y-m-d H:i:s'),
+                    'id' => $id,
+                    'pending' => self::PENDING,
+                ],
+            )->rowCount();
+            if ($claimed !== 1) {
+                throw new TemplateReviewConflictException(__('This submission was already reviewed.'));
+            }
+            if ($outcome === self::PUBLISHED) {
+                $submission = $this->submission($id);
+                assert($submission !== null);
+                $template = $this->publish($submission['document'], $reviewedBy, $templateId, $changeSummary);
+                $connection->execute(
+                    'UPDATE report_form_template_submissions SET template_id = :template_id WHERE id = :id',
+                    ['template_id' => (string)$template['id'], 'id' => $id],
+                );
+            }
+            if ($record !== null) {
+                $record($template);
+            }
+
+            return true;
+        });
+
+        return $template;
     }
 
     /**
