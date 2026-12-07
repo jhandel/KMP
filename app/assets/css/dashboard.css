@@ -234,3 +234,8 @@ body {
 .global-search-option.active .global-search-subtitle {
     color: inherit;
 }
+
+/* Keep a results section clear of the sticky header when a "More" link jumps to it. */
+.search-results-section {
+    scroll-margin-top: 4.5rem;
+}

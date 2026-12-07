@@ -33,6 +33,12 @@ interface SearchProviderInterface
     public function isAvailableTo(Member $viewer): bool;
 
     /**
+     * Whether this kind appears in the search box. A kind that answers false is searched only on
+     * the full results page, and the search box says it was left out.
+     */
+    public function inSuggestions(): bool;
+
+    /**
      * Find records matching the term that the viewer may see.
      *
      * @param string $term Trimmed search text of at least the minimum length.

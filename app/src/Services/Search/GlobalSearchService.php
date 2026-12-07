@@ -85,6 +85,7 @@ final class GlobalSearchService
             new MemberSearchProvider(),
             new OfficerSearchProvider(),
             new GatheringSearchProvider(),
+            new GatheringSearchProvider(past: true),
             new BranchSearchProvider(),
             new RecommendationSearchProvider(),
             new SubmittedRecommendationSearchProvider(),
@@ -140,6 +141,7 @@ final class GlobalSearchService
      * @param int $limit Largest number of results per group.
      * @param string|null $onlyKey Search only the provider with this key.
      * @param \App\Services\Search\SearchBudget|null $budget Stop early once spent; null runs every provider.
+     * @param bool $suggestions For the search box: skip kinds left to the full results page.
      */
     public function search(
         string $term,
@@ -147,6 +149,7 @@ final class GlobalSearchService
         int $limit,
         ?string $onlyKey = null,
         ?SearchBudget $budget = null,
+        bool $suggestions = false,
     ): SearchOutcome {
         return $this->withStatementTimeout(fn(): SearchOutcome => $this->run(
             $term,
@@ -154,6 +157,7 @@ final class GlobalSearchService
             $limit,
             $onlyKey,
             $budget,
+            $suggestions,
         ));
     }
 
@@ -180,9 +184,11 @@ final class GlobalSearchService
         int $limit,
         ?string $onlyKey,
         ?SearchBudget $budget,
+        bool $suggestions,
     ): SearchOutcome {
         $groups = [];
         $timings = [];
+        $resultsPageOnly = [];
         $shown = 0;
         $started = ($this->clock)();
         foreach ($this->providers as $provider) {
@@ -196,11 +202,15 @@ final class GlobalSearchService
             if (!$provider->isAvailableTo($viewer)) {
                 continue;
             }
+            if ($suggestions && !$provider->inSuggestions()) {
+                $resultsPageOnly[] = $provider->label();
+                continue;
+            }
             if (
                 $budget !== null
                 && ($shown >= $budget->maxResults || ($this->clock)() - $started >= $budget->maxMilliseconds)
             ) {
-                return new SearchOutcome($groups, true, $timings);
+                return new SearchOutcome($groups, true, $timings, $resultsPageOnly);
             }
 
             $providerStarted = ($this->clock)();
@@ -235,7 +245,7 @@ final class GlobalSearchService
             );
         }
 
-        return new SearchOutcome($groups, false, $timings);
+        return new SearchOutcome($groups, false, $timings, $resultsPageOnly);
     }
 
     /**

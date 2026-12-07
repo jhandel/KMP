@@ -7,25 +7,38 @@ use App\KMP\TimezoneHelper;
 use App\Model\Entity\Gathering;
 use App\Model\Entity\Member;
 use Cake\Datasource\EntityInterface;
+use Cake\I18n\DateTime;
 use Cake\ORM\Query\SelectQuery;
 use Cake\ORM\Table;
 
 /**
- * Gatherings, as the Gatherings list shows them.
+ * Gatherings, as the Gatherings list shows them, split into upcoming and past.
  *
  * That list authorizes `index` on a gathering and shows every gathering to a signed-in
  * member, so this provider applies the same rule instead of a branch scope. A result links
  * to the management page only for a viewer who may open it, and otherwise to the public
  * event page when the gathering has one.
+ *
+ * Members searching for a gathering usually want the next one, so the default instance finds
+ * gatherings not yet over, ordered by `soonestFirst()`, and appears in the search box. The
+ * `past: true` instance finds the rest, most recent first, under its own heading on the full
+ * results page only.
  */
 final class GatheringSearchProvider extends TableSearchProvider
 {
+    /**
+     * @param bool $past Find gatherings that are over instead of upcoming ones.
+     */
+    public function __construct(private readonly bool $past = false)
+    {
+    }
+
     /**
      * @inheritDoc
      */
     public function key(): string
     {
-        return 'gatherings';
+        return $this->past ? 'past-gatherings' : 'gatherings';
     }
 
     /**
@@ -33,7 +46,15 @@ final class GatheringSearchProvider extends TableSearchProvider
      */
     public function label(): string
     {
-        return __('Gatherings');
+        return $this->past ? __('Past gatherings') : __('Upcoming gatherings');
+    }
+
+    /**
+     * Past gatherings are left to the full results page.
+     */
+    public function inSuggestions(): bool
+    {
+        return !$this->past;
     }
 
     /**
@@ -94,8 +115,45 @@ final class GatheringSearchProvider extends TableSearchProvider
                 ],
             ]);
 
-        return $this->prefixFirst($query, 'Gatherings.name', $term)
-            ->orderBy(['Gatherings.start_date' => 'DESC', 'Gatherings.id' => 'DESC']);
+        $now = DateTime::now();
+        if ($this->past) {
+            return $query->where(['Gatherings.end_date <' => $now])
+                ->orderBy(['Gatherings.start_date' => 'DESC', 'Gatherings.id' => 'DESC']);
+        }
+
+        return $this->soonestFirst($query->where(['Gatherings.end_date >=' => $now]));
+    }
+
+    /**
+     * Order upcoming gatherings so the next one that matches comes first.
+     *
+     * Soonest first, so a gathering under way leads. Only the next occurrence of a repeating
+     * gathering (same name and branch, such as a weekly practice) is placed there; its later
+     * occurrences follow every other upcoming gathering, so one series cannot fill the
+     * suggestions. A cancelled gathering sorts after the live ones.
+     *
+     * @param \Cake\ORM\Query\SelectQuery<\Cake\Datasource\EntityInterface> $query Upcoming matches.
+     * @return \Cake\ORM\Query\SelectQuery<\Cake\Datasource\EntityInterface>
+     */
+    private function soonestFirst(SelectQuery $query): SelectQuery
+    {
+        $occurrence = $query->func()->rowNumber()
+            ->partition([
+                'Gatherings.name',
+                'Gatherings.branch_id',
+                $query->expr()->isNull('Gatherings.cancelled_at'),
+            ])
+            ->orderBy(['Gatherings.start_date' => 'ASC', 'Gatherings.id' => 'ASC']);
+        // 0 next live occurrence, 1 next cancelled one, 2 a later repeat.
+        $rank = $query->expr()->case()
+            ->when($query->expr()->gt($occurrence, 1, 'integer'))
+            ->then(2)
+            ->when(['Gatherings.cancelled_at IS' => null])
+            ->then(0)
+            ->else(1);
+
+        return $query->orderBy([$rank])
+            ->orderBy(['Gatherings.start_date' => 'ASC', 'Gatherings.id' => 'ASC']);
     }
 
     /**

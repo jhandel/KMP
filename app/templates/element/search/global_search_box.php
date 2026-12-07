@@ -7,6 +7,7 @@
  * suggestions. Without JavaScript the form still submits to the results page.
  *
  * @var \App\View\AppView $this
+ * @var string|null $globalSearchTerm Search text to show in the field, set by the results page
  */
 
 use App\Services\Search\GlobalSearchService;
@@ -14,6 +15,7 @@ use App\Services\Search\GlobalSearchService;
 if (!$this->request->getAttribute('identity')) {
     return;
 }
+$shownTerm = $this->get('globalSearchTerm');
 ?>
 <form class="global-search col-12 col-md order-last order-md-0 px-3 pb-2 pb-md-0" role="search" method="get"
     action="<?= h($this->Url->build(['controller' => 'Search', 'action' => 'index', 'plugin' => null])) ?>"
@@ -28,7 +30,8 @@ if (!$this->request->getAttribute('identity')) {
     </label>
     <div class="position-relative">
         <input class="form-control form-control-dark global-search-input" type="search" id="global-search-input"
-            name="q" maxlength="<?= GlobalSearchService::MAX_TERM_LENGTH ?>" autocomplete="off"
+            name="q" value="<?= h(is_string($shownTerm) ? $shownTerm : '') ?>"
+            maxlength="<?= GlobalSearchService::MAX_TERM_LENGTH ?>" autocomplete="off"
             placeholder="<?= h(__('Search')) ?>"
             role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false"
             aria-controls="global-search-listbox" aria-keyshortcuts="Control+K Meta+K"

@@ -34,6 +34,7 @@ class SearchProviderContractTest extends BaseTestCase
     private const OPEN_TO_EVERY_MEMBER = [
         'officers',
         'gatherings',
+        'past-gatherings',
         'branches',
         'my-recommendations',
         'submitted-reports',

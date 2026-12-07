@@ -58,6 +58,14 @@ final class NavigationSearchProvider implements SearchProviderInterface
     /**
      * @inheritDoc
      */
+    public function inSuggestions(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function search(string $term, Member $viewer, int $limit): array
     {
         $needle = mb_strtolower($term);

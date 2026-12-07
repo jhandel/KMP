@@ -27,6 +27,8 @@ class SearchController extends AppController
         $onlyKey = is_string($type) && $search->hasProvider($type) ? $type : null;
         $this->runSearch($search, $rateLimiter, GlobalSearchService::PAGE_LIMIT, $onlyKey, null);
         $this->set('onlyKey', $onlyKey);
+        // The header search box keeps the text, so the member can change it and search again.
+        $this->set('globalSearchTerm', $this->viewBuilder()->getVar('typedTerm'));
 
         return null;
     }
@@ -41,6 +43,7 @@ class SearchController extends AppController
             GlobalSearchService::SUGGEST_LIMIT,
             null,
             SearchBudget::suggestions(),
+            true,
         );
 
         return null;
@@ -55,6 +58,7 @@ class SearchController extends AppController
         int $limit,
         ?string $onlyKey,
         ?SearchBudget $budget,
+        bool $suggestions = false,
     ): void {
         $this->request->allowMethod(['get']);
         $this->authorizeCurrentUrl();
@@ -74,7 +78,7 @@ class SearchController extends AppController
                 (string)$viewer->getIdentifier(),
             );
             if ($attempt->allowed) {
-                $outcome = $search->search($term, $viewer, $limit, $onlyKey, $budget);
+                $outcome = $search->search($term, $viewer, $limit, $onlyKey, $budget, $suggestions);
                 $this->logIfSlow($outcome);
             } else {
                 $limited = true;
@@ -89,6 +93,7 @@ class SearchController extends AppController
             'typedTerm' => is_string($rawTerm) ? trim($rawTerm) : '',
             'groups' => $outcome->groups,
             'truncated' => $outcome->truncated,
+            'resultsPageOnly' => $outcome->resultsPageOnly,
             'limited' => $limited,
             'minLength' => GlobalSearchService::MIN_TERM_LENGTH,
         ]);

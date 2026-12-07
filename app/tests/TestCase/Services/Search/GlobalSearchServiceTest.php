@@ -184,6 +184,24 @@ class GlobalSearchServiceTest extends BaseTestCase
         $this->assertFalse($outcome->truncated);
     }
 
+    public function testTheSearchBoxLeavesResultsPageKindsOutAndNamesThem(): void
+    {
+        $service = new GlobalSearchService([
+            $this->provider('upcoming', ['Next practice']),
+            $this->provider('past', ['Last coronation'], suggests: false),
+            $this->provider('hidden', ['Setup'], available: false, suggests: false),
+        ]);
+
+        $box = $service->search('term', new Member(), 5, suggestions: true);
+        $page = $service->search('term', new Member(), 25);
+
+        $this->assertSame(['upcoming'], array_column($box->groups, 'key'));
+        $this->assertSame(['Past'], $box->resultsPageOnly, 'Only kinds the viewer could use are named.');
+        $this->assertFalse($box->truncated);
+        $this->assertSame(['upcoming', 'past'], array_column($page->groups, 'key'));
+        $this->assertSame([], $page->resultsPageOnly);
+    }
+
     public function testQueriesRunUnderAStatementTimeoutThatIsRestoredAfterwards(): void
     {
         $connection = $this->separateConnection();
@@ -253,12 +271,13 @@ class GlobalSearchServiceTest extends BaseTestCase
         bool $available = true,
         float $takes = 0.0,
         ?Closure $onSearch = null,
+        bool $suggests = true,
     ): SearchProviderInterface {
         $advance = function () use ($takes): void {
             $this->now += $takes;
         };
 
-        return new class ($key, $titles, $module, $fails, $available, $advance, $onSearch) implements
+        return new class ($key, $titles, $module, $fails, $available, $advance, $onSearch, $suggests) implements
             SearchProviderInterface
         {
             public ?int $askedLimit = null;
@@ -274,6 +293,7 @@ class GlobalSearchServiceTest extends BaseTestCase
                 private bool $available,
                 private Closure $advance,
                 private ?Closure $onSearch,
+                private bool $suggests,
             ) {
             }
 
@@ -300,6 +320,11 @@ class GlobalSearchServiceTest extends BaseTestCase
             public function isAvailableTo(Member $viewer): bool
             {
                 return $this->available;
+            }
+
+            public function inSuggestions(): bool
+            {
+                return $this->suggests;
             }
 
             public function search(string $term, Member $viewer, int $limit): array

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Test\TestCase\Controller;
 
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
+use Cake\I18n\DateTime;
 use Cake\ORM\TableRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -74,15 +75,52 @@ class SearchControllerTest extends HttpIntegrationTestCase
         $this->assertResponseNotContains('role="option"');
     }
 
-    public function testNoResultsIsReportedWithoutOptions(): void
+    public function testNoQuickResultsPointsToTheResultsPageForPastGatherings(): void
     {
         $this->authenticateAsSuperUser();
 
         $this->get('/search/suggest?q=zzqqxxnomatch');
 
         $this->assertResponseOk();
-        $this->assertResponseContains('No results for &quot;zzqqxxnomatch&quot;.');
-        $this->assertResponseNotContains('role="option"');
+        $this->assertResponseContains('No quick results for &quot;zzqqxxnomatch&quot;.');
+        $this->assertResponseContains('id="global-search-option-all"');
+        $this->assertResponseContains('Also searches Past gatherings');
+    }
+
+    public function testAPastGatheringIsOnlyOnTheResultsPageUnderItsOwnHeading(): void
+    {
+        $gatherings = TableRegistry::getTableLocator()->get('Gatherings');
+        $gathering = $gatherings->find()->where(['end_date <' => DateTime::now()])->firstOrFail();
+        $gathering->set('name', 'Zephyr Bygone Revel');
+        $gatherings->saveOrFail($gathering, ['checkRules' => false]);
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=Zephyr+Bygone');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('Zephyr Bygone Revel');
+        $this->assertResponseContains('Also searches Past gatherings');
+
+        $this->get('/search?q=Zephyr+Bygone');
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="search-results-past-gatherings"');
+        $this->assertResponseContains('Past gatherings');
+        $this->assertResponseContains('Zephyr Bygone Revel');
+        $this->assertResponseNotContains('id="search-results-gatherings"');
+    }
+
+    public function testMoreLinksJumpToTheirSection(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=Demoer');
+        $this->assertResponseOk();
+        $this->assertResponseContains('q=Demoer&amp;type=members#search-results-members');
+        $this->assertResponseNotContains('&amp;amp;');
+
+        $this->get('/search?q=Stargate&type=branches');
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="search-results-branches"');
+        $this->assertResponseContains('q=Stargate#search-results-branches');
     }
 
     public function testWildcardCharactersMatchLiterally(): void
@@ -92,7 +130,7 @@ class SearchControllerTest extends HttpIntegrationTestCase
         $this->get('/search/suggest?q=%25%25');
 
         $this->assertResponseOk();
-        $this->assertResponseNotContains('role="option"');
+        $this->assertResponseNotContains('global-search-group-');
     }
 
     public function testResultsPageListsGroupsWithHeadings(): void
@@ -105,7 +143,28 @@ class SearchControllerTest extends HttpIntegrationTestCase
         $this->assertHeader('Cache-Control', 'no-store, private');
         $this->assertResponseContains('id="search-results-branches"');
         $this->assertResponseContains('Barony of Stargate');
-        $this->assertResponseContains('value="Stargate"');
+        $this->assertResponseContains('<h1 class="h3">Search Results</h1>');
+    }
+
+    public function testTheHeaderSearchBoxKeepsTheTextAndThePageHasNoFormOfItsOwn(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search?q=Stargate');
+
+        $this->assertResponseOk();
+        $this->assertResponseRegExp('/id="global-search-input"\s+name="q" value="Stargate"/');
+        $this->assertSame(1, substr_count((string)$this->_response->getBody(), 'role="search"'));
+    }
+
+    public function testTheResultsPageWithoutTextPointsToTheSearchBox(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('Type in the search box at the top of the page to search.');
     }
 
     public function testResultsPageCanNarrowToOneKind(): void
@@ -185,6 +244,9 @@ class SearchControllerTest extends HttpIntegrationTestCase
         $gatherings = TableRegistry::getTableLocator()->get('Gatherings');
         $gathering = $gatherings->find()->where(['public_page_enabled' => true])->firstOrFail();
         $gathering->set('name', 'Zephyr Unlinked Muster');
+        // Upcoming, so the search box shows it.
+        $gathering->set('start_date', DateTime::now()->addDays(7));
+        $gathering->set('end_date', DateTime::now()->addDays(8));
         $gathering->set('public_page_enabled', false);
         $gatherings->saveOrFail($gathering, ['checkRules' => false]);
 

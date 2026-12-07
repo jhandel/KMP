@@ -1,11 +1,12 @@
 <?php
 
 /**
- * Global search results page.
+ * Global search results page. The search text stays in the header search box, which is how a
+ * member searches again; the page has no search form of its own.
  *
  * @var \App\View\AppView $this
  * @var string|null $term Search text, or null when too short
- * @var string $typedTerm Text as typed, for the search field
+ * @var string $typedTerm Text as typed; the header search box shows it (`globalSearchTerm`)
  * @var list<\App\Services\Search\SearchGroup> $groups
  * @var bool $limited
  * @var int $minLength
@@ -15,31 +16,15 @@
 $this->extend('/layout/TwitterBootstrap/dashboard');
 
 echo $this->KMP->startBlock('title');
-echo h($this->KMP->getAppSetting('KMP.ShortSiteTitle')) . ': ' . h(__('Search'));
+echo h($this->KMP->getAppSetting('KMP.ShortSiteTitle')) . ': ' . h(__('Search Results'));
 $this->KMP->endBlock();
 
-$helpText = __('Finds members, officers, gatherings, awards, reports, warrants, pages, and more that you can see.');
 $resultCount = 0;
 foreach ($groups as $group) {
     $resultCount += count($group->hits);
 }
 ?>
-<h1 class="h3"><?= h(__('Search')) ?></h1>
-
-<form class="row g-2 mb-4" role="search" method="get" aria-label="<?= h(__('Search again')) ?>"
-    action="<?= h($this->Url->build(['controller' => 'Search', 'action' => 'index', 'plugin' => null])) ?>">
-    <div class="col-12 col-md-8 col-lg-6">
-        <label class="form-label" for="search-page-term"><?= h(__('Search for')) ?></label>
-        <input class="form-control" type="search" id="search-page-term" name="q" value="<?= h($typedTerm) ?>"
-            maxlength="100" autocomplete="off" aria-describedby="search-page-help">
-        <div class="form-text" id="search-page-help">
-            <?= h($helpText) ?>
-        </div>
-    </div>
-    <div class="col-12">
-        <button class="btn btn-primary" type="submit"><?= h(__('Search')) ?></button>
-    </div>
-</form>
+<h1 class="h3"><?= h(__('Search Results')) ?></h1>
 
 <div role="status">
     <?php if ($limited) : ?>
@@ -47,6 +32,8 @@ foreach ($groups as $group) {
     <?php elseif ($term === null) : ?>
         <?php if ($typedTerm !== '') : ?>
             <p class="alert alert-info"><?= h(__('Type at least {0} characters to search.', $minLength)) ?></p>
+        <?php else : ?>
+            <p class="alert alert-info"><?= h(__('Type in the search box at the top of the page to search.')) ?></p>
         <?php endif; ?>
     <?php elseif ($resultCount === 0 && $groups === []) : ?>
         <p class="alert alert-info"><?= h(__('No results for "{0}".', $term)) ?></p>
@@ -61,16 +48,21 @@ foreach ($groups as $group) {
     <p>
         <?= $this->Html->link(
             __('Search everything for "{0}"', $term),
-            ['controller' => 'Search', 'action' => 'index', 'plugin' => null, '?' => ['q' => $term]],
+            [
+                'controller' => 'Search', 'action' => 'index', 'plugin' => null, '?' => ['q' => $term],
+                '#' => 'search-results-' . $onlyKey,
+            ],
         ) ?>
     </p>
 <?php endif; ?>
 
+<div data-controller="search-results">
 <?php foreach ($groups as $group) :
-    $headingId = 'search-results-' . $group->key;
+    $sectionId = 'search-results-' . $group->key;
     ?>
-    <section class="mb-4" aria-labelledby="<?= h($headingId) ?>">
-        <h2 class="h5" id="<?= h($headingId) ?>">
+    <section class="mb-4 search-results-section" id="<?= h($sectionId) ?>"
+        aria-labelledby="<?= h($sectionId . '-heading') ?>">
+        <h2 class="h5" id="<?= h($sectionId . '-heading') ?>">
             <kmp-icon name="<?= h($group->icon) ?>" aria-hidden="true"></kmp-icon>
             <?= h($group->label) ?>
         </h2>
@@ -103,6 +95,7 @@ foreach ($groups as $group) {
                         [
                             'controller' => 'Search', 'action' => 'index', 'plugin' => null,
                             '?' => ['q' => $term, 'type' => $group->key],
+                            '#' => $sectionId,
                         ],
                     ) ?>
                 <?php else : ?>
@@ -112,3 +105,4 @@ foreach ($groups as $group) {
         <?php endif; ?>
     </section>
 <?php endforeach; ?>
+</div>

@@ -10,10 +10,17 @@ service, no index to keep in sync, and no copy of member data outside the databa
 1. `templates/element/search/global_search_box.php` renders the header form. It is an ARIA combobox driven by
    `global-search-controller.js`, and without JavaScript it submits to the results page.
 2. `SearchController::suggest` returns listbox options for the box; `SearchController::index` renders the full
-   results page at `/search?q=...`, optionally narrowed with `type=<provider key>`.
+   results page ("Search Results") at `/search?q=...`, optionally narrowed with `type=<provider key>`. The page has
+   no search form of its own: it sets `globalSearchTerm`, so the header box keeps the text for searching again.
 3. `App\Services\Search\GlobalSearchService` asks each provider, in the order of `providers()`, for its best matches
-   and returns a `SearchOutcome`: the groups, whether the suggestions budget cut the search short, and each
-   provider's time. The suggestions show 5 per group and the page shows 25.
+   and returns a `SearchOutcome`: the groups, whether the suggestions budget cut the search short, the kinds the
+   search box left to the results page, and each provider's time. The suggestions show 5 per group and the page
+   shows 25. A provider whose `inSuggestions()` is false (Past gatherings) runs only on the results page; the search
+   box's "See all results" option says "Also searches" it.
+4. Each group's "More" link opens the results page narrowed to that kind and scrolls to its section
+   (`#search-results-<key>`); "Search everything" returns to the same section on the full page.
+   `search-results-controller.js` keeps that section in place while notices added after load (such as the
+   trusted-device card) finish moving the page, until the member scrolls or presses a key.
 
 Search text shorter than 2 characters searches nothing. Each member may run 120 searches a minute
 (`RequestRateLimiter::BUCKET_GLOBAL_SEARCH`).
@@ -24,7 +31,8 @@ Search text shorter than 2 characters searches nothing. Each member may run 120 
 | --- | --- | --- | --- | --- |
 | Members | `MemberSearchProvider` | Members list `index` and scope | SCA name; legal name, email and membership number only within `viewPii` | Member page |
 | Officers | `Officers\Services\OfficerSearchProvider` | Every signed-in member, as the branch Officers tab | Office, branch, holder's SCA name, deputy description; current officers only | Branch page, Officers tab |
-| Gatherings | `GatheringSearchProvider` | Gatherings list (every signed-in member) | Name, location | Gathering page, else its public page |
+| Upcoming gatherings | `GatheringSearchProvider` | Gatherings list (every signed-in member); not yet over | Name, location | Gathering page, else its public page |
+| Past gatherings | `GatheringSearchProvider(past: true)` | The same, once over; full results page only | Name, location | Gathering page, else its public page |
 | Branches | `BranchSearchProvider` | Every signed-in member | Name, location | Branch page |
 | Award recommendations | `Awards\Services\RecommendationSearchProvider` | Recommendations list `index` and scope | Recipient's SCA name | Recommendation |
 | Recommendations I submitted | `Awards\Services\SubmittedRecommendationSearchProvider` | Every signed-in member, only their own submissions, as their Submitted Award Recs tab | Recipient's SCA name, award name; shows recipient, award and date sent only, never state or reason | The viewer's Submitted Award Recs tab |
@@ -114,7 +122,8 @@ Every provider must follow these. They are the reason search needs no access rul
 Measured on the development stack (about 1,500 members; Xdebug on, OPcache off), one provider's query takes
 0.05–3 ms and adds about 4–5 ms to a request, and the request itself costs about 25–35 ms before any provider runs.
 A provider the viewer cannot use costs nothing: its check is answered from the permissions already loaded, before
-any query. A member with no roles runs 6 providers; an administrator runs all 27. On the same stack the
+any query. A member with no roles runs 7 providers on the results page and 6 in the search box; an administrator runs up
+to 28. On the same stack the
 suggestions request averaged 56 ms with 6 providers and 89 ms with 26 (December 2026, a mix of administrator and
 member searches, measured server-side by the request metrics).
 
@@ -156,3 +165,10 @@ When to do more, in order:
 Providers match with `CaseInsensitiveQuery`, so text is case-insensitive and SCA names also ignore accents and
 thorn/"th" spelling. Wildcard characters in the search text match literally. Matches that start with the search text
 sort first.
+
+Gatherings sort by time instead, because a member searching for one usually wants the next one. Upcoming gatherings
+(not yet over, so one under way counts) come soonest first. Only the next occurrence of a repeating gathering (same
+name and branch, such as a weekly practice) sits among them; its later occurrences follow the other upcoming
+gatherings, so one series cannot fill the suggestions. Cancelled gatherings sort after live ones. Gatherings that are
+over are a separate kind, Past gatherings, most recent first, under their own heading on the full results page only;
+the search box names it on its "See all results" option.

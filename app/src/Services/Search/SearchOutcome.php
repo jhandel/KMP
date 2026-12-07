@@ -13,11 +13,14 @@ final class SearchOutcome
      * @param list<\App\Services\Search\SearchGroup> $groups Groups with results or failures.
      * @param bool $truncated True when the budget skipped providers the viewer could use.
      * @param array<string, float> $timings Milliseconds per provider key that ran.
+     * @param list<string> $resultsPageOnly Labels of kinds the viewer could use that the search box
+     *   leaves to the full results page.
      */
     public function __construct(
         public readonly array $groups = [],
         public readonly bool $truncated = false,
         public readonly array $timings = [],
+        public readonly array $resultsPageOnly = [],
     ) {
     }
 

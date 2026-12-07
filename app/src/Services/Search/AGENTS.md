@@ -12,7 +12,7 @@ search from showing anything a member could not already find on a list page.
 - `TableSearchProvider` searches one table with the list page's `index` check and scope; `NamedListSearchProvider`
   covers setup lists that have no row scope. Core providers live here; module providers live in the module's
   `src/Services`.
-- `SearchController`, `templates/Search`, `templates/element/search`, and `global-search-controller.js` render
+- `SearchController`, `templates/Search`, `templates/element/search`, `global-search-controller.js`, and `search-results-controller.js` render
   results. Full contract and procedure: `app/docs/global-search.md`.
 
 ## Local Contracts
@@ -27,6 +27,8 @@ search from showing anything a member could not already find on a list page.
 - One query per provider. `canSearch()` must not query; load what a result shows in `matchQuery()`; `toHit()` may
   call `checkCan('view', $row)` and nothing else that queries.
 - Set a URL only when the viewer may open it.
+- A kind that is rarely what a member is looking for (Past gatherings) returns false from `inSuggestions()`: it is
+  searched on the full results page only, and the search box names it on "See all results".
 - Never log the search text. Never cache results on the server or across members.
 - Add a provider by adding its class to `GlobalSearchService::providers()`; a module provider returns its module
   from `module()` and never checks availability itself. No registry.

@@ -10,11 +10,15 @@
  * @var string|null $term Search text, or null when too short
  * @var list<\App\Services\Search\SearchGroup> $groups
  * @var bool $truncated True when the suggestions budget skipped kinds of records
+ * @var list<string> $resultsPageOnly Kinds searched only on the full results page
  * @var bool $limited
  * @var int $minLength
+ *
+ * `UrlHelper::build()` escapes for HTML attributes itself; do not wrap it in `h()`.
  */
 
 $resultCount = 0;
+$alsoOnPage = $resultsPageOnly === [] ? null : __('Also searches {0}', implode(', ', $resultsPageOnly));
 foreach ($groups as $group) {
     $resultCount += count($group->hits);
 }
@@ -23,7 +27,7 @@ if ($limited) {
     $message = __('Too many searches. Wait a moment and try again.');
 } elseif ($term === null) {
     $message = __('Type at least {0} characters to search.', $minLength);
-} elseif ($resultCount === 0 && !$truncated) {
+} elseif ($resultCount === 0 && !$truncated && $alsoOnPage === null) {
     $message = __('No results for "{0}".', $term);
 } elseif ($resultCount === 0) {
     $message = __('No quick results for "{0}". Choose See all results to search everything.', $term);
@@ -63,7 +67,7 @@ if ($limited) {
                 ?>
                 <?php if ($hit->url !== null) : ?>
                     <a class="dropdown-item global-search-option" role="option" aria-selected="false"
-                        id="<?= h($optionId) ?>" href="<?= h($this->Url->build($hit->url)) ?>">
+                        id="<?= h($optionId) ?>" href="<?= $this->Url->build($hit->url) ?>">
                         <span class="global-search-title"><?= h($hit->title) ?></span>
                         <?php if ($hit->subtitle !== null) : ?>
                             <span class="global-search-subtitle"><?= h($hit->subtitle) ?></span>
@@ -83,24 +87,27 @@ if ($limited) {
             <?php if ($group->hasMore) : ?>
                 <a class="dropdown-item global-search-option small" role="option" aria-selected="false"
                     id="<?= h('global-search-option-' . $group->key . '-more') ?>"
-                    href="<?= h($this->Url->build([
+                    href="<?= $this->Url->build([
                         'controller' => 'Search', 'action' => 'index', 'plugin' => null,
                         '?' => ['q' => $term, 'type' => $group->key],
-                    ])) ?>">
+                        '#' => 'search-results-' . $group->key,
+                    ]) ?>">
                     <?= h(__('More {0}', $group->label)) ?>
                 </a>
             <?php endif; ?>
         </div>
     <?php endforeach; ?>
-    <?php if ($term !== null && !$limited && ($groups !== [] || $truncated)) : ?>
+    <?php if ($term !== null && !$limited && ($groups !== [] || $truncated || $alsoOnPage !== null)) : ?>
         <a class="dropdown-item global-search-option border-top" role="option" aria-selected="false"
             id="global-search-option-all"
-            href="<?= h($this->Url->build([
+            href="<?= $this->Url->build([
                 'controller' => 'Search', 'action' => 'index', 'plugin' => null, '?' => ['q' => $term],
-            ])) ?>">
+            ]) ?>">
             <?= h(__('See all results for "{0}"', $term)) ?>
             <?php if ($truncated) : ?>
                 <span class="global-search-subtitle"><?= h(__('More kinds of records may match')) ?></span>
+            <?php elseif ($alsoOnPage !== null) : ?>
+                <span class="global-search-subtitle"><?= h($alsoOnPage) ?></span>
             <?php endif; ?>
         </a>
     <?php endif; ?>

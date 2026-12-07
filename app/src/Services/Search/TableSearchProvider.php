@@ -47,6 +47,14 @@ abstract class TableSearchProvider implements SearchProviderInterface
     /**
      * @inheritDoc
      */
+    public function inSuggestions(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @inheritDoc
+     */
     final public function isAvailableTo(Member $viewer): bool
     {
         $this->availability ??= new WeakMap();
