@@ -17,6 +17,7 @@ class RequestRateLimiter
     public const BUCKET_EMAIL_TAKEN = 'members.email_taken';
     public const BUCKET_SEARCH_MEMBERS = 'members.search_members';
     public const BUCKET_GRID_EMAIL_SAMPLE = 'grids.email_sample';
+    public const BUCKET_GLOBAL_SEARCH = 'search.global';
     public const BUCKET_GITHUB_ISSUE = 'github.issue_submit';
     public const BUCKET_RESET_IP = 'members.reset_ip';
     public const BUCKET_RESET_ACCOUNT = 'members.reset_account';
@@ -31,6 +32,7 @@ class RequestRateLimiter
         self::BUCKET_GRID_EMAIL_SAMPLE => ['max' => 5, 'window' => 300],
         self::BUCKET_EMAIL_TAKEN => ['max' => 10, 'window' => 900],
         self::BUCKET_SEARCH_MEMBERS => ['max' => 15, 'window' => 900],
+        self::BUCKET_GLOBAL_SEARCH => ['max' => 120, 'window' => 60],
         self::BUCKET_GITHUB_ISSUE => ['max' => 5, 'window' => 3600],
         self::BUCKET_RESET_IP => ['max' => 10, 'window' => 900],
         self::BUCKET_RESET_ACCOUNT => ['max' => 3, 'window' => 3600],

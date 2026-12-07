@@ -25,6 +25,7 @@ Own gathering waiver tracking: waiver types, gathering waivers, loss reports, fi
 - Native uploads carry their originating same-origin `page_context_url` through the wizard. Validate it before file processing, retain its tab/query on success, and fall back to the gathering's waiver tab. Never read legacy session history to choose a destination.
 - Dashboard and mobile-specific behavior belongs in `WaiverDashboardService` and `WaiverMobileService`.
 - Dashboard compliance is based on gathering end date: due through day 30, past due on day 31. Include all older incomplete gatherings, including partial submissions; branch counts and detail modals must use the same past-due records. Mobile selection orders authorized open gatherings by oldest end date first.
+- Global search finds waiver types by name (`WaiverTypeSearchProvider`) for holders of the Waiver Types grant. Uploaded waivers are deliberately not searchable: they hold participant details and their only matchable text is the gathering name. Never search waiver documents, notes, or exemption, decline, or loss reasons. See `app/src/Services/Search/AGENTS.md`.
 - Settings use `Waivers.*` and `Plugin.Waivers.*` keys through `StaticHelpers`.
 - Plugin CSS entries are wired in `app/vite.config.js` for `waivers` and `waiver-upload`.
 

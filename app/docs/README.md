@@ -24,6 +24,7 @@ local setup, deployment, and the complete documentation map.
 | [`security-remediation-log.md`](security-remediation-log.md) | Prioritized security and PII findings, ownership areas, and remediation acceptance checks |
 | [`authentication-security.md`](authentication-security.md) | Tenant-bound sessions, revocation, recovery throttles, and platform authentication |
 | [`protected-offline-access.md`](protected-offline-access.md) | Encrypted cards and RSVPs, device unlock, expiry, and offline limitations |
+| [`global-search.md`](global-search.md) | Header search box, what is searched, the access rules every provider follows, and performance limits |
 | [`privacy-boundaries.md`](privacy-boundaries.md) | Per-record PII, attendance consent, nomination input, and document/log handling |
 
 ## Awards implementation decisions

@@ -129,6 +129,7 @@ $url = $fullBaseUrl . '/keepalive';
             ]) ?>
             <span class="fs-5 d-none d-md-inline"><?= h($this->KMP->getAppSetting('KMP.ShortSiteTitle')) ?></span>
         </div>
+        <?= $this->element('search/global_search_box') ?>
         <ul class="navbar-nav flex-row px-3">
             <?php foreach ($headerLinks as $key => $value) :
                 $key = str_replace('KMP.HeaderLink.', '', $key);

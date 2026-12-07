@@ -1,0 +1,286 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Test\TestCase\Controller;
+
+use App\Test\TestCase\Support\HttpIntegrationTestCase;
+use Cake\ORM\TableRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+class SearchControllerTest extends HttpIntegrationTestCase
+{
+    public function testSuggestionsRequireSignIn(): void
+    {
+        $this->get('/search/suggest?q=Agatha');
+
+        $this->assertRedirectContains('/members/login');
+    }
+
+    public function testResultsPageRequiresSignIn(): void
+    {
+        $this->get('/search?q=Agatha');
+
+        $this->assertRedirectContains('/members/login');
+    }
+
+    public function testSuggestionsArePrivateListboxOptionsGroupedByKind(): void
+    {
+        $this->authenticateAsSuperUser();
+        $this->configRequest(['headers' => ['X-Requested-With' => 'XMLHttpRequest']]);
+
+        $this->get('/search/suggest?q=Stargate');
+
+        $this->assertResponseOk();
+        $this->assertHeader('Cache-Control', 'no-store, private');
+        $this->assertResponseContains('data-global-search-results');
+        $this->assertResponseContains('id="global-search-group-branches"');
+        $this->assertResponseContains('role="option"');
+        $this->assertResponseContains('Barony of Stargate');
+        $this->assertResponseNotContains('<html');
+    }
+
+    public function testSuggestionsFindAMemberByScaName(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=Agatha+Local');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="global-search-group-members"');
+        $this->assertResponseContains('Agatha Local MoAS Demoer');
+        $this->assertResponseContains('/members/view/' . self::TEST_MEMBER_AGATHA_ID);
+        $this->assertResponseNotContains('Matches private details');
+    }
+
+    public function testSuggestionsFindAPageFromTheMenu(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=App+Settings');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="global-search-group-pages"');
+        $this->assertResponseContains('App Settings');
+    }
+
+    public function testShortTextSearchesNothing(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=a');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('Type at least 2 characters to search.');
+        $this->assertResponseNotContains('role="option"');
+    }
+
+    public function testNoResultsIsReportedWithoutOptions(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=zzqqxxnomatch');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('No results for &quot;zzqqxxnomatch&quot;.');
+        $this->assertResponseNotContains('role="option"');
+    }
+
+    public function testWildcardCharactersMatchLiterally(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search/suggest?q=%25%25');
+
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('role="option"');
+    }
+
+    public function testResultsPageListsGroupsWithHeadings(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search?q=Stargate');
+
+        $this->assertResponseOk();
+        $this->assertHeader('Cache-Control', 'no-store, private');
+        $this->assertResponseContains('id="search-results-branches"');
+        $this->assertResponseContains('Barony of Stargate');
+        $this->assertResponseContains('value="Stargate"');
+    }
+
+    public function testResultsPageCanNarrowToOneKind(): void
+    {
+        $this->authenticateAsSuperUser();
+
+        $this->get('/search?q=Stargate&type=branches');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="search-results-branches"');
+        $this->assertResponseNotContains('id="search-results-members"');
+        $this->assertResponseContains('Search everything for');
+    }
+
+    public function testPostIsRejected(): void
+    {
+        $this->authenticateAsSuperUser();
+        $this->enableCsrfToken();
+        $this->enableSecurityToken();
+
+        $this->post('/search/suggest?q=Stargate');
+
+        $this->assertResponseCode(405);
+    }
+
+    public function testPrivateFieldsOnlyMatchForViewersAllowedToReadThem(): void
+    {
+        $agatha = TableRegistry::getTableLocator()->get('Members')->get(self::TEST_MEMBER_AGATHA_ID);
+        $email = (string)$agatha->email_address;
+
+        // A super user may read every member's email, so searching by it finds the member
+        // without showing the email in the result.
+        $this->authenticateAsSuperUser();
+        $this->get('/search/suggest?q=' . urlencode($email));
+        $this->assertResponseOk();
+        $this->assertResponseContains('Agatha Local MoAS Demoer');
+        $this->assertResponseContains('Matches private details');
+        $this->assertResponseNotContains(h($email) . '</span>');
+
+        // Eirik can list Agatha by SCA name but may not read her private fields, so her email
+        // must not confirm that she exists.
+        $this->authenticateAsMember(self::TEST_MEMBER_EIRIK_ID);
+        $this->get('/search/suggest?q=Agatha+Local');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Agatha Local MoAS Demoer');
+
+        $this->get('/search/suggest?q=' . urlencode($email));
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('Agatha Local MoAS Demoer');
+        $this->assertResponseNotContains('id="global-search-group-members"');
+    }
+
+    public function testAMemberWithoutTheMembersListFindsNoOtherMembers(): void
+    {
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->get('/search/suggest?q=Bryce+Local');
+
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('id="global-search-group-members"');
+        $this->assertResponseNotContains('/members/view/' . self::TEST_MEMBER_BRYCE_ID . '"');
+        // His office is public on the branch Officers tab, so he may still appear as an officer.
+    }
+
+    public function testAMemberOnlyFindsPagesTheirMenuShows(): void
+    {
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+
+        $this->get('/search/suggest?q=App+Settings');
+
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('id="global-search-group-pages"');
+    }
+
+    public function testAGatheringTheViewerCannotOpenHasNoLink(): void
+    {
+        $gatherings = TableRegistry::getTableLocator()->get('Gatherings');
+        $gathering = $gatherings->find()->where(['public_page_enabled' => true])->firstOrFail();
+        $gathering->set('name', 'Zephyr Unlinked Muster');
+        $gathering->set('public_page_enabled', false);
+        $gatherings->saveOrFail($gathering, ['checkRules' => false]);
+
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+        $this->get('/search/suggest?q=Zephyr+Unlinked');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('Zephyr Unlinked Muster');
+        $this->assertResponseContains('aria-disabled="true"');
+        $this->assertResponseNotContains('/gatherings/view/' . $gathering->public_id);
+        $this->assertResponseNotContains('/gatherings/public-landing/' . $gathering->public_id);
+    }
+
+    public function testAWarrantIsFoundByHolderAndLinksToItsRoster(): void
+    {
+        $warrants = TableRegistry::getTableLocator()->get('Warrants');
+        $warrant = $warrants->find()
+            ->where(['member_id' => self::TEST_MEMBER_BRYCE_ID, 'status' => 'Current'])
+            ->firstOrFail();
+        $warrants->updateAll(
+            ['expires_on' => date('Y-m-d', strtotime('+1 year')), 'revoked_reason' => 'Quixotic private note'],
+            ['id' => $warrant->id],
+        );
+
+        $this->authenticateAsSuperUser();
+        $this->get('/search?q=Bryce+Local&type=warrants');
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="search-results-warrants"');
+        $this->assertResponseContains(h((string)$warrant->name));
+        $this->assertResponseContains('/warrant-rosters/view/' . $warrant->warrant_roster_id);
+
+        $this->get('/search?q=Quixotic&type=warrants');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('id="search-results-warrants"');
+
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+        $this->get('/search?q=Bryce+Local');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('id="search-results-warrants"');
+    }
+
+    public function testAnExpiredWarrantIsNotFound(): void
+    {
+        $warrants = TableRegistry::getTableLocator()->get('Warrants');
+        $warrants->updateAll(
+            ['status' => 'Current', 'expires_on' => date('Y-m-d', strtotime('-1 day'))],
+            ['member_id' => self::TEST_MEMBER_BRYCE_ID],
+        );
+
+        $this->authenticateAsSuperUser();
+        $this->get('/search?q=Bryce+Local&type=warrants');
+
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('id="search-results-warrants"');
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function setupRecords(): array
+    {
+        return [
+            'role' => ['roles', 'Site Secretary', '/roles/view/'],
+            'gathering type' => ['gathering-types', 'Local Martial Practice', '/gathering-types/view/'],
+            'warrant roster' => ['warrant-rosters', 'Edge Case Warrant Roster', '/warrant-rosters/view/'],
+            'activity' => ['activities', 'Fiberglass Spear', '/activities/activities/view/'],
+            'award level' => ['award-levels', 'Non-Armigerous', '/awards/levels/view/'],
+            'waiver type' => ['waiver-types', 'Equestrian Activity Waiver', '/waivers/waiver-types/view/'],
+        ];
+    }
+
+    #[DataProvider('setupRecords')]
+    public function testSetupRecordsAreFoundOnlyByMembersWhoManageThem(string $key, string $name, string $link): void
+    {
+        $query = '/search?q=' . rawurlencode($name);
+
+        $this->authenticateAsSuperUser();
+        $this->get($query . '&type=' . $key);
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="search-results-' . $key . '"');
+        $this->assertResponseContains($link);
+
+        $this->authenticateAsMember(self::TEST_MEMBER_AGATHA_ID);
+        $this->get($query);
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('id="search-results-' . $key . '"');
+    }
+
+    public function testBusySuggestionsStopEarlyAndPointToAllResults(): void
+    {
+        $this->authenticateAsSuperUser();
+        $this->get('/search/suggest?q=de');
+
+        $this->assertResponseOk();
+        $this->assertResponseContains('id="global-search-option-all"');
+        $this->assertResponseContains('More kinds of records may match');
+        $this->assertResponseContains('more may match');
+    }
+}

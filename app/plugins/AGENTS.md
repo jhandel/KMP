@@ -22,6 +22,7 @@ Own the folder, namespace, route, migration, asset, and test contracts for the f
 - API-capable plugins implement the app plugin API route contract and register routes from the plugin.
 - Plugin-specific assets stay under the plugin and are wired into Vite only when needed by the app.
 - Plugin tests live under `plugins/{Plugin}/tests/TestCase` and run through the `plugins` PHPUnit suite.
+- A module's global search providers live in its `src/Services` and are listed in `App\Services\Search\GlobalSearchService::providers()`. When a module adds a list page, consider a provider; if it is left out, add the reason to the "Left out on purpose" table in `app/docs/global-search.md`. See `app/src/Services/Search/AGENTS.md`.
 
 ## Work Guidance
 

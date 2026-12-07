@@ -45,6 +45,7 @@ Own officer assignment management, department and office hierarchy, roster APIs,
 - The officer roster's Reports column shows a branch seat's overdue reports from `Reports\Services\Compliance`.
   `OfficersController::buildOfficerQueryCallback()` adds it to current rows of both grid paths when the column is
   loaded; it reads only obligations, never answers.
+- Global search finds current officers through `OfficerSearchProvider` for every signed-in member, as the branch Officers tab shows them, by office, branch, holder's SCA name, and deputy description, and labels ER holders with `Officer::labelOfficeName()`. It never searches or shows `revoked_reason` or the office contact address. Offices and departments are setup providers for holders of those lists' grants. See `app/src/Services/Search/AGENTS.md`.
 - Navigation and branch API data stay registered through the module's providers; tabs on member and branch pages come from `OfficersViewCellProvider`, composed by `App\Services\ModuleTabs`.
 - Settings use `Officer.*` and `Plugin.Officers.*` keys through `StaticHelpers`.
 - Hiring lookup options must distinguish same-name accounts with textual membership verification,

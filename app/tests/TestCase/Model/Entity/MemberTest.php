@@ -46,6 +46,31 @@ class MemberTest extends BaseTestCase
         return new Member($merged);
     }
 
+    public function testCanManageMemberIsFalseForAMemberLoadedWithNoParent(): void
+    {
+        $members = $this->getTableLocator()->get('Members');
+        $parent = $members->get(self::TEST_MEMBER_BRYCE_ID);
+        $loaded = $members->find()
+            ->select(['id', 'parent_id'])
+            ->where(['Members.id' => self::TEST_MEMBER_AGATHA_ID])
+            ->firstOrFail();
+
+        $this->assertNull($loaded->parent_id);
+        $this->assertFalse($parent->canManageMember($loaded));
+    }
+
+    public function testCanManageMemberLooksUpAParentThatWasNotLoaded(): void
+    {
+        $members = $this->getTableLocator()->get('Members');
+        $members->updateAll(
+            ['parent_id' => self::TEST_MEMBER_BRYCE_ID, 'birth_year' => (int)date('Y') - 10, 'birth_month' => 1],
+            ['id' => self::TEST_MEMBER_AGATHA_ID],
+        );
+        $parent = $members->get(self::TEST_MEMBER_BRYCE_ID);
+
+        $this->assertTrue($parent->canManageMember(new Member(['id' => self::TEST_MEMBER_AGATHA_ID])));
+    }
+
     public function testPasswordSetterHashesNonEmptyValue(): void
     {
         $member = new Member(['password' => 'PlainSecret']);

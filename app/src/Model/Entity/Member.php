@@ -880,6 +880,11 @@ class Member extends BaseEntity implements
         $parentId = $member->parent_id ?? null;
         $age = $member->age ?? null;
 
+        // A member loaded with no parent has none; skip the lookup (search checks many members).
+        if ($parentId === null && $member->isOriginalField('parent_id')) {
+            return false;
+        }
+
         if ($parentId === null || $age === null) {
             $member = TableRegistry::getTableLocator()
                 ->get('Members')

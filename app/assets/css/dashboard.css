@@ -178,3 +178,59 @@ body {
         transition: none !important;
     }
 }
+
+/*
+ * Global search box in the header
+ */
+
+.global-search > .position-relative {
+    max-width: 36rem;
+}
+
+.navbar .global-search-input {
+    padding: .4rem .75rem;
+    border: 1px solid rgba(255, 255, 255, .55);
+    border-radius: .375rem;
+}
+
+.global-search-input::placeholder {
+    color: rgba(255, 255, 255, .8);
+}
+
+.navbar .global-search-input:focus {
+    color: #212529;
+    background-color: #fff;
+    border-color: #fff;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, .75);
+}
+
+.global-search-input:focus::placeholder {
+    color: #595c5f;
+}
+
+.global-search-panel {
+    top: 100%;
+    left: 0;
+    width: 100%;
+    max-height: min(70vh, 32rem);
+    margin-top: .25rem;
+    overflow-y: auto;
+}
+
+.global-search-option {
+    white-space: normal;
+}
+
+.global-search-title {
+    font-weight: 600;
+}
+
+.global-search-subtitle {
+    display: block;
+    font-size: .875em;
+    color: var(--bs-secondary-color);
+}
+
+.global-search-option.active .global-search-subtitle {
+    color: inherit;
+}

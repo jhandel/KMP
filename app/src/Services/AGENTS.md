@@ -61,6 +61,10 @@ Own reusable business workflows, side effects, integrations, registries, workflo
 - Document reads and writes must not provision remote containers. Azure container lifecycle and restricted runtime grants belong to dedicated administrative provisioning; archives use independent `Backups.storage` configuration. Derived image variants use deterministic, versioned paths and bounded lazy generation after controller authorization.
 - Explicitly public artwork uses `PublicAssetService` with tenant-namespaced, immutable content keys and direct static/CDN URLs. Keep it separate from private Documents; runtime writes must not provision containers or change public access. See `app/docs/gathering-activities.md` for storage and caching requirements.
 
+- Global search providers (`Services/Search`) return only records the viewer could find on that kind's list page,
+  match private fields only inside the scope that lets the viewer read them, and never log the search text.
+  `GlobalSearchService::providers()` is a fixed list, not a registry. `Services/Search/AGENTS.md` owns the provider
+  contract; see `app/docs/global-search.md`.
 - Tenant email overrides must pass `TenantMailConfigGuard` before secret lookup. Keep logical names tenant-local and mail-specific, API destinations official, and invalid stored settings fail-closed at delivery. See `app/docs/security-review-boundaries.md`.
 - Tenant host maps have a thirty-second maximum age; never cache uncommitted platform state. Invalidate lifecycle/configuration changes after the outer transaction commits.
 - A to-do that is finished by doing its work on another page says so through its completion form: the provider (`ActionItemCompletionFormProviderInterface::buildForm`) sets `ActionItemCompletionForm::completeUrl` to that page for the current member, and its `validateCompletion()` refuses until the work is done. My To-Dos then renders Complete as a link to the page (`ActionItemsGridColumns` row action `complete_elsewhere`, read from the row's `complete_url`), and the mobile To-Dos page does the same from the JSON. Do not add a second way to mark such a to-do complete. Report to-dos (`Reports\Services\ReportTodoCompletionProvider`) are the first use.
@@ -82,4 +86,6 @@ Own reusable business workflows, side effects, integrations, registries, workflo
 
 ## Child AGENTS index
 
-No child `AGENTS.md` files are currently present.
+| Path | Purpose |
+| --- | --- |
+| `app/src/Services/Search/AGENTS.md` | Global search providers, the search service, budgets, and the provider contract |
