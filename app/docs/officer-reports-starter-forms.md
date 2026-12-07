@@ -14,6 +14,9 @@ bin/cake load_starter_forms --tenant <slug> --only local-chatelaine,martial-inju
 - A form whose name already exists is skipped, so loading again is safe and never changes a kingdom's own forms.
 - A form whose department the kingdom doesn't have is skipped and reported.
 - Loading doesn't turn the Reports module on.
+- Loading goes through the same import as a form file another kingdom exported (`FormImport`), with every name matched automatically.
+
+The same files are the first templates in the platform template library: **Publish the starter forms** on the platform admin **Report templates** page publishes each one the library doesn't have yet, by slug. Designers then use **Start from a template** instead of the command, and choose a record for any name their kingdom doesn't have.
 
 ## What changed from FormCraft
 

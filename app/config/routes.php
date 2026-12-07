@@ -161,6 +161,11 @@ return function (RouteBuilder $routes): void {
         $builder->connect('/tenants/{slug}', ['controller' => 'Tenants', 'action' => 'view'])
             ->setPatterns(['slug' => '[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?'])
             ->setPass(['slug']);
+        $builder->connect('/report-templates', ['controller' => 'ReportTemplates', 'action' => 'index']);
+        $builder->connect(
+            '/report-templates/{action}/*',
+            ['controller' => 'ReportTemplates'],
+        )->setPatterns(['action' => '[a-z-]+']);
         $builder->connect('/health', ['controller' => 'Operations', 'action' => 'health']);
         $builder->connect('/jobs', ['controller' => 'Operations', 'action' => 'jobs']);
         $builder->connect('/jobs/{jobId}', ['controller' => 'Operations', 'action' => 'job'])

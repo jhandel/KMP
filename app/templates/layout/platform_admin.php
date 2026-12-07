@@ -23,6 +23,11 @@ $navItems = [
         'active' => $controller === 'Tenants',
     ],
     [
+        'label' => __('Report templates'),
+        'url' => ['prefix' => 'PlatformAdmin', 'controller' => 'ReportTemplates', 'action' => 'index'],
+        'active' => $controller === 'ReportTemplates',
+    ],
+    [
         'label' => __('Jobs'),
         'url' => ['prefix' => 'PlatformAdmin', 'controller' => 'Operations', 'action' => 'jobs'],
         'active' => $controller === 'Operations' && $action === 'jobs',

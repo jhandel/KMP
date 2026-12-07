@@ -25,6 +25,8 @@ use App\Model\Entity\BaseEntity;
  * @property array<int, array<string, mixed>>|null $extra_recipients Who else receives each report.
  * @property bool $steward_can_view Stewards of the report's gathering can read it.
  * @property string|null $confirmation_message Shown to the filer after submitting and in their email.
+ * @property string|null $source_template_id The platform template the form started from.
+ * @property int|null $source_template_version That template's version when the form was started.
  * @property int|null $created_by
  * @property int|null $modified_by
  * @property \Officers\Model\Entity\Department|null $department

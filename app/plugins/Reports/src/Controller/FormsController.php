@@ -31,6 +31,8 @@ use Reports\Services\ReportPeriods;
 use Reports\Services\ReportRecipients;
 use Reports\Services\RetentionService;
 use Reports\Services\ScheduleCoverage;
+use Reports\Services\TemplateLibrary;
+use Throwable;
 
 /**
  * Report form designer: the forms list, form details and the designer tabs (Fields, Logic,
@@ -183,7 +185,32 @@ class FormsController extends AppController
             'canChangeRetention' => $this->Authorization->can($form, 'changeRetention'),
             'catalogSettings' => CatalogSettings::of($form),
             'catalogChoices' => $this->catalogChoices($versions->draft($form)?->schema ?? $current?->schema ?? []),
+            'templateSource' => $this->templateSource($form),
         ]);
+    }
+
+    /**
+     * The template a form started from and that template's newest version, when the library can be reached.
+     *
+     * @return array{id: string, from: int|null, newest: int|null}|null
+     */
+    private function templateSource(Form $form): ?array
+    {
+        if ($form->source_template_id === null) {
+            return null;
+        }
+        $newest = null;
+        try {
+            $newest = (new TemplateLibrary())->versions([$form->source_template_id])[$form->source_template_id] ?? null;
+        } catch (Throwable $e) {
+            $this->log('Report template library unavailable: ' . $e->getMessage(), 'warning');
+        }
+
+        return [
+            'id' => $form->source_template_id,
+            'from' => $form->source_template_version === null ? null : (int)$form->source_template_version,
+            'newest' => $newest,
+        ];
     }
 
     /**

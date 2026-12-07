@@ -24,6 +24,7 @@ declare(strict_types=1);
  * @var bool $canChangeRetention
  * @var array<string, mixed> $catalogSettings Saved catalog settings.
  * @var array<string, mixed> $catalogChoices Choices and questions for the catalog settings editor.
+ * @var array{id: string, from: int|null, newest: int|null}|null $templateSource The template it started from.
  */
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -77,8 +78,38 @@ $tabs = [
                 'class' => 'btn btn-outline-secondary btn-sm',
             ]) ?>
         <?php endif; ?>
+        <?= $this->Html->link(__('Export'), ['controller' => 'Sharing', 'action' => 'export', $form->id], [
+            'class' => 'btn btn-outline-secondary btn-sm',
+        ]) ?>
+        <?php if ($canPublish && $form->hasPublishedVersion() && !$form->isRetired()) : ?>
+            <?= $this->Html->link(
+                __('Share with other kingdoms'),
+                ['controller' => 'Sharing', 'action' => 'share', $form->id],
+                ['class' => 'btn btn-outline-secondary btn-sm'],
+            ) ?>
+        <?php endif; ?>
     </div>
 </div>
+
+<?php
+$newerTemplate = $templateSource !== null && $templateSource['newest'] !== null
+    && $templateSource['newest'] > (int)$templateSource['from'];
+?>
+<?php if ($newerTemplate) : ?>
+    <div class="alert alert-info" role="status">
+        <?= __(
+            'The template this form started from has a newer version ({0}; this form started from version {1}). '
+                . 'Your form doesn\'t change on its own.',
+            $templateSource['newest'],
+            $templateSource['from'] ?? '?',
+        ) ?>
+        <?= $this->Html->link(
+            __('See what the template asks now'),
+            ['controller' => 'Sharing', 'action' => 'template', $templateSource['id']],
+            ['class' => 'alert-link'],
+        ) ?>
+    </div>
+<?php endif; ?>
 
 <?php if ($form->isRetired()) : ?>
     <div class="alert alert-secondary" role="status">

@@ -25,6 +25,16 @@ $this->KMP->endBlock();
     <div class="col-auto text-end">
         <?php if ($user->checkCan('add', 'Reports.Forms')) : ?>
             <?= $this->Html->link(
+                __('Start from a template'),
+                ['controller' => 'Sharing', 'action' => 'templates'],
+                ['class' => 'btn btn-outline-secondary', 'data-turbo-frame' => '_top'],
+            ) ?>
+            <?= $this->Html->link(
+                __('Import'),
+                ['controller' => 'Sharing', 'action' => 'import'],
+                ['class' => 'btn btn-outline-secondary', 'data-turbo-frame' => '_top'],
+            ) ?>
+            <?= $this->Html->link(
                 ' ' . __('Add Form'),
                 ['action' => 'add'],
                 ['class' => 'btn btn-primary', 'icon' => 'circle-plus', 'data-turbo-frame' => '_top'],
