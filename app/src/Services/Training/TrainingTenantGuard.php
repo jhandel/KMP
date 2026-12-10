@@ -12,9 +12,20 @@ use RuntimeException;
 final class TrainingTenantGuard
 {
     /**
-     * A tenant with at most this many members is new and may become a training tenant.
+     * A tenant with at most this many members, besides the seeded administrator, is new and may
+     * become a training tenant. Platform Admin adds one: the tenant super user.
      */
     public const NEW_TENANT_MEMBER_LIMIT = 1;
+
+    /**
+     * The administrator every provisioned tenant gets from its seeds. It does not count as a member.
+     */
+    public const SEEDED_ADMIN_EMAIL = 'admin@test.com';
+
+    /**
+     * The roster of the seeded administrator's warrant, which does not count as a record.
+     */
+    public const SEEDED_ADMIN_WARRANT_ROSTER = 'System Admin Warrant Set';
 
     /**
      * Whether platform metadata marks the tenant as a training tenant.
@@ -28,17 +39,33 @@ final class TrainingTenantGuard
     }
 
     /**
+     * Whether the tenant was created for training (Platform Admin's Training tenant option, or
+     * `tenant provision --training`). Provisioning writes this only when it creates the tenant.
+     *
+     * @param \App\KMP\TenantMetadata $tenant Tenant metadata
+     * @return bool
+     */
+    public static function isProvisionedForTraining(TenantMetadata $tenant): bool
+    {
+        return ($tenant->tenantConfig['training']['provisioned'] ?? false) === true;
+    }
+
+    /**
      * Refuse a rebuild that could overwrite real data.
      *
      * The target must already be a training tenant. The first rebuild of a new
-     * tenant needs the explicit $newTrainingTenant confirmation, and the tenant may
-     * have at most one member. A successful rebuild marks the target as a training
-     * tenant, so routine resets can only ever replace training tenants.
+     * tenant needs a record that it was created for training, the explicit
+     * $newTrainingTenant confirmation, at most one member, and no gatherings,
+     * documents, warrants, officers or recommendations. The seeded administrator and
+     * its warrant are not counted. The first rebuild marks the
+     * target as a training tenant before replacing it, so routine resets can only
+     * ever replace training tenants and a failed first rebuild can be retried.
      *
      * @param \App\KMP\TenantMetadata $source Tenant supplying configuration
      * @param \App\KMP\TenantMetadata $target Tenant to replace
-     * @param int $targetMembers Members currently in the target tenant
+     * @param int $targetMembers Members in the target tenant, not counting the seeded administrator
      * @param bool $newTrainingTenant Operator confirmed a new tenant becomes a training tenant
+     * @param int $targetRecords Rows in the target's activity tables, not counting the seeded administrator's warrant
      * @return void
      */
     public static function assertRebuildAllowed(
@@ -46,6 +73,7 @@ final class TrainingTenantGuard
         TenantMetadata $target,
         int $targetMembers,
         bool $newTrainingTenant = false,
+        int $targetRecords = 0,
     ): void {
         $sameDatabase = strcasecmp($source->dbName, $target->dbName) === 0
             && strcasecmp($source->dbServer, $target->dbServer) === 0;
@@ -72,11 +100,26 @@ final class TrainingTenantGuard
                 $target->slug,
             ));
         }
+        if (!self::isProvisionedForTraining($target)) {
+            throw new RuntimeException(sprintf(
+                'Tenant "%s" was not created for training. Only a tenant provisioned with the Training tenant '
+                . 'option (or `tenant provision --training`) can become one.',
+                $target->slug,
+            ));
+        }
         if ($targetMembers > self::NEW_TENANT_MEMBER_LIMIT) {
             throw new RuntimeException(sprintf(
-                'Tenant "%s" has %d members and is not a training tenant. Only a new tenant can become one.',
+                'Tenant "%s" has %d members besides the seeded administrator and is not a training tenant. '
+                . 'Only a new tenant can become one.',
                 $target->slug,
                 $targetMembers,
+            ));
+        }
+        if ($targetRecords > 0) {
+            throw new RuntimeException(sprintf(
+                'Tenant "%s" already has gatherings, documents, officers, warrants or recommendations and is '
+                . 'not a training tenant. Only a new tenant can become one.',
+                $target->slug,
             ));
         }
     }

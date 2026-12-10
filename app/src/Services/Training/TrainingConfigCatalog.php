@@ -65,6 +65,31 @@ final class TrainingConfigCatalog
     ];
 
     /**
+     * Copied tables a production tenant may not have. A tenant restored from a legacy backup never
+     * ran seeds, so it has no `cake_seeds`; training then has none either.
+     *
+     * @var list<string>
+     */
+    public const OPTIONAL_TABLES = [
+        'cake_seeds',
+    ];
+
+    /**
+     * Training's system administrator persona, the first member every rebuild creates.
+     */
+    public const SYSTEM_MEMBER_ID = 1;
+
+    /**
+     * Copied tables whose rows can name one production member: [type column, member id column].
+     *
+     * @var array<string, array{0: string, 1: string}>
+     */
+    private const MEMBER_TARGET_COLUMNS = [
+        'awards_approval_process_steps' => ['approver_type', 'approver_source_id'],
+        'awards_bestowal_todo_template_items' => ['assignee_type', 'assignee_source_id'],
+    ];
+
+    /**
      * Columns cleared because they point at production people or tenant files.
      *
      * @var list<string>
@@ -86,16 +111,28 @@ final class TrainingConfigCatalog
         . '|signing|webhook|oauth|client[._ -]?id|\\bkey$|[._ -]key$|^backup\\.|github$|[._]gate$)/i';
 
     /**
-     * Keys inside structured (YAML/JSON) values that hold credentials.
+     * Keys inside structured (YAML/JSON) values that hold credentials, including prefixed ones such
+     * as `access_token` or `smtp-password`. A bare `key` counts only on its own, not in `sort_key`.
      */
     private const SECRET_VALUE_KEY_PATTERN =
-        '/(^|[\\s{,"\'])(api[_-]?key|apikey|token|secret|passw\\w*|private[_-]?key|client[_-]?secret|key)'
-        . '["\']?\\s*[:=]/im';
+        '/(^|[\\s{,"\'])((?:[\\w.-]*[_.-])?(api[_-]?key|apikey|token|secret|passw\\w*|private[_-]?key'
+        . '|client[_-]?secret)|key)["\']?\\s*[:=]/im';
 
     /**
      * A long unbroken run of key-like characters: a random token or key.
      */
     private const OPAQUE_TOKEN_PATTERN = '/^[A-Za-z0-9+\\/=_.-]{32,}$/';
+
+    /**
+     * Required configuration tables the source tenant does not have.
+     *
+     * @param list<string> $sourceTables Tables in the source tenant
+     * @return list<string>
+     */
+    public static function missingTables(array $sourceTables): array
+    {
+        return array_values(array_diff(self::TABLES, self::OPTIONAL_TABLES, $sourceTables));
+    }
 
     /**
      * Whether a table is copied from production.
@@ -163,10 +200,15 @@ final class TrainingConfigCatalog
         if (self::isMigrationHistory($table)) {
             return $rows;
         }
+        $memberTarget = self::MEMBER_TARGET_COLUMNS[$table] ?? null;
         $scrubbed = [];
         foreach ($rows as $row) {
             if ($table === 'app_settings' && self::isSecretSettingRow($row)) {
                 continue;
+            }
+            if ($memberTarget !== null && ($row[$memberTarget[0]] ?? null) === 'member') {
+                // Production member IDs mean nothing in training; point the target at the system persona.
+                $row[$memberTarget[1]] = self::SYSTEM_MEMBER_ID;
             }
             foreach (self::CLEARED_COLUMNS as $column) {
                 if (array_key_exists($column, $row) && ($nullable[$column] ?? false)) {

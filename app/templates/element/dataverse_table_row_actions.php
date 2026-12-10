@@ -195,7 +195,7 @@ foreach ($actions as $action) :
             }
 
             $postLinkOptions = [
-                'escape' => false,
+                'escapeTitle' => false,
                 'class' => $buttonClass,
                 'confirm' => $confirmMessage,
             ];
@@ -254,7 +254,7 @@ foreach ($actions as $action) :
             }
 
             $linkOptions = [
-                'escape' => false,
+                'escapeTitle' => false,
                 'class' => $buttonClass,
                 'data-turbo-frame' => '_top',
             ];

@@ -5,9 +5,11 @@ namespace App\Services\Training;
 
 use App\Application;
 use App\KMP\TenantMetadata;
+use App\Model\Behavior\PublicIdBehavior;
 use App\Services\BackupSchemaManifestService;
 use App\Services\BackupService;
 use App\Services\Cache\TenantCacheClearer;
+use App\Services\Platform\PostgresTenantMigrationLockManager;
 use App\Services\Platform\TenantHostResolver;
 use App\Services\Platform\TenantLifecycleService;
 use App\Services\RestoreStatusService;
@@ -42,6 +44,17 @@ class TrainingTenantBuilder
     public const DEFAULT_SEED_PATH = ROOT . DS . 'resources' . DS . 'training' . DS . 'training-seed.json';
 
     private const SYSTEM_ACTOR_KEY = 'admin';
+
+    /**
+     * Tables a newly provisioned tenant leaves empty; rows here mean the tenant is in use.
+     */
+    private const REAL_ACTIVITY_TABLES = [
+        'gatherings',
+        'documents',
+        'warrants',
+        'officers_officers',
+        'awards_recommendations',
+    ];
 
     /**
      * @var list<string>
@@ -87,13 +100,14 @@ class TrainingTenantBuilder
         $this->counts = [];
         $source = $this->tenant($sourceSlug);
         $target = $this->tenant($targetSlug);
-        $targetMembers = $this->tenants->withTenant($target, function (): int {
-            /** @var \Cake\Database\Connection $connection */
-            $connection = ConnectionManager::get('default');
-
-            return (int)$connection->execute('SELECT COUNT(*) FROM members')->fetchColumn(0);
-        });
-        TrainingTenantGuard::assertRebuildAllowed($source, $target, $targetMembers, $options->newTrainingTenant);
+        [$targetMembers, $targetRecords] = $this->tenants->withTenant($target, fn(): array => $this->targetSize());
+        TrainingTenantGuard::assertRebuildAllowed(
+            $source,
+            $target,
+            $targetMembers,
+            $options->newTrainingTenant,
+            $targetRecords,
+        );
         $seed = TrainingSeed::load($options->seedPath);
 
         $this->report(sprintf('Reading production configuration from %s.', $source->slug));
@@ -123,42 +137,124 @@ class TrainingTenantBuilder
             ));
         }
 
-        $this->tenants->withTenant($suspended, function () use ($snapshot, $seed, $options, $suspended): void {
-            $status = new RestoreStatusService();
-            if (!$status->acquireLock(['message' => 'Training tenant rebuild in progress.'], 1800)) {
-                throw new RuntimeException('Another restore or rebuild holds the training tenant lock.');
-            }
-            try {
-                $this->report('Replacing training data with production configuration.');
-                (new BackupService('default'))->importLogicalArchive(
-                    $this->archive($snapshot, $seed),
-                    null,
-                    ['cacheTenant' => $suspended],
-                );
-                $this->repinProductionCatalog($snapshot);
-                $this->populate($seed, $options);
-                TenantCacheClearer::clear($suspended);
-                $status->markCompleted('Training tenant rebuilt.');
-            } catch (Throwable $e) {
-                $status->markFailed('Training tenant rebuild failed: ' . $e->getMessage());
-                throw $e;
-            } finally {
-                $status->releaseLock();
-            }
-        });
+        try {
+            $this->tenants->withTenant($suspended, function () use (
+                $snapshot,
+                $seed,
+                $options,
+                $suspended,
+                $source,
+                $target,
+                $lifecycle,
+                $reason,
+            ): void {
+                $status = new RestoreStatusService();
+                if (!$status->acquireLock(['message' => 'Training tenant rebuild in progress.'], 1800)) {
+                    throw new RuntimeException('Another restore or rebuild holds the training tenant lock.');
+                }
+                /** @var \Cake\Database\Connection $connection */
+                $connection = ConnectionManager::get('default');
+                $migrationLock = null;
+                // markCompleted() and markFailed() delete the restore lock. Nothing deletes it again, since by
+                // then it could belong to another rebuild.
+                try {
+                    // The same advisory lock as `tenant migrate`, so a release cannot migrate this tenant mid-rebuild.
+                    $migrationLock = (new PostgresTenantMigrationLockManager())->acquire($connection, $suspended);
+                    if (!$migrationLock->acquired) {
+                        throw new RuntimeException('A tenant migration is running for the training tenant; try again.');
+                    }
+                    $this->assertSnapshotIsCurrent($snapshot);
+                    if (!TrainingTenantGuard::isTrainingTenant($suspended)) {
+                        // Count again now that the tenant is suspended, so a write made while it was still
+                        // active cannot slip past the first-conversion check.
+                        [$members, $records] = $this->targetSize();
+                        TrainingTenantGuard::assertRebuildAllowed(
+                            $source,
+                            $suspended,
+                            $members,
+                            $options->newTrainingTenant,
+                            $records,
+                        );
+                    }
+                    // Mark it before replacing anything, so a failed first rebuild can be retried as a reset.
+                    $this->markTrainingTenant($suspended->id);
+                    $this->report('Replacing training data with production configuration.');
+                    (new BackupService('default'))->importLogicalArchive(
+                        $this->archive($snapshot, $seed),
+                        null,
+                        ['cacheTenant' => $suspended],
+                    );
+                    $this->repinProductionCatalog($snapshot);
+                    $this->populate($seed, $options);
+                    $cache = TenantCacheClearer::clearWithReport($suspended);
+                    if ($cache['failed'] !== []) {
+                        $this->warn(sprintf(
+                            'Cached data in %s could not be cleared; pages may show old values until it expires',
+                            implode(', ', $cache['failed']),
+                        ));
+                    }
+                    // Still under the migration lock, so a release cannot migrate the tenant in between.
+                    $this->platform->update('tenants', [
+                        'schema_version' => $source->schemaVersion,
+                        'modified_at' => gmdate('Y-m-d H:i:s'),
+                    ], ['id' => $target->id]);
+                    TenantHostResolver::clearCache();
+                    $lifecycle->transition($target->id, 'active', null, $reason, ['tenantId' => $target->id]);
+                    $status->markCompleted('Training tenant rebuilt.');
+                } catch (Throwable $e) {
+                    $status->markFailed('Training tenant rebuild failed: ' . $e->getMessage());
+                    throw $e;
+                } finally {
+                    $migrationLock?->release();
+                }
+            });
+        } catch (Throwable $e) {
+            $this->keepSuspendedAfterFailure($target->id, $reason);
+            throw $e;
+        }
 
-        $config = $target->tenantConfig;
-        $config['training'] = ['enabled' => true];
-        $this->platform->update('tenants', [
-            'schema_version' => $source->schemaVersion,
-            'tenant_config' => json_encode($config, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            'modified_at' => gmdate('Y-m-d H:i:s'),
-        ], ['id' => $target->id]);
-        TenantHostResolver::clearCache();
-        $lifecycle->transition($target->id, 'active', null, $reason, ['tenantId' => $target->id]);
+        if ($this->tenant($sourceSlug)->schemaVersion !== $source->schemaVersion) {
+            $this->warn(sprintf(
+                '%s was migrated during the rebuild, so training has the older schema; run the reset again',
+                $source->slug,
+            ));
+        }
         $this->report(sprintf('Training tenant %s is active again.', $target->slug));
 
         return ['counts' => $this->counts, 'warnings' => $this->warnings];
+    }
+
+    /**
+     * Count the current tenant's members and rows in its activity tables, leaving out what
+     * provisioning seeds into every tenant: the administrator and its System Admin warrant.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function targetSize(): array
+    {
+        /** @var \Cake\Database\Connection $connection */
+        $connection = ConnectionManager::get('default');
+        $tables = $connection->getSchemaCollection()->listTables();
+        $seededAdmin = [TrainingTenantGuard::SEEDED_ADMIN_EMAIL];
+        $records = 0;
+        foreach (array_intersect(self::REAL_ACTIVITY_TABLES, $tables) as $table) {
+            $quoted = $connection->getDriver()->quoteIdentifier($table);
+            $records += (int)$connection->execute("SELECT COUNT(*) FROM {$quoted}")->fetchColumn(0);
+        }
+        if (in_array('warrants', $tables, true) && in_array('warrant_rosters', $tables, true)) {
+            $records -= (int)$connection->execute(
+                'SELECT COUNT(*) FROM warrants w JOIN members m ON m.id = w.member_id '
+                . 'JOIN warrant_rosters r ON r.id = w.warrant_roster_id '
+                . 'WHERE LOWER(m.email_address) = ? AND r.name = ?',
+                [...$seededAdmin, TrainingTenantGuard::SEEDED_ADMIN_WARRANT_ROSTER],
+            )->fetchColumn(0);
+        }
+        $members = (int)$connection->execute(
+            'SELECT COUNT(*) FROM members WHERE LOWER(email_address) IS DISTINCT FROM ?',
+            $seededAdmin,
+        )->fetchColumn(0);
+
+        return [$members, $records];
     }
 
     /**
@@ -179,7 +275,85 @@ class TrainingTenantBuilder
     }
 
     /**
+     * Set `training.enabled` on the tenant's current config without rewriting the rest of it, so an
+     * operator's config change saved during the rebuild (such as the Mailpit SMTP setting) is kept.
+     *
+     * @param string $tenantId Tenant id
+     * @return void
+     */
+    private function markTrainingTenant(string $tenantId): void
+    {
+        $this->platform->execute(
+            "UPDATE tenants SET tenant_config = jsonb_set(COALESCE(tenant_config::jsonb, '{}'::jsonb), "
+            . "'{training}', '{\"enabled\": true}'::jsonb)::json, modified_at = :now WHERE id = :id",
+            ['id' => $tenantId, 'now' => gmdate('Y-m-d H:i:s')],
+        );
+        TenantHostResolver::clearCache();
+    }
+
+    /**
+     * Refuse to import a snapshot older than the training schema, which happens when a release migrated
+     * the training tenant after the snapshot was taken.
+     *
+     * @param array<string, mixed> $snapshot Source snapshot
+     * @return void
+     */
+    private function assertSnapshotIsCurrent(array $snapshot): void
+    {
+        // Keyed by history table too: core and plugins can share a version number.
+        $versions = static function (array $fingerprint): array {
+            $all = [];
+            foreach ($fingerprint as $table => $rows) {
+                foreach ((array)$rows as $row) {
+                    $all[$table . ':' . (string)($row['version'] ?? '')] = true;
+                }
+            }
+
+            return $all;
+        };
+        $missing = array_diff_key(
+            $versions((new BackupService('default'))->getMigrationFingerprint()),
+            $versions((array)$snapshot['fingerprint']),
+        );
+        if ($missing !== []) {
+            throw new RuntimeException(
+                'The training tenant has migrations the production snapshot does not, probably from a release '
+                . 'that ran during this rebuild. Nothing was replaced; run the reset again.',
+            );
+        }
+    }
+
+    /**
+     * Leave a failed rebuild suspended, even if someone reactivated the tenant while it ran.
+     *
+     * @param string $tenantId Tenant id
+     * @param string $reason Lifecycle reason
+     * @return void
+     */
+    private function keepSuspendedAfterFailure(string $tenantId, string $reason): void
+    {
+        try {
+            $status = $this->platform->execute('SELECT status FROM tenants WHERE id = :id', ['id' => $tenantId])
+                ->fetchColumn(0);
+            if ($status === 'active') {
+                (new TenantLifecycleService($this->platform))->transition(
+                    $tenantId,
+                    'suspended',
+                    null,
+                    $reason . ' (failed; kept suspended)',
+                    ['tenantId' => $tenantId],
+                );
+            }
+        } catch (Throwable $e) {
+            $this->warn('The failed training tenant could not be suspended again: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Read schema, migration history, and configuration rows from the source tenant.
+     *
+     * The reads share one read-only, repeatable-read transaction, so a role created and granted while
+     * they run cannot leave a grant without its role. The target's migration lock does not cover them.
      *
      * @return array<string, mixed> Keys: schema, tables (rows by table), fingerprint, row_count
      */
@@ -187,12 +361,32 @@ class TrainingTenantBuilder
     {
         /** @var \Cake\Database\Connection $connection */
         $connection = ConnectionManager::get('default');
+        if ($connection->inTransaction()) {
+            // The caller's transaction already fixes what these reads see.
+            return $this->readSource($connection);
+        }
+
+        return $connection->transactional(function (Connection $connection): array {
+            $connection->execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+
+            return $this->readSource($connection);
+        });
+    }
+
+    /**
+     * Read the source snapshot on the given connection.
+     *
+     * @param \Cake\Database\Connection $connection Source tenant connection
+     * @return array<string, mixed>
+     */
+    private function readSource(Connection $connection): array
+    {
         $excluded = BackupService::excludedTables();
         $schemaCollection = $connection->getSchemaCollection();
         $tables = array_values(array_diff($schemaCollection->listTables(), $excluded));
         sort($tables);
 
-        $missing = array_diff(TrainingConfigCatalog::TABLES, $tables);
+        $missing = TrainingConfigCatalog::missingTables($tables);
         if ($missing !== []) {
             throw new RuntimeException('Source tenant is missing configuration tables: ' . implode(', ', $missing));
         }
@@ -240,6 +434,8 @@ class TrainingTenantBuilder
         $system = $seed->systemMember();
         $snapshot['tables']['members'] = [[
             'id' => 1,
+            // Required: production's members.public_id is NOT NULL.
+            'public_id' => PublicIdBehavior::randomId(),
             'password' => password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT),
             'sca_name' => $system['sca_name'],
             'first_name' => $system['first_name'] ?? 'Training',
@@ -552,6 +748,10 @@ class TrainingTenantBuilder
                 $branch = isset($grant['branch'])
                     ? $this->branch($catalog, $grant['branch'], $persona['sca_name'] . ' role', false)
                     : null;
+                if (isset($grant['branch']) && $branch === null) {
+                    // Never widen a branch-scoped grant to the whole kingdom.
+                    continue;
+                }
                 $db->insertQuery('member_roles', [
                     'member_id' => $members[$persona['key']]['id'],
                     'role_id' => (int)$role['id'],
@@ -674,11 +874,6 @@ class TrainingTenantBuilder
         }
         /** @var \Cake\Database\Connection $db */
         $db = ConnectionManager::get('default');
-        $period = $db->execute(
-            'SELECT end_date FROM warrant_periods WHERE start_date <= :d AND end_date >= :d '
-            . 'ORDER BY end_date DESC LIMIT 1',
-            ['d' => $this->sqlDate($options->asOf)],
-        )->fetchColumn(0);
         $rosterId = (int)$db->insertQuery('warrant_rosters', [
             'name' => 'Training persona warrants',
             'approvals_required' => 1,
@@ -688,15 +883,30 @@ class TrainingTenantBuilder
             'created_by' => $actorId,
         ])->epilog('RETURNING id')->execute()->fetchColumn(0);
 
+        $created = 0;
         foreach ($warranted as $officer) {
             $memberRoleId = $db->execute(
                 'SELECT granted_member_role_id FROM officers_officers WHERE id = :id',
                 ['id' => $officer['id']],
             )->fetchColumn(0);
+            // Use the warrant period that covers the officer's start, which can be after --as-of.
+            $period = $db->execute(
+                'SELECT end_date FROM warrant_periods WHERE start_date <= :d AND end_date >= :d '
+                . 'ORDER BY end_date DESC LIMIT 1',
+                ['d' => $this->sqlDate($officer['start'])],
+            )->fetchColumn(0);
             $expires = $officer['expires'];
             if ($period) {
                 $periodEnd = new DateTimeImmutable((string)$period, new DateTimeZone('UTC'));
                 $expires = $expires === null || $periodEnd < $expires ? $periodEnd : $expires;
+            }
+            if ($expires !== null && $expires < $officer['start']) {
+                $this->warn(sprintf(
+                    'No warrant for %s as %s: its warrant would end before the office starts',
+                    $officer['branch']['name'],
+                    $officer['office']['name'],
+                ));
+                continue;
             }
             $db->insertQuery('warrants', [
                 'name' => sprintf('Hiring Warrant: %s - %s', $officer['branch']['name'], $officer['office']['name']),
@@ -712,9 +922,10 @@ class TrainingTenantBuilder
                 'created' => $this->sqlNow(),
                 'created_by' => $actorId,
             ])->execute();
+            $created++;
         }
 
-        return count($warranted);
+        return $created;
     }
 
     /**
@@ -867,6 +1078,7 @@ class TrainingTenantBuilder
         TrainingRebuildOptions $options,
     ): void {
         $dispatcher = $this->service(TriggerDispatcher::class);
+        $periods = $this->warrantPeriods($options->asOf->getTimezone());
         $started = 0;
         foreach ($seed->pendingHires() as $hire) {
             $member = $members[$hire['member']] ?? null;
@@ -876,7 +1088,26 @@ class TrainingTenantBuilder
                 $this->warn(sprintf('Pending hire %s / %s was skipped', $hire['member'], $hire['office']));
                 continue;
             }
-            $start = $options->asOf->modify(sprintf('%+d days', (int)($hire['start_offset_days'] ?? 14)));
+            $wanted = $options->asOf->modify(sprintf('%+d days', (int)($hire['start_offset_days'] ?? 14)));
+            $start = TrainingScenarioPlanner::hireStart($options->asOf, $wanted, $periods);
+            if ($start === null) {
+                $this->warn(sprintf(
+                    'Officer hire for %s was skipped: no warrant period covers any day from %s to %s. '
+                    . 'Add the next warrant period in production.',
+                    $member['sca_name'],
+                    $options->asOf->modify('+1 day')->format('Y-m-d'),
+                    $wanted->format('Y-m-d'),
+                ));
+                continue;
+            }
+            if ($start->format('Y-m-d') !== $wanted->format('Y-m-d')) {
+                $this->report(sprintf(
+                    'Officer hire for %s starts %s instead of %s, the last day a warrant period covers.',
+                    $member['sca_name'],
+                    $start->format('Y-m-d'),
+                    $wanted->format('Y-m-d'),
+                ));
+            }
             $startOn = DateTime::parse($start->format('Y-m-d 00:00:00'))->toDateTimeString();
             $context = [
                 'memberId' => $member['id'], 'member_id' => $member['id'],
@@ -902,6 +1133,30 @@ class TrainingTenantBuilder
             }
         }
         $this->counts['pending_hires'] = $started;
+    }
+
+    /**
+     * Return the copied warrant periods as start and end dates.
+     *
+     * @param \DateTimeZone $zone Zone the dates are read in
+     * @return list<array{0: \DateTimeImmutable, 1: \DateTimeImmutable}>
+     */
+    private function warrantPeriods(DateTimeZone $zone): array
+    {
+        /** @var \Cake\Database\Connection $db */
+        $db = ConnectionManager::get('default');
+        $periods = [];
+        foreach ($db->execute('SELECT start_date, end_date FROM warrant_periods')->fetchAll('assoc') as $row) {
+            if ($row['start_date'] === null || $row['end_date'] === null) {
+                continue;
+            }
+            $periods[] = [
+                new DateTimeImmutable(substr((string)$row['start_date'], 0, 10), $zone),
+                new DateTimeImmutable(substr((string)$row['end_date'], 0, 10), $zone),
+            ];
+        }
+
+        return $periods;
     }
 
     /**
@@ -1022,12 +1277,18 @@ class TrainingTenantBuilder
                 'email_address' => $requester['email_address'],
                 'phone_number' => null,
             ];
+            $lastId = $this->lastRecommendationId();
             $failure = $this->dispatchFailure($dispatcher->dispatch('Awards.RecommendationCreateRequested', [
                 'data' => $data,
                 'requesterContext' => $requesterContext,
                 'kingdom_id' => (int)$catalog['kingdom']['id'],
             ], $requester['id']));
             $ok = $failure === null;
+            if (!$ok && $this->lastRecommendationId() > $lastId) {
+                // A workflow saved the recommendation before another step failed; do not save it twice.
+                $ok = true;
+                $this->warn(sprintf('Recommendation %d was saved, but its workflow reported %s', $i + 1, $failure));
+            }
             if (!$ok) {
                 $usedFallback ??= $failure;
                 $result = $fallback->submitAuthenticated($recommendations, $data, $requesterContext);
@@ -1049,6 +1310,19 @@ class TrainingTenantBuilder
         foreach ($created as $type => $count) {
             $this->counts['recommendations_' . $type] = $count;
         }
+    }
+
+    /**
+     * Highest recommendation id in the training tenant, used to detect a workflow that already saved one.
+     *
+     * @return int
+     */
+    private function lastRecommendationId(): int
+    {
+        /** @var \Cake\Database\Connection $db */
+        $db = ConnectionManager::get('default');
+
+        return (int)$db->execute('SELECT COALESCE(MAX(id), 0) FROM awards_recommendations')->fetchColumn(0);
     }
 
     /**

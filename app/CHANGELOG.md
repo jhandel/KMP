@@ -3,12 +3,33 @@
 Stay up to date with the latest features, improvements, and announcements for the Kingdom Management Portal.
 
 <!-- CHANGELOG_SYNC_MARKER: This line is used by the sync-changelog prompt to track the last synced commit -->
-<!-- LAST_SYNCED_COMMIT: 8a84a1a29575157fef0d6c2017a07f568bb4655f -->
-<!-- LAST_SYNCED_DATE: 2026-12-03 -->
+<!-- LAST_SYNCED_COMMIT: ffe6dc6eaaad1a175b953cb5ed34c45e46667102 -->
+<!-- LAST_SYNCED_DATE: 2026-12-09 -->
 
-## KMP 1.5.17 — December 3, 2026
+## KMP 1.5.19 — December 9, 2026
 
-KMP 1.5.17 adds a training kingdom where new Crowns and officers can practice before they work in the real one, and makes choosing an award on recommendation forms faster.
+KMP 1.5.19 finishes the fixes for setting up the training kingdom and makes backups more reliable.
+
+### Training Kingdom
+
+- The first reset of a new training kingdom no longer stops when the live kingdom requires every member to have a public ID.
+
+### Administration
+
+- Each kingdom's backups now always record that kingdom's own database layout. Previously, when kingdoms with different layouts ran on one deployment, such as the live kingdom and the training kingdom, a backup could record the other kingdom's index names and lose a rule that keeps some values unique, which could make the backup fail to restore.
+
+## KMP 1.5.18 — December 9, 2026
+
+KMP 1.5.18 fixes setting up the training kingdom.
+
+### Training Kingdom
+
+- Administrators can now run the first reset of a new training kingdom created in Platform Admin. It previously stopped before changing anything, saying the new kingdom already had members, because it counted the administrator every new kingdom starts with.
+- The first reset now also works when the live kingdom was restored from an older backup. It previously stopped before changing anything.
+
+## KMP 1.5.17 — December 9, 2026
+
+KMP 1.5.17 adds a training kingdom where new Crowns and officers can practice before they work in the real one, makes choosing an award on recommendation forms faster, and fixes several gathering, warrant roster, and menu issues.
 
 ### Training Kingdom
 
@@ -23,9 +44,22 @@ KMP 1.5.17 adds a training kingdom where new Crowns and officers can practice be
 - Use the **Browse by type** buttons below the field to list every award of one type. After you choose an award, a summary shows its type, level, group, and description, and the specialty and gathering choices update as before. To change your choice, select **Clear**.
 - Choosing an award that has no linked activities no longer shows an error while the form loads gatherings.
 
+### Gatherings
+
+- Gathering website and pre-registration links must now start with **https://**. The edit form and Guided Setup check this before you save. The kingdom calendar no longer links to an older http:// website; it uses the gathering's public page instead when that page is enabled.
+- The public event page option on the edit form, and the embedded calendar's RSVP button, now use your kingdom's site name instead of "KMP".
+- **View Public Page** now sits with the other gathering links, below the date, location, and RSVP summary, instead of in the buttons at the top of the page.
+- Running **Guided Setup** again on an existing gathering now shows staff linked to a member by the member's name, with their stored role and contact details, instead of "Unknown". Saving without changes leaves them as they were. The steward help text now says a member steward's email and phone are filled in from their member record only if you are allowed to see them.
+- Confirmation messages that name a record, such as removing an activity from a gathering or restoring a gathering, now show the whole message. They previously stopped where the record's name began. The same fix applies to similar confirmations on award, waiver, and administration pages.
+
+### Officers
+
+- On **Create Warrant Roster**, the icon for an officer who cannot be warranted now explains why, for example "Phone number is not set". It previously showed "Array" or always said the membership was not verified. Screen readers announce the same reasons.
+
 ### Administration
 
 - The icon picker offers 322 more icons. A few existing icons, including the calendar, have refreshed drawings. Saved icon choices keep working unchanged.
+- Members granted the gathering map repair permission now see **Gathering Map Repair** in the Config menu. Previously only super users saw it.
 
 ### Upgrade Notes
 

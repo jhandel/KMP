@@ -42,7 +42,7 @@ Own reusable business workflows, side effects, integrations, registries, workflo
   still use the live assignee resolver. Providers must check native eligibility to prevent delegation chains and resolve
   the current tenant locator on every call rather than retaining tenant tables from registration or a prior tenant.
 - Logical backup manifests preserve PostgreSQL UUID columns, decimal scale (CakePHP `length` = total digits, `precision` = fraction digits) and partial-index predicates; restore must not widen conditional uniqueness or drop decimal places. Unsupported target engines must fail while planning, before dropping tables.
-- Tenant-aware data must use tenant-safe cache keys and context handling.
+- Tenant-aware data must use tenant-safe cache keys and context handling. Tenant connections need a per-database `cacheKeyPrefix` (`TenantConnectionManager::schemaCacheKeyPrefix()`), because Cake's schema metadata cache is otherwise keyed by the shared `tenant` connection name.
 - `ModuleAvailability` is the only place that decides whether a domain module is on for the current kingdom. The
   platform portal owns the decision (`modules` in the tenant's platform configuration); an undecided kingdom inherits
   its `Plugin.<Module>.Active` app setting. Do not add a per-provider or per-controller enable check, and do not create
