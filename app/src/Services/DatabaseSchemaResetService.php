@@ -55,7 +55,7 @@ class DatabaseSchemaResetService
             $created++;
         }
 
-        foreach ($plan['indexes'] as $sql) {
+        foreach (array_merge($plan['comments'], $plan['checks'], $plan['indexes']) as $sql) {
             $connection->execute($sql);
         }
         foreach ($plan['foreignKeys'] as $sql) {
@@ -73,6 +73,7 @@ class DatabaseSchemaResetService
         if (!$driver instanceof Postgres) {
             throw new RuntimeException('Backup schema reset requires PostgreSQL.');
         }
+        $names = $this->relationNames($tables);
         $tableSql = [];
         foreach ($tables as $tableName => $tableSpec) {
             if (!is_string($tableName) || !is_array($tableSpec)) {
@@ -80,13 +81,15 @@ class DatabaseSchemaResetService
             }
             $tableSql[] = [
                 'name' => $tableName,
-                'sql' => $this->createTableSql($driver, $tableName, $tableSpec),
+                'sql' => $this->createTableSql($driver, $tableName, $tableSpec, $names),
             ];
         }
 
         return [
             'tables' => $tableSql,
-            'indexes' => $this->indexSql($driver, $tables),
+            'comments' => $this->commentSql($driver, $tables),
+            'checks' => $this->checkSql($driver, $tables),
+            'indexes' => $this->indexSql($driver, $tables, $names),
             'foreignKeys' => $this->foreignKeySql($driver, $tables),
         ];
     }
@@ -107,9 +110,86 @@ class DatabaseSchemaResetService
     }
 
     /**
-     * @param array<string, mixed> $tableSpec
+     * Decide the name each primary key, unique constraint and index is recreated with.
+     *
+     * PostgreSQL index names share one namespace with tables and sequences, while legacy manifests may repeat a name
+     * on several tables. A recorded name is kept when it is unique among those relations and fits PostgreSQL's
+     * identifier limit; otherwise it is prefixed with its table name. Primary keys that cannot keep their name fall
+     * back to PostgreSQL's default `<table>_pkey`.
+     *
+     * @param array<string, mixed> $tables
+     * @return array<string, array<string, string|null>> Recreated name by table, then by manifest name.
      */
-    private function createTableSql(Postgres $driver, string $tableName, array $tableSpec): string
+    private function relationNames(array $tables): array
+    {
+        $reserved = [];
+        $requests = [];
+        foreach ($tables as $tableName => $tableSpec) {
+            if (!is_string($tableName) || !is_array($tableSpec)) {
+                continue;
+            }
+            $reserved[$tableName] = true;
+            foreach ((array)($tableSpec['columns'] ?? []) as $columnName => $definition) {
+                if (is_string($columnName) && is_array($definition) && $this->isAutoIncrement($definition)) {
+                    $reserved[$tableName . '_' . $columnName . '_seq'] = true;
+                }
+            }
+            foreach ((array)($tableSpec['constraints'] ?? []) as $name => $constraint) {
+                if (!is_string($name) || !is_array($constraint)) {
+                    continue;
+                }
+                $type = $constraint['type'] ?? null;
+                if ($type === 'primary') {
+                    $recorded = $constraint['constraint'] ?? null;
+                    $requests[] = [$tableName, $name, is_string($recorded) ? $recorded : null, true];
+                } elseif ($type === 'unique') {
+                    $requests[] = [$tableName, $name, $name, false];
+                }
+            }
+            foreach ((array)($tableSpec['indexes'] ?? []) as $name => $index) {
+                if (is_string($name) && is_array($index)) {
+                    $requests[] = [$tableName, $name, $name, false];
+                }
+            }
+        }
+
+        $counts = [];
+        foreach ($requests as [, , $recorded]) {
+            if ($recorded !== null) {
+                $counts[$recorded] = ($counts[$recorded] ?? 0) + 1;
+            }
+        }
+
+        $names = [];
+        foreach ($requests as [$tableName, $name, $recorded, $primary]) {
+            $keep = $recorded !== null
+                && $recorded !== ''
+                && $counts[$recorded] === 1
+                && !isset($reserved[$recorded])
+                && strlen($recorded) <= 63;
+            if ($keep) {
+                $names[$tableName][$name] = $recorded;
+            } else {
+                $names[$tableName][$name] = $primary ? null : $this->indexIdentifier($tableName, $name);
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param array<string, mixed> $definition
+     */
+    private function isAutoIncrement(array $definition): bool
+    {
+        return (bool)($definition['autoIncrement'] ?? $definition['auto_increment'] ?? false);
+    }
+
+    /**
+     * @param array<string, mixed> $tableSpec
+     * @param array<string, array<string, string|null>> $names
+     */
+    private function createTableSql(Postgres $driver, string $tableName, array $tableSpec, array $names = []): string
     {
         $columns = $tableSpec['columns'] ?? [];
         if (!is_array($columns) || $columns === []) {
@@ -128,14 +208,17 @@ class DatabaseSchemaResetService
             );
         }
 
-        foreach (($tableSpec['constraints'] ?? []) as $constraint) {
+        foreach (($tableSpec['constraints'] ?? []) as $constraintName => $constraint) {
             if (!is_array($constraint) || ($constraint['type'] ?? null) !== 'primary') {
                 continue;
             }
             $constraintColumns = $this->columnsSql($driver, (array)($constraint['columns'] ?? []));
-            if ($constraintColumns !== '') {
-                $definitions[] = 'PRIMARY KEY (' . $constraintColumns . ')';
+            if ($constraintColumns === '') {
+                continue;
             }
+            $primaryName = $names[$tableName][(string)$constraintName] ?? null;
+            $definitions[] = ($primaryName !== null ? 'CONSTRAINT ' . $driver->quoteIdentifier($primaryName) . ' ' : '')
+                . 'PRIMARY KEY (' . $constraintColumns . ')';
         }
 
         return sprintf(
@@ -154,7 +237,7 @@ class DatabaseSchemaResetService
         array $definition,
     ): string {
         $type = (string)($definition['type'] ?? 'string');
-        $autoIncrement = (bool)($definition['autoIncrement'] ?? $definition['auto_increment'] ?? false);
+        $autoIncrement = $this->isAutoIncrement($definition);
         $sql = $driver->quoteIdentifier($columnName)
             . ' '
             . $this->columnTypeSql($driver, $type, $definition, $autoIncrement);
@@ -180,6 +263,11 @@ class DatabaseSchemaResetService
         bool $autoIncrement,
     ): string {
         if ($autoIncrement) {
+            if (in_array(strtoupper((string)($definition['generated'] ?? '')), ['BY DEFAULT', 'ALWAYS'], true)) {
+                // Restore inserts explicit ids, which GENERATED ALWAYS would reject, so both are recreated BY DEFAULT.
+                return ($type === 'biginteger' ? 'BIGINT' : 'INTEGER') . ' GENERATED BY DEFAULT AS IDENTITY';
+            }
+
             return $type === 'biginteger' ? 'BIGSERIAL' : 'SERIAL';
         }
 
@@ -296,10 +384,12 @@ class DatabaseSchemaResetService
 
     /**
      * @param array<string, mixed> $tables
+     * @param array<string, array<string, string|null>>|null $names Recreated names; computed from $tables when null.
      * @return array<int, string>
      */
-    private function indexSql(Postgres $driver, array $tables): array
+    private function indexSql(Postgres $driver, array $tables, ?array $names = null): array
     {
+        $names ??= $this->relationNames($tables);
         $sql = [];
         foreach ($tables as $tableName => $tableSpec) {
             if (!is_string($tableName) || !is_array($tableSpec)) {
@@ -319,7 +409,9 @@ class DatabaseSchemaResetService
                 }
                 $sql[] = sprintf(
                     'CREATE UNIQUE INDEX %s ON %s (%s)%s',
-                    $driver->quoteIdentifier($this->indexIdentifier($driver, $tableName, $constraintName)),
+                    $driver->quoteIdentifier(
+                        $names[$tableName][$constraintName] ?? $this->indexIdentifier($tableName, $constraintName),
+                    ),
                     $driver->quoteIdentifier($tableName),
                     $columnsSql,
                     $this->indexPredicateSql($driver, $constraint),
@@ -337,10 +429,77 @@ class DatabaseSchemaResetService
                 $sql[] = sprintf(
                     'CREATE %sINDEX %s ON %s (%s)%s',
                     $unique,
-                    $driver->quoteIdentifier($this->indexIdentifier($driver, $tableName, $indexName)),
+                    $driver->quoteIdentifier(
+                        $names[$tableName][$indexName] ?? $this->indexIdentifier($tableName, $indexName),
+                    ),
                     $driver->quoteIdentifier($tableName),
                     $columnsSql,
                     $this->indexPredicateSql($driver, $index),
+                );
+            }
+        }
+
+        return $sql;
+    }
+
+    /**
+     * @param array<string, mixed> $tables
+     * @return array<int, string>
+     */
+    private function commentSql(Postgres $driver, array $tables): array
+    {
+        $sql = [];
+        foreach ($tables as $tableName => $tableSpec) {
+            if (!is_string($tableName) || !is_array($tableSpec)) {
+                continue;
+            }
+            foreach ((array)($tableSpec['columns'] ?? []) as $columnName => $definition) {
+                $comment = is_array($definition) ? ($definition['comment'] ?? null) : null;
+                if (!is_string($columnName) || !is_string($comment) || $comment === '') {
+                    continue;
+                }
+                $sql[] = sprintf(
+                    'COMMENT ON COLUMN %s.%s IS %s',
+                    $driver->quoteIdentifier($tableName),
+                    $driver->quoteIdentifier($columnName),
+                    "'" . str_replace("'", "''", $comment) . "'",
+                );
+            }
+        }
+
+        return $sql;
+    }
+
+    /**
+     * Recreate CHECK constraints before rows load, so restored data must still satisfy them.
+     *
+     * @param array<string, mixed> $tables
+     * @return array<int, string>
+     */
+    private function checkSql(Postgres $driver, array $tables): array
+    {
+        $sql = [];
+        foreach ($tables as $tableName => $tableSpec) {
+            if (!is_string($tableName) || !is_array($tableSpec)) {
+                continue;
+            }
+            foreach ((array)($tableSpec['constraints'] ?? []) as $constraintName => $constraint) {
+                if (
+                    !is_string($constraintName)
+                    || !is_array($constraint)
+                    || ($constraint['type'] ?? null) !== 'check'
+                ) {
+                    continue;
+                }
+                $expression = trim((string)($constraint['expression'] ?? ''));
+                if ($expression === '') {
+                    continue;
+                }
+                $sql[] = sprintf(
+                    'ALTER TABLE %s ADD CONSTRAINT %s CHECK (%s)',
+                    $driver->quoteIdentifier($tableName),
+                    $driver->quoteIdentifier($constraintName),
+                    $expression,
                 );
             }
         }
@@ -362,9 +521,9 @@ class DatabaseSchemaResetService
     }
 
     /**
-     * Return an engine-safe index identifier unique to the table.
+     * Return a table-prefixed index identifier for names that cannot be kept as recorded.
      */
-    private function indexIdentifier(Postgres $driver, string $tableName, string $indexName): string
+    private function indexIdentifier(string $tableName, string $indexName): string
     {
         $identifier = $tableName . '_' . $indexName;
         if (strlen($identifier) <= 63) {
