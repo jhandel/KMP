@@ -17,6 +17,8 @@ tenant and platform data through audited workflows.
 | Concern | Current owner/path |
 | --- | --- |
 | Tenant backup cadence | Global Platform Admin policy plus `tenant-backup-fleet` schedule |
+| Platform metadata backup cadence | Same policy plus `platform-backup` schedule |
+| Abandoned backup jobs | Failed automatically after `Platform.jobs.abandonedBackupMinutes` (default 120) |
 | Retention for new backups | Same global policy; 1–365 days |
 | Backup execution | Unified `platform worker run` job |
 | Tenant on-demand request | Tenant user with **Can Manage Backups** or Platform Admin |
@@ -52,8 +54,11 @@ status, and `retention_until`. Retrieval and restore recheck scope, size, and
 hash.
 
 Legacy tenant `pg_dump` records remain readable by compatibility paths, but new
-tenant backups are JSON. The JSON engine materializes logical/compressed data in
-worker memory; size workers and prove restore behavior for large tenants.
+tenant backups are JSON. The JSON export reads one PostgreSQL repeatable-read
+snapshot and streams rows into the compressed archive, so export memory tracks
+the compressed size rather than the tenant. Restore still decodes the whole
+archive in worker memory; size workers and prove restore behavior for large
+tenants.
 
 Schema manifests record decimal columns with CakePHP's keys: `length` is the
 total digit count and `precision` is the digits after the decimal point. Restore
@@ -95,6 +100,17 @@ The `tenant-backup-fleet` platform schedule runs
 tenant unless another lifecycle operation is in flight. Queueing is idempotent
 per tenant/day.
 
+A worker that dies without recording an outcome (for example on an exhausted
+PHP `memory_limit` or a killed container) leaves its job `running`, and a
+running job blocks every later backup of that tenant. Before each sweep, and
+before the administrative runner claims work, backup jobs still running after
+`Platform.jobs.abandonedBackupMinutes` (default 120, minimum 60) are marked
+failed together with their backup rows and a `job.abandoned` event. Provisioning
+and restore jobs are never recovered automatically. A tenant skipped for an
+in-flight operation fails the sweep once its last completed backup is older than
+three cadence windows, so the schedule records a failure instead of reporting
+success while backups have stopped.
+
 An operator can run the same enqueue sweep from an approved worker context:
 
     cd app
@@ -102,6 +118,14 @@ An operator can run the same enqueue sweep from an approved worker context:
 
 The three-minute unified worker executes the queued `tenant_backup` jobs.
 Starting a parked Azure `sched-*` compatibility job is not the current path.
+
+### Scheduled platform metadata
+
+The `platform-backup` platform schedule runs `platform_backups_enqueue` daily at
+03:00 UTC. It queues a `platform_database_backup` job when the latest completed
+platform backup is older than the policy cadence, applies the same
+abandoned-job recovery, and fails when an overdue backup is still blocked.
+Operators can run it with `bin/cake platform_backups_enqueue`.
 
 ### Direct CLI execution
 

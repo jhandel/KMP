@@ -88,6 +88,7 @@ class TenantBackupsEnqueueCommandTest extends TestCase
     {
         $platform = $this->platform();
         $platform->insert('tenants', ['id' => 'tenant-busy', 'slug' => 'busy', 'status' => 'active']);
+        $this->insertCompletedBackup('tenant-busy', 30);
         $platform->insert('platform_jobs', [
             'id' => 'job-existing',
             'tenant_id' => 'tenant-busy',
@@ -101,11 +102,76 @@ class TenantBackupsEnqueueCommandTest extends TestCase
         $this->exec('tenant_backups_enqueue');
 
         $this->assertExitSuccess();
-        $this->assertOutputContains('1 skipped (operation in flight)');
+        $this->assertOutputContains('1 skipped (operation in flight), 0 blocked and overdue');
         $count = (int)$platform->execute(
             "SELECT COUNT(*) FROM platform_jobs WHERE job_type = 'tenant_backup'",
         )->fetchColumn(0);
         $this->assertSame(0, $count);
+    }
+
+    public function testBlockedTenantWithStaleBackupsFailsTheSweep(): void
+    {
+        $platform = $this->platform();
+        $platform->insert('tenants', ['id' => 'tenant-busy', 'slug' => 'busy', 'status' => 'active']);
+        $this->insertCompletedBackup('tenant-busy', 24 * 4);
+        $platform->insert('platform_jobs', [
+            'id' => 'job-restore',
+            'tenant_id' => 'tenant-busy',
+            'job_type' => 'tenant_restore',
+            'status' => 'running',
+            'idempotency_key' => 'existing',
+            'parameters' => '{"tenant_slug":"busy"}',
+            'created_at' => '2026-07-10 00:00:00',
+            'started_at' => '2026-07-10 00:00:00',
+        ]);
+
+        $this->exec('tenant_backups_enqueue');
+
+        $this->assertExitError();
+        $this->assertOutputContains('1 blocked and overdue');
+        $this->assertErrorContains('Tenant "busy": no completed backup since');
+        $this->assertSame('running', $platform->execute(
+            "SELECT status FROM platform_jobs WHERE id = 'job-restore'",
+        )->fetchColumn(0));
+    }
+
+    public function testAbandonedBackupJobIsFailedAndANewBackupEnqueued(): void
+    {
+        $platform = $this->platform();
+        $platform->insert('tenants', ['id' => 'tenant-1', 'slug' => 'demo', 'status' => 'active']);
+        $startedAt = DateTime::now('UTC')->subHours(5)->format('Y-m-d H:i:s');
+        $platform->insert('platform_jobs', [
+            'id' => 'job-dead',
+            'tenant_id' => 'tenant-1',
+            'job_type' => 'tenant_backup',
+            'status' => 'running',
+            'idempotency_key' => 'tenant_backup_scheduled:demo:20260822',
+            'parameters' => '{"tenant_slug":"demo"}',
+            'created_at' => $startedAt,
+            'started_at' => $startedAt,
+        ]);
+        $platform->insert('tenant_backups', [
+            'id' => 'backup-dead',
+            'tenant_id' => 'tenant-1',
+            'platform_job_id' => 'job-dead',
+            'backup_type' => 'json',
+            'status' => 'running',
+            'created_at' => $startedAt,
+        ]);
+
+        $this->exec('tenant_backups_enqueue');
+
+        $this->assertExitSuccess();
+        $this->assertErrorContains('Marked 1 abandoned backup job(s) failed.');
+        $this->assertOutputContains('1 enqueued');
+        $statuses = $platform->execute(
+            "SELECT id, status FROM platform_jobs WHERE job_type = 'tenant_backup' ORDER BY created_at",
+        )->fetchAll('assoc');
+        $this->assertSame('failed', $statuses[0]['status']);
+        $this->assertSame('queued', $statuses[1]['status']);
+        $this->assertSame('failed', $platform->execute(
+            "SELECT status FROM tenant_backups WHERE id = 'backup-dead'",
+        )->fetchColumn(0));
     }
 
     public function testWeeklyPolicySkipsBackupsYoungerThanAWeek(): void
@@ -143,9 +209,12 @@ class TenantBackupsEnqueueCommandTest extends TestCase
                 id TEXT PRIMARY KEY,
                 tenant_id TEXT NOT NULL,
                 backup_type TEXT NOT NULL,
+                platform_job_id TEXT NULL,
                 status TEXT NOT NULL,
+                error_summary TEXT NULL,
                 created_at TEXT NOT NULL,
                 completed_at TEXT NULL,
+                modified_at TEXT NULL,
                 recovery_key_exported_at TEXT NULL,
                 recovery_key_exported_by TEXT NULL
             )',
@@ -185,12 +254,36 @@ class TenantBackupsEnqueueCommandTest extends TestCase
             )',
         );
         $platform->execute(
+            'CREATE TABLE platform_job_events (
+                id TEXT PRIMARY KEY,
+                platform_job_id TEXT NOT NULL,
+                sequence_number INTEGER NOT NULL,
+                event_level TEXT NOT NULL,
+                event_code TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )',
+        );
+        $platform->execute(
             'CREATE TABLE platform_settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NULL,
                 modified_at TEXT NULL
             )',
         );
+    }
+
+    private function insertCompletedBackup(string $tenantId, int $hoursAgo): void
+    {
+        $completedAt = DateTime::now('UTC')->subHours($hoursAgo)->format('Y-m-d H:i:s');
+        $this->platform()->insert('tenant_backups', [
+            'id' => 'backup-' . $tenantId,
+            'tenant_id' => $tenantId,
+            'backup_type' => 'json',
+            'status' => 'completed',
+            'created_at' => $completedAt,
+            'completed_at' => $completedAt,
+        ]);
     }
 
     private function platform(): Connection

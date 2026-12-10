@@ -72,6 +72,12 @@ class PlatformJobRunner
             return ['claimed' => 0, 'completed' => 0, 'failed' => 0];
         }
 
+        try {
+            (new AbandonedBackupJobRecoveryService($this->connection()))->recover();
+        } catch (Throwable $exception) {
+            Log::warning(sprintf('Abandoned backup job recovery failed: %s', $exception->getMessage()));
+        }
+
         $jobs = $this->claimQueuedJobs($limit);
         $completed = 0;
         $failed = 0;

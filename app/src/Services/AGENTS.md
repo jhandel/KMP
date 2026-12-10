@@ -41,6 +41,10 @@ Own reusable business workflows, side effects, integrations, registries, workflo
   Candidate conditions only discover possible work; all lists, counts, transitions, and reverse assignment resolution
   still use the live assignee resolver. Providers must check native eligibility to prevent delegation chains and resolve
   the current tenant locator on every call rather than retaining tenant tables from registration or a prior tenant.
+- Scheduled backups must never stop silently. `AbandonedBackupJobRecoveryService` fails backup jobs left `running`
+  past `Platform.jobs.abandonedBackupMinutes` (never provisioning or restore jobs), and the fleet and platform enqueue
+  commands fail when an overdue backup is still blocked. Tenant JSON export streams rows into gzip from one
+  repeatable-read snapshot; do not build the whole payload or its JSON in memory.
 - Logical backup manifests preserve PostgreSQL UUID columns, decimal scale (CakePHP `length` = total digits, `precision` = fraction digits) and partial-index predicates; restore must not widen conditional uniqueness or drop decimal places. Unsupported target engines must fail while planning, before dropping tables.
 - Tenant-aware data must use tenant-safe cache keys and context handling. Tenant connections need a per-database `cacheKeyPrefix` (`TenantConnectionManager::schemaCacheKeyPrefix()`), because Cake's schema metadata cache is otherwise keyed by the shared `tenant` connection name.
 - `ModuleAvailability` is the only place that decides whether a domain module is on for the current kingdom. The

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Test\TestCase\Services;
 
 use App\Services\BackupService;
+use Cake\Database\Driver\Postgres;
 use Cake\Database\Schema\TableSchema;
 use Cake\Datasource\ConnectionManager;
 use Cake\TestSuite\TestCase;
@@ -74,6 +75,53 @@ class BackupServiceTest extends TestCase
         $this->assertSame('Logical archive', $payload['tables']['platform_values'][0]['name']);
         $this->assertSame(strlen($archive['data']), $archive['meta']['size_bytes']);
         $this->assertNotSame($archive['data'], $protectedArchive);
+    }
+
+    public function testStreamedArchiveMatchesWholePayloadEncoding(): void
+    {
+        ConnectionManager::setConfig('backup_scope_test', [
+            'className' => 'Cake\Database\Connection',
+            'driver' => 'Cake\Database\Driver\Sqlite',
+            'database' => ':memory:',
+        ]);
+        $connection = ConnectionManager::get('backup_scope_test');
+        $connection->execute('CREATE TABLE alpha (id INTEGER PRIMARY KEY, name TEXT NULL)');
+        $connection->execute('CREATE TABLE empty_table (id INTEGER PRIMARY KEY)');
+        $connection->execute('CREATE TABLE zeta (id INTEGER PRIMARY KEY, note TEXT NULL)');
+        $connection->insert('alpha', ['id' => 1, 'name' => 'Ünïcode / slash']);
+        $connection->insert('alpha', ['id' => 2, 'name' => null]);
+        $connection->insert('zeta', ['id' => 7, 'note' => "line\nbreak \"quoted\""]);
+
+        $archive = (new BackupService('backup_scope_test'))->exportLogicalArchive();
+
+        $json = (string)gzdecode($archive['data']);
+        $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertStringStartsWith('{"meta":{"version":2,', $json);
+        $this->assertSame(['meta', 'schema', 'tables'], array_keys($payload));
+        $this->assertSame(
+            json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $json,
+            'The streamed archive must be the JSON that encoding the whole payload produced.',
+        );
+        $this->assertSame([], $payload['tables']['empty_table']);
+        $this->assertSame(3, $payload['meta']['row_count']);
+        $this->assertSame(3, $archive['meta']['row_count']);
+        $this->assertSame(3, $archive['meta']['table_count']);
+    }
+
+    public function testPostgresExportReadsOneSnapshotAndEndsItsTransaction(): void
+    {
+        $connection = ConnectionManager::get('test');
+        $this->skipIf(!$connection->getDriver() instanceof Postgres, 'Requires the PostgreSQL test database.');
+
+        $archive = (new BackupService('test'))->exportLogicalArchive();
+
+        $this->assertFalse($connection->inTransaction());
+        $payload = json_decode((string)gzdecode($archive['data']), true, 512, JSON_THROW_ON_ERROR);
+        $rows = array_sum(array_map('count', $payload['tables']));
+        $this->assertSame($rows, $payload['meta']['row_count']);
+        $this->assertSame($rows, $archive['meta']['row_count']);
+        $this->assertGreaterThan(0, $rows);
     }
 
     public function testHeaderValidationAcceptsArchiveExpandedBeyondPrefixLimit(): void

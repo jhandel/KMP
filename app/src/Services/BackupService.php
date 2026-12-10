@@ -156,12 +156,48 @@ class BackupService
      *
      * Encryption is intentionally left to the caller so managed platform
      * backups can use per-backup envelope keys without double encryption.
+     * Rows are streamed into the compressor one at a time, so memory grows with
+     * the compressed archive rather than the decoded tenant. On PostgreSQL the
+     * export reads one repeatable-read snapshot, so every table and the row
+     * count describe the same moment.
      *
      * @return array{data: string, meta: array{table_count: int, row_count: int, size_bytes: int}}
      */
     public function exportLogicalArchive(): array
     {
         $connection = $this->connection();
+        $snapshot = $connection->getDriver() instanceof Postgres && !$connection->inTransaction();
+        if ($snapshot) {
+            $connection->begin();
+        }
+        try {
+            if ($snapshot) {
+                $connection->execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            }
+            $archive = $this->streamLogicalArchive($connection, $snapshot);
+        } finally {
+            if ($snapshot) {
+                $connection->rollback();
+            }
+        }
+
+        return $archive;
+    }
+
+    /**
+     * Write the archive JSON straight into a gzip stream.
+     *
+     * The output is byte-for-byte the JSON that encoding the whole payload at
+     * once produced: meta (with the row count), schema, then each table's rows.
+     * Without a snapshot, concurrent writes can move the count; that is logged,
+     * as the export always tolerated, rather than failing the backup.
+     *
+     * @param \Cake\Database\Connection $connection Tenant connection
+     * @param bool $consistentSnapshot Whether the export reads one repeatable-read snapshot
+     * @return array{data: string, meta: array{table_count: int, row_count: int, size_bytes: int}}
+     */
+    private function streamLogicalArchive(Connection $connection, bool $consistentSnapshot): array
+    {
         $schemaCollection = $connection->getSchemaCollection();
         $allTables = $schemaCollection->listTables();
 
@@ -172,52 +208,93 @@ class BackupService
 
         sort($tables);
 
-        $migrationFingerprint = $this->getMigrationFingerprint();
-        $schemaManifest = (new BackupSchemaManifestService())->export([], $this->connectionName);
-        $payload = [
-            'meta' => [
-                'version' => self::FORMAT_VERSION,
-                'created_at' => DateTime::now()->toIso8601String(),
-                'table_count' => count($tables),
-                'tables' => $tables,
-                'migration_fingerprint' => $migrationFingerprint,
-            ],
-            'schema' => $schemaManifest,
-            'tables' => [],
-        ];
-
+        $driver = $connection->getDriver();
         $totalRows = 0;
-
         foreach ($tables as $tableName) {
-            $quotedTable = $connection->getDriver()->quoteIdentifier($tableName);
-            $stmt = $connection->execute("SELECT * FROM {$quotedTable}");
-            $rows = $stmt->fetchAll('assoc') ?: [];
-
-            $payload['tables'][$tableName] = $rows;
-            $totalRows += count($rows);
+            $quotedTable = $driver->quoteIdentifier($tableName);
+            $totalRows += (int)$connection->execute("SELECT COUNT(*) FROM {$quotedTable}")->fetchColumn(0);
         }
 
-        $payload['meta']['row_count'] = $totalRows;
+        $meta = [
+            'version' => self::FORMAT_VERSION,
+            'created_at' => DateTime::now()->toIso8601String(),
+            'table_count' => count($tables),
+            'tables' => $tables,
+            'migration_fingerprint' => $this->getMigrationFingerprint(),
+            'row_count' => $totalRows,
+        ];
+        $schemaManifest = (new BackupSchemaManifestService())->export([], $this->connectionName);
 
-        // JSON → gzip. Managed backups apply envelope encryption separately.
-        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if ($json === false) {
-            throw new RuntimeException('Failed to encode backup data as JSON');
-        }
-
-        $compressed = gzencode($json, 9);
-        if ($compressed === false) {
+        $deflate = deflate_init(ZLIB_ENCODING_GZIP, ['level' => 9]);
+        if ($deflate === false) {
             throw new RuntimeException('Failed to compress backup data');
+        }
+        $compressed = '';
+        $buffer = '';
+        $write = static function (string $chunk, bool $finish = false) use ($deflate, &$compressed, &$buffer): void {
+            $buffer .= $chunk;
+            if (!$finish && strlen($buffer) < 1048576) {
+                return;
+            }
+            $output = deflate_add($deflate, $buffer, $finish ? ZLIB_FINISH : ZLIB_NO_FLUSH);
+            if ($output === false) {
+                throw new RuntimeException('Failed to compress backup data');
+            }
+            $compressed .= $output;
+            $buffer = '';
+        };
+
+        $write('{"meta":' . $this->encodeArchiveJson($meta) . ',"schema":' . $this->encodeArchiveJson($schemaManifest));
+        $write(',"tables":' . ($tables === [] ? '[]' : '{'));
+        $dumpedRows = 0;
+        foreach ($tables as $index => $tableName) {
+            $write(($index > 0 ? ',' : '') . $this->encodeArchiveJson($tableName) . ':[');
+            $quotedTable = $driver->quoteIdentifier($tableName);
+            $statement = $connection->execute("SELECT * FROM {$quotedTable}");
+            $first = true;
+            while (($row = $statement->fetch('assoc')) !== false) {
+                $write(($first ? '' : ',') . $this->encodeArchiveJson($row));
+                $first = false;
+                $dumpedRows++;
+            }
+            $statement->closeCursor();
+            $write(']');
+        }
+        $write(($tables === [] ? '' : '}') . '}', true);
+
+        if ($dumpedRows !== $totalRows) {
+            $message = sprintf(
+                'Backup row count changed during export (%d counted, %d written).',
+                $totalRows,
+                $dumpedRows,
+            );
+            if ($consistentSnapshot) {
+                throw new RuntimeException($message);
+            }
+            Log::warning('BackupService: ' . $message);
         }
 
         return [
             'data' => $compressed,
             'meta' => [
                 'table_count' => count($tables),
-                'row_count' => $totalRows,
+                'row_count' => $dumpedRows,
                 'size_bytes' => strlen($compressed),
             ],
         ];
+    }
+
+    /**
+     * Encode one archive value with the archive's JSON flags.
+     */
+    private function encodeArchiveJson(mixed $value): string
+    {
+        $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json === false) {
+            throw new RuntimeException('Failed to encode backup data as JSON');
+        }
+
+        return $json;
     }
 
     /**

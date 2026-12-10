@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Services\Platform\AbandonedBackupJobRecoveryService;
 use App\Services\Platform\PlatformAdminJobEnqueuer;
 use App\Services\Platform\PlatformAuditService;
 use App\Services\Platform\PlatformBackupPolicyService;
@@ -21,7 +22,9 @@ use RuntimeException;
  * completed backup is older than the global backup-policy cadence.
  *
  * This is the single scheduled entry point for tenant backup creation;
- * it runs from the `tenant-backup-fleet` platform schedule.
+ * it runs from the `tenant-backup-fleet` platform schedule. It first fails
+ * abandoned backup jobs, then fails the run when an overdue tenant is still
+ * blocked by another operation, so a stuck job cannot stop backups silently.
  */
 final class TenantBackupsEnqueueCommand extends Command
 {
@@ -58,11 +61,16 @@ final class TenantBackupsEnqueueCommand extends Command
             return self::CODE_ERROR;
         }
 
+        $recovered = (new AbandonedBackupJobRecoveryService($platform))->recover();
+        if ($recovered > 0) {
+            $io->warning(sprintf('Marked %d abandoned backup job(s) failed.', $recovered));
+        }
+
         $policy = new PlatformBackupPolicyService($platform);
         $retentionDays = $policy->retentionDays();
-        $dueBefore = DateTime::now('UTC')
-            ->subHours($policy->cadenceHours())
-            ->format('Y-m-d H:i:s');
+        $now = DateTime::now('UTC');
+        $dueBefore = $now->subHours($policy->cadenceHours())->format('Y-m-d H:i:s');
+        $criticalBefore = $now->subHours($policy->criticalAfterHours())->format('Y-m-d H:i:s');
 
         $tenants = $platform->execute(
             "SELECT id, slug FROM tenants WHERE status = 'active' ORDER BY slug ASC",
@@ -73,6 +81,7 @@ final class TenantBackupsEnqueueCommand extends Command
         $enqueued = 0;
         $fresh = 0;
         $skipped = 0;
+        $blocked = 0;
         $failed = 0;
         foreach ($tenants as $tenant) {
             $tenantId = (string)$tenant['id'];
@@ -98,10 +107,20 @@ final class TenantBackupsEnqueueCommand extends Command
                 );
                 $enqueued++;
             } catch (RuntimeException $exception) {
-                // Another lifecycle operation in flight is expected fleet noise;
-                // anything else counts against the exit code but must not stop the sweep.
+                // Another lifecycle operation in flight is expected fleet noise until the
+                // tenant's backups become critically stale; anything else counts against
+                // the exit code but must not stop the sweep.
                 if (str_contains($exception->getMessage(), 'already queued or running')) {
-                    $skipped++;
+                    if ($latest !== null && $latest >= $criticalBefore) {
+                        $skipped++;
+                        continue;
+                    }
+                    $blocked++;
+                    $io->err(sprintf(
+                        'Tenant "%s": no completed backup since %s and another operation is still queued or running.',
+                        $slug,
+                        $latest ?? 'ever',
+                    ));
                     continue;
                 }
                 $failed++;
@@ -110,14 +129,16 @@ final class TenantBackupsEnqueueCommand extends Command
         }
 
         $io->out(sprintf(
-            'Fleet backups: %d enqueued, %d fresh, %d skipped (operation in flight), %d failed.',
+            'Fleet backups: %d enqueued, %d fresh, %d skipped (operation in flight), '
+            . '%d blocked and overdue, %d failed.',
             $enqueued,
             $fresh,
             $skipped,
+            $blocked,
             $failed,
         ));
 
-        return $failed > 0 ? self::CODE_ERROR : self::CODE_SUCCESS;
+        return $failed + $blocked > 0 ? self::CODE_ERROR : self::CODE_SUCCESS;
     }
 
     /**

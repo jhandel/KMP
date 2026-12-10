@@ -81,6 +81,28 @@ class PlatformJobRunnerTest extends TestCase
         )->fetchColumn(0));
     }
 
+    public function testAbandonedBackupJobsAreFailedBeforeClaiming(): void
+    {
+        $startedAt = gmdate('Y-m-d H:i:s', time() - 5 * 3600);
+        $this->connection->insert('platform_jobs', [
+            'id' => 'job-dead-prune',
+            'job_type' => PlatformJobRunner::JOB_BACKUPS_PRUNE,
+            'status' => 'running',
+            'idempotency_key' => 'job-dead-prune',
+            'parameters' => '{}',
+            'created_at' => $startedAt,
+            'started_at' => $startedAt,
+        ]);
+
+        $result = (new PlatformJobRunner($this->connection))->run(1, static fn(): int => 0);
+
+        $this->assertSame(['claimed' => 0, 'completed' => 0, 'failed' => 0], $result);
+        $this->assertSame('failed', $this->connection->execute(
+            'SELECT status FROM platform_jobs WHERE id = ?',
+            ['job-dead-prune'],
+        )->fetchColumn(0));
+    }
+
     public function testRetentionIsLeftQueuedUntilAdministrativeWorkerRuns(): void
     {
         $this->insertJob('job-retention', PlatformJobRunner::JOB_BACKUPS_PRUNE, ['limit' => 50]);

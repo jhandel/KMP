@@ -5,6 +5,7 @@ namespace App\Services\Platform;
 
 use App\Command\AgeUpMembersCommand;
 use App\Command\GridSubscriptionsEnqueueCommand;
+use App\Command\PlatformBackupsEnqueueCommand;
 use App\Command\PlatformBackupsPruneCommand;
 use App\Command\PlatformJobsPruneCommand;
 use App\Command\PlatformJobsRunCommand;
@@ -51,6 +52,7 @@ class AllowlistedPlatformScheduleDispatcher implements PlatformScheduleDispatche
         'sync_member_warrantable_statuses' => SyncMemberWarrantableStatusesCommand::class,
         'age_up_members' => AgeUpMembersCommand::class,
         'tenant_backups_enqueue' => TenantBackupsEnqueueCommand::class,
+        'platform_backups_enqueue' => PlatformBackupsEnqueueCommand::class,
         'platform_backups_prune' => PlatformBackupsPruneCommand::class,
         'platform_jobs_prune' => PlatformJobsPruneCommand::class,
         'platform_metrics_prune' => PlatformMetricsPruneCommand::class,
