@@ -5,6 +5,7 @@ namespace App\Services;
 
 use App\KMP\TenantMetadata;
 use App\Services\Backup\BackupPayloadUpgradeService;
+use App\Services\Backups\LogicalArchiveReader;
 use App\Services\Cache\TenantCacheClearer;
 use Cake\Cache\Cache;
 use Cake\Database\Connection;
@@ -313,7 +314,7 @@ class BackupService
      */
     public function validateLogicalArchive(string $compressedData): void
     {
-        $this->decodeLogicalPayload($compressedData);
+        $this->scanLogicalArchive($compressedData);
     }
 
     /**
@@ -476,14 +477,28 @@ class BackupService
             throw new InvalidArgumentException('cacheTenant must be a TenantMetadata instance.');
         }
 
-        $payload = $this->decodeLogicalPayload($compressedData, $progressReporter);
-        $upgrade = (new BackupPayloadUpgradeService())->upgrade($payload, $progressReporter);
+        $upgradeService = new BackupPayloadUpgradeService();
+        $scan = $this->scanLogicalArchive($compressedData, $upgradeService->requiredTables(), $progressReporter);
+        $upgrade = $upgradeService->upgrade($scan['payload'], $progressReporter);
         $payload = $upgrade['payload'];
+        // Keep a single copy of the in-memory tables.
+        unset($scan['payload'], $upgrade['payload']);
         $payload = $this->ensureOperationalSchemaTables($payload);
 
         $this->reportSchemaMismatch($payload, $ignoreSchemaMismatch, $progressReporter);
 
-        $stats = $this->importPayloadRows($payload, $progressReporter);
+        // Placeholder tables a migrator left alone still stream their rows from the archive.
+        $streamedTables = array_values(array_filter(
+            $scan['streamed'],
+            static fn(string $table): bool => ($payload['tables'][$table] ?? null) === [],
+        ));
+        $stats = $this->importPayloadRows(
+            $payload,
+            $progressReporter,
+            $scan['reader'],
+            $streamedTables,
+            $scan['row_counts'],
+        );
         $compatibilityPayload = $payload;
         $compatibilityPayload['tables'] = array_fill_keys(array_keys($payload['tables']), []);
         unset($payload);
@@ -563,45 +578,75 @@ class BackupService
     }
 
     /**
+     * Read and check a logical archive without decoding every table into memory.
+     *
+     * Every value is decoded once to validate the archive. The payload holds
+     * meta, schema and the rows of `$loadTables`; every other table is an empty
+     * placeholder whose rows the returned reader streams again on restore.
+     *
+     * @param list<string> $loadTables Tables whose rows the payload carries
      * @param callable(array<string, mixed>):void|null $progressReporter
-     * @return array{meta: array<string, mixed>, schema: array<string, mixed>, tables: array<string, mixed>}
+     * @return array{payload: array{meta: array<string, mixed>, schema: array<string, mixed>,
+     *   tables: array<string, mixed>}, reader: \App\Services\Backups\LogicalArchiveReader,
+     *   streamed: list<string>, row_counts: array<string, int>}
      */
-    private function decodeLogicalPayload(
+    private function scanLogicalArchive(
         string $compressedData,
+        array $loadTables = [],
         ?callable $progressReporter = null,
     ): array {
         $this->reportProgress($progressReporter, 'decompressing', 'Decompressing backup payload.');
-        $json = gzdecode($compressedData);
-        if ($json === false) {
-            throw new RuntimeException('Failed to decompress backup data — wrong key or corrupt file');
-        }
-
+        $reader = new LogicalArchiveReader($compressedData);
         $this->reportProgress($progressReporter, 'validating', 'Validating backup payload.');
-        $payload = json_decode($json, true);
-        if (!is_array($payload) || !isset($payload['meta']) || !is_array($payload['meta'])) {
-            throw new RuntimeException('Invalid backup file structure');
+        $scan = $reader->scan($loadTables);
+
+        $meta = $scan['top']['meta'] ?? null;
+        if (!is_array($meta)) {
+            throw new RuntimeException(LogicalArchiveReader::STRUCTURE_ERROR);
         }
-        if (($payload['meta']['version'] ?? null) !== self::FORMAT_VERSION) {
+        if (($meta['version'] ?? null) !== self::FORMAT_VERSION) {
             throw new RuntimeException('Unsupported backup format. Regenerate the backup with this KMP release.');
         }
-        if (
-            !isset($payload['tables'], $payload['schema'])
-            || !is_array($payload['schema'])
-            || !is_array($payload['tables'])
-        ) {
-            throw new RuntimeException('Invalid backup file structure');
+        $schema = $scan['top']['schema'] ?? null;
+        if (!$scan['has_tables'] || !is_array($schema)) {
+            throw new RuntimeException(LogicalArchiveReader::STRUCTURE_ERROR);
         }
 
-        return $payload;
+        $tables = [];
+        $streamed = [];
+        foreach (array_keys($scan['row_counts']) as $table) {
+            $table = (string)$table;
+            if (array_key_exists($table, $scan['loaded'])) {
+                $tables[$table] = $scan['loaded'][$table];
+            } else {
+                $tables[$table] = [];
+                $streamed[] = $table;
+            }
+        }
+
+        return [
+            'payload' => ['meta' => $meta, 'schema' => $schema, 'tables' => $tables],
+            'reader' => $reader,
+            'streamed' => $streamed,
+            'row_counts' => $scan['row_counts'],
+        ];
     }
 
     /**
      * @param array{schema: array<string, mixed>, tables: array<string, mixed>} $payload
      * @param callable(array<string, mixed>):void|null $progressReporter
+     * @param \App\Services\Backups\LogicalArchiveReader|null $reader Source of streamed table rows
+     * @param list<string> $streamedTables Tables whose rows come from `$reader`, not the payload
+     * @param array<string, int> $rowCounts Archive row count per table, for progress
      * @return array{table_count: int, row_count: int}
      */
-    private function importPayloadRows(array $payload, ?callable $progressReporter = null): array
-    {
+    private function importPayloadRows(
+        array $payload,
+        ?callable $progressReporter = null,
+        ?LogicalArchiveReader $reader = null,
+        array $streamedTables = [],
+        array $rowCounts = [],
+    ): array {
         $tablesToRestore = [];
         foreach ($payload['tables'] as $tableName => $rows) {
             if (self::isExcludedTable($tableName)) {
@@ -673,7 +718,31 @@ class BackupService
                 ],
             );
 
-            foreach ($tablesToRestore as $tableName => $rows) {
+            // Foreign keys are dropped, so every table can be cleared first and filled in any order.
+            foreach (array_keys($tablesToRestore) as $tableName) {
+                $quotedTable = $driver->quoteIdentifier($tableName);
+                // Transactional TRUNCATE avoids long-running DELETEs on large tables; CASCADE covers
+                // constraints that still reference the table.
+                $connection->execute("TRUNCATE TABLE {$quotedTable} RESTART IDENTITY CASCADE");
+            }
+
+            $streamed = array_fill_keys(
+                array_values(array_intersect($streamedTables, array_keys($tablesToRestore))),
+                true,
+            );
+            $restoreTable = function (
+                string $tableName,
+                iterable $rows,
+                int $rowCount,
+            ) use (
+                $connection,
+                $driver,
+                $schemaCollection,
+                $progressReporter,
+                $tableCount,
+                &$processedTables,
+                &$totalRows,
+            ): void {
                 $this->reportProgress($progressReporter, 'restoring_table', sprintf(
                     'Restoring table %s (%d/%d).',
                     $tableName,
@@ -685,59 +754,38 @@ class BackupService
                     'tables_processed' => $processedTables,
                     'rows_processed' => $totalRows,
                 ]);
-
-                $tableSchema = $schemaCollection->describe($tableName, ['forceRefresh' => true]);
-                $quotedTable = $driver->quoteIdentifier($tableName);
-                // Use transactional TRUNCATE on Postgres to avoid long-running DELETEs on large tables.
-                // CASCADE is required because FK constraints may reference this table.
-                $connection->execute("TRUNCATE TABLE {$quotedTable} RESTART IDENTITY CASCADE");
-
-                $rows = $this->filterRowsToCurrentColumns($rows, $tableSchema);
-                if (!empty($rows)) {
-                    $columns = array_keys($rows[0]);
-                    if ($columns === []) {
-                        $rows = [];
-                    } else {
-                        $tableRowCount = count($rows);
-                        $tableRowsProcessed = 0;
-                        $nextProgressAt = 100;
-                        $insertBatchSize = $this->getInsertBatchSize(count($columns));
-                        foreach (array_chunk($rows, $insertBatchSize) as $batch) {
-                            $this->insertBatchRows(
-                                $connection,
-                                $driver,
-                                $quotedTable,
-                                $columns,
-                                $batch,
-                                $tableSchema,
-                            );
-
-                            $insertedRows = count($batch);
-                            $totalRows += $insertedRows;
-                            $tableRowsProcessed += $insertedRows;
-
-                            if ($tableRowsProcessed >= $nextProgressAt || $tableRowsProcessed >= $tableRowCount) {
-                                $this->reportProgress($progressReporter, 'restoring_table', sprintf(
-                                    'Restoring table %s (%d/%d): %d/%d rows.',
-                                    $tableName,
-                                    $processedTables + 1,
-                                    $tableCount,
-                                    $tableRowsProcessed,
-                                    $tableRowCount,
-                                ), [
-                                    'current_table' => $tableName,
-                                    'current_table_rows_processed' => $tableRowsProcessed,
-                                    'current_table_row_count' => $tableRowCount,
-                                    'table_count' => $tableCount,
-                                    'tables_processed' => $processedTables,
-                                    'rows_processed' => $totalRows,
-                                ]);
-                                $nextProgressAt += 100;
-                            }
-                        }
-                    }
-                }
-
+                $totalRows += $this->restoreTableRows(
+                    $connection,
+                    $driver,
+                    $schemaCollection->describe($tableName, ['forceRefresh' => true]),
+                    $tableName,
+                    $rows,
+                    $rowCount,
+                    function (int $tableRowsProcessed) use (
+                        $progressReporter,
+                        $tableName,
+                        $tableCount,
+                        $rowCount,
+                        &$processedTables,
+                        &$totalRows,
+                    ): void {
+                        $this->reportProgress($progressReporter, 'restoring_table', sprintf(
+                            'Restoring table %s (%d/%d): %d/%d rows.',
+                            $tableName,
+                            $processedTables + 1,
+                            $tableCount,
+                            $tableRowsProcessed,
+                            $rowCount,
+                        ), [
+                            'current_table' => $tableName,
+                            'current_table_rows_processed' => $tableRowsProcessed,
+                            'current_table_row_count' => $rowCount,
+                            'table_count' => $tableCount,
+                            'tables_processed' => $processedTables,
+                            'rows_processed' => $totalRows + $tableRowsProcessed,
+                        ]);
+                    },
+                );
                 $processedTables++;
                 $this->reportProgress($progressReporter, 'table_restored', sprintf(
                     'Restored table %s (%d/%d).',
@@ -750,6 +798,30 @@ class BackupService
                     'tables_processed' => $processedTables,
                     'rows_processed' => $totalRows,
                 ]);
+            };
+
+            foreach ($tablesToRestore as $tableName => $rows) {
+                if (!isset($streamed[$tableName])) {
+                    $restoreTable($tableName, $rows, count($rows));
+                }
+            }
+            if ($streamed !== []) {
+                if ($reader === null) {
+                    throw new RuntimeException('Streamed backup tables need an archive reader.');
+                }
+                foreach ($reader->tables() as $tableName => $rows) {
+                    $tableName = (string)$tableName;
+                    if (isset($streamed[$tableName])) {
+                        $restoreTable($tableName, $rows, (int)($rowCounts[$tableName] ?? 0));
+                        unset($streamed[$tableName]);
+                    }
+                }
+                if ($streamed !== []) {
+                    throw new RuntimeException(sprintf(
+                        'Backup archive changed during restore; table %s was not found.',
+                        (string)array_key_first($streamed),
+                    ));
+                }
             }
 
             $this->reportProgress(
@@ -883,24 +955,59 @@ class BackupService
     }
 
     /**
-     * Drop columns that existed in the backup environment but no longer exist
-     * in the current schema.
+     * Insert one table's rows in batches, dropping columns the current schema lacks.
      *
-     * @param array<int, array<string, mixed>> $rows
-     * @return array<int, array<string, mixed>>
+     * Rows may be a lazy stream; at most one insert batch is held at a time.
+     *
+     * @param iterable<array<string, mixed>> $rows
+     * @param callable(int):void $progress Called with the table's rows inserted so far
+     * @return int Rows inserted
      */
-    private function filterRowsToCurrentColumns(array $rows, TableSchemaInterface $tableSchema): array
-    {
-        if ($rows === []) {
-            return $rows;
+    private function restoreTableRows(
+        Connection $connection,
+        Postgres $driver,
+        TableSchemaInterface $tableSchema,
+        string $tableName,
+        iterable $rows,
+        int $rowCount,
+        callable $progress,
+    ): int {
+        $quotedTable = $driver->quoteIdentifier($tableName);
+        $currentColumns = array_flip($tableSchema->columns());
+        $columns = null;
+        $batchSize = 0;
+        $batch = [];
+        $inserted = 0;
+        $nextProgressAt = 100;
+        foreach ($rows as $row) {
+            $row = array_intersect_key($row, $currentColumns);
+            if ($columns === null) {
+                $columns = array_keys($row);
+                $batchSize = $this->getInsertBatchSize(max(1, count($columns)));
+            }
+            if ($columns === []) {
+                // The backup has no column the current table still has.
+                continue;
+            }
+            $batch[] = $row;
+            if (count($batch) < $batchSize) {
+                continue;
+            }
+            $this->insertBatchRows($connection, $driver, $quotedTable, $columns, $batch, $tableSchema);
+            $inserted += count($batch);
+            $batch = [];
+            if ($inserted >= $nextProgressAt || $inserted >= $rowCount) {
+                $progress($inserted);
+                $nextProgressAt = $inserted + 100;
+            }
+        }
+        if ($batch !== [] && $columns !== null) {
+            $this->insertBatchRows($connection, $driver, $quotedTable, $columns, $batch, $tableSchema);
+            $inserted += count($batch);
+            $progress($inserted);
         }
 
-        $currentColumns = array_flip($tableSchema->columns());
-
-        return array_map(
-            static fn(array $row): array => array_intersect_key($row, $currentColumns),
-            $rows,
-        );
+        return $inserted;
     }
 
     /**

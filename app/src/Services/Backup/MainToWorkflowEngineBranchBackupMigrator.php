@@ -87,6 +87,19 @@ class MainToWorkflowEngineBranchBackupMigrator implements BackupPayloadMigratorI
     }
 
     /**
+     * @inheritDoc
+     */
+    public function tables(): array
+    {
+        return [
+            'awards_bestowal_recommendations',
+            'awards_bestowals',
+            'awards_recommendations',
+            'email_templates',
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $payload Decoded backup payload.
      */
     public function shouldRun(array $payload): bool

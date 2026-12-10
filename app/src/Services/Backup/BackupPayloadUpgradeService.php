@@ -18,6 +18,21 @@ class BackupPayloadUpgradeService
     }
 
     /**
+     * Tables any migrator reads or writes; restore loads only these into memory.
+     *
+     * @return list<string>
+     */
+    public function requiredTables(): array
+    {
+        $tables = [];
+        foreach ($this->migrators() as $migrator) {
+            array_push($tables, ...$migrator->tables());
+        }
+
+        return array_values(array_unique($tables));
+    }
+
+    /**
      * @param array<string, mixed> $payload Decoded backup payload.
      * @param callable(array<string, mixed>):void|null $progressReporter
      * @return array{payload: array<string, mixed>, stats: array<string, mixed>}

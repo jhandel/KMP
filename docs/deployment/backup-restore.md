@@ -56,9 +56,12 @@ hash.
 Legacy tenant `pg_dump` records remain readable by compatibility paths, but new
 tenant backups are JSON. The JSON export reads one PostgreSQL repeatable-read
 snapshot and streams rows into the compressed archive, so export memory tracks
-the compressed size rather than the tenant. Restore still decodes the whole
-archive in worker memory; size workers and prove restore behavior for large
-tenants.
+the compressed size rather than the tenant. Restore reads the archive twice
+with `LogicalArchiveReader`: the first pass validates every row and keeps only
+meta, schema and the tables a payload upgrade migrator declares; the second pass
+inserts the remaining rows in batches as they are decoded. The post-restore
+compatibility backfills still query whole tables, so prove restore behavior for
+large tenants with a restore drill.
 
 Schema manifests record decimal columns with CakePHP's keys: `length` is the
 total digit count and `precision` is the digits after the decimal point. Restore

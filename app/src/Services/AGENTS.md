@@ -44,7 +44,9 @@ Own reusable business workflows, side effects, integrations, registries, workflo
 - Scheduled backups must never stop silently. `AbandonedBackupJobRecoveryService` fails backup jobs left `running`
   past `Platform.jobs.abandonedBackupMinutes` (never provisioning or restore jobs), and the fleet and platform enqueue
   commands fail when an overdue backup is still blocked. Tenant JSON export streams rows into gzip from one
-  repeatable-read snapshot; do not build the whole payload or its JSON in memory.
+  repeatable-read snapshot, and restore streams rows back through `LogicalArchiveReader`; do not build a whole payload
+  or its JSON in memory. A `BackupPayloadMigratorInterface` migrator must list every table it reads or writes in
+  `tables()`: restore loads only those, and every other table is an empty placeholder while upgrading.
 - Logical backup manifests preserve PostgreSQL UUID columns, decimal scale (CakePHP `length` = total digits, `precision` = fraction digits) and partial-index predicates; restore must not widen conditional uniqueness or drop decimal places. Unsupported target engines must fail while planning, before dropping tables.
 - Tenant-aware data must use tenant-safe cache keys and context handling. Tenant connections need a per-database `cacheKeyPrefix` (`TenantConnectionManager::schemaCacheKeyPrefix()`), because Cake's schema metadata cache is otherwise keyed by the shared `tenant` connection name.
 - `ModuleAvailability` is the only place that decides whether a domain module is on for the current kingdom. The
