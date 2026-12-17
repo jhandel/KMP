@@ -5,22 +5,12 @@ declare(strict_types=1);
  * @var \App\View\AppView $this
  * @var array<string, mixed> $tenant
  * @var array<string, string> $tenantForm
- * @var array<string, string> $formData
  * @var list<string> $errors
  */
 $this->assign('title', __('Edit Tenant: {0}', $tenant['slug']));
 ?>
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
-    <div>
-        <h1 class="h2 mb-1"><?= __('Edit Tenant') ?></h1>
-        <p class="text-muted mb-0"><?= __('Tenant: {0}', h($tenant['display_name'] ?? $tenant['slug'])) ?></p>
-    </div>
-    <?= $this->Html->link(
-        __('Back to tenant'),
-        ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'view', $tenant['slug']],
-        ['class' => 'btn btn-outline-secondary'],
-    ) ?>
-</div>
+<?= $this->element('PlatformAdmin/tenant_header') ?>
+<h2 class="h4 mb-3"><?= __('Edit Tenant') ?></h2>
 
 <?php if ($errors !== []) : ?>
     <div class="alert alert-danger" role="alert">
@@ -38,7 +28,6 @@ $this->assign('title', __('Edit Tenant: {0}', $tenant['slug']));
 ]) ?>
 <?= $this->element('PlatformAdmin/tenant_form', [
     'tenantForm' => $tenantForm,
-    'formData' => $formData,
     'isEdit' => true,
 ]) ?>
 <div class="d-flex gap-2">

@@ -7,9 +7,9 @@ declare(strict_types=1);
 $this->assign('title', __('Platform Schedules'));
 ?>
 <h1 class="h2 mb-3"><?= __('Platform Schedules') ?></h1>
-<div class="card"><div class="card-body"><div class="table-responsive">
+<div class="card"><div class="card-body"><div class="table-responsive" role="region" tabindex="0" aria-label="<?= __('Platform schedules') ?>">
 <table class="table table-sm align-middle">
-    <thead><tr><th><?= __('Name') ?></th><th><?= __('Cron') ?></th><th><?= __('Command') ?></th><th><?= __('Enabled') ?></th><th><?= __('Scope') ?></th><th><?= __('Tenant') ?></th><th><?= __('Status') ?></th><th><?= __('Next Run') ?></th><th><?= __('Error') ?></th></tr></thead>
+    <thead><tr><th scope="col"><?= __('Name') ?></th><th scope="col"><?= __('Cron') ?></th><th scope="col"><?= __('Command') ?></th><th scope="col"><?= __('Enabled') ?></th><th scope="col"><?= __('Scope') ?></th><th scope="col"><?= __('Tenant') ?></th><th scope="col"><?= __('Status') ?></th><th scope="col"><?= __('Next run (UTC)') ?></th><th scope="col"><?= __('Error') ?></th></tr></thead>
     <tbody>
     <?php foreach ($schedules as $schedule) : ?>
         <tr>
@@ -19,7 +19,7 @@ $this->assign('title', __('Platform Schedules'));
             <td><?= !empty($schedule['enabled']) ? __('Yes') : __('No') ?></td>
             <td><?= h($schedule['tenant_scope'] ?? '') ?></td>
             <td><?= h($schedule['tenant_slug'] ?? __('platform')) ?></td>
-            <td><?= h($schedule['status'] ?? '') ?></td>
+            <td><?= $this->element('PlatformAdmin/status', ['status' => $schedule['status']]) ?></td>
             <td><?= h($schedule['next_run_at'] ?? '') ?></td>
             <td><?= !empty($schedule['has_error']) ? __('Yes') : __('No') ?></td>
         </tr>

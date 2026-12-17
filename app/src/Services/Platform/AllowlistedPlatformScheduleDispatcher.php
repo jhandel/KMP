@@ -194,6 +194,12 @@ class AllowlistedPlatformScheduleDispatcher implements PlatformScheduleDispatche
         $argumentNames = $this->stringList($payload['argumentNames'] ?? []);
         $className = self::TENANT_SAFE_COMMANDS[$name];
         $command = new $className();
+        if (
+            $command instanceof TenantBackupsEnqueueCommand
+            && ($schedule['name'] ?? '') === PlatformBackupPolicyService::FLEET_SCHEDULE_NAME
+        ) {
+            $options['scheduled'] = true;
+        }
         $io = $this->quietIo();
 
         $result = $command->execute(new Arguments($arguments, $options, $argumentNames), $io);

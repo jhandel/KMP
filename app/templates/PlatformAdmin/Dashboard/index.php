@@ -8,258 +8,172 @@ declare(strict_types=1);
  * @var array<string, mixed> $health
  * @var array<string, mixed> $fleet
  * @var bool $operationalDataAvailable
- * @var array{ready: bool, checks: list<array{name: string, ready: bool, detail: string}>} $backupReadiness
+ * @var array<string, mixed> $backupReadiness
  * @var array<string, mixed> $releaseStatus
  */
-$this->assign('title', __('Platform Operations'));
-$summary = (array)($fleet['summary'] ?? []);
-$tenants = (array)($fleet['tenants'] ?? []);
-$attentionTenants = array_values(array_filter(
-    $tenants,
-    static fn(array $tenant): bool => in_array($tenant['risk_level'] ?? '', ['critical', 'warning'], true),
-));
-$attentionTenants = array_slice($attentionTenants, 0, 12);
-$operationIssues = (array)($fleet['operation_issues'] ?? []);
-$scheduleIssues = (array)($fleet['schedule_issues'] ?? []);
-$platformBackup = is_array($fleet['platform_backup'] ?? null) ? $fleet['platform_backup'] : null;
-$errorRate = (float)($summary['error_rate_24h'] ?? 0);
-$backupCoverage = (float)($summary['backup_coverage_percent'] ?? 0);
+$this->assign('title', __('Platform operations'));
+$directory = ['controller' => 'Tenants', 'action' => 'index'];
+$attention = $directory + ['?' => ['health' => 'attention', 'sort' => 'health']];
+$operations = ['controller' => 'Operations'];
+$summary = $fleet['summary'];
+$totals = $operationalDataAvailable ? [
+        [__('All tenants'), $summary['tenant_count'], $directory, 'building-community'],
+        [__('Active'), $summary['active_tenants'], $directory + ['?' => ['status' => 'active']], 'circle-check'],
+        [__('Needs attention'), $summary['attention_tenants'], $attention, 'alert-circle'],
+        [__('Current backups'), $summary['backup_coverage_percent'] === null ? '—' : $summary['fresh_backups'] . ' / ' . $summary['active_tenants'], $operations + ['action' => 'backups'], 'database'],
+    ] : [];
 ?>
-
-<header class="ops-hero mb-4">
-    <div class="ops-hero__eyebrow"><?= __('Kingdom fleet control') ?></div>
-    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-end gap-4">
-        <div>
-            <h1 class="ops-hero__title"><?= __('Platform operations') ?></h1>
-            <p class="ops-hero__lead mb-0">
-                <?= __('Tenant readiness, traffic quality, data protection, and worker health in one support queue.') ?>
-            </p>
-        </div>
-        <div class="d-flex flex-wrap gap-2">
-            <?= $this->Html->link(__('Onboard a kingdom'), ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'add'], ['class' => 'btn btn-warning']) ?>
-            <?= $this->Html->link(__('Review all tenants'), ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'index'], ['class' => 'btn btn-outline-light']) ?>
-        </div>
-    </div>
-    <div class="ops-hero__status mt-4" role="status">
-        <span class="ops-signal <?= ($health['state'] ?? '') === 'healthy' ? 'ops-signal--good' : 'ops-signal--critical' ?>" aria-hidden="true"></span>
-        <strong><?= __('Metadata plane: {0}', h($health['state'] ?? __('unknown'))) ?></strong>
-        <span><?= h($health['message'] ?? '') ?></span>
-        <?php if (!empty($fleet['generated_at'])) : ?>
-            <span class="ms-xl-auto"><?= __('Snapshot {0} UTC', h((string)$fleet['generated_at'])) ?></span>
-        <?php endif; ?>
+<header class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h1 class="h2 mb-0"><?= __('Platform operations') ?></h1>
+    <div class="d-flex flex-wrap gap-2">
+        <?= $this->Html->link($this->Icon->render('plus') . ' ' . __('Create tenant'), ['controller' => 'Tenants', 'action' => 'add'], ['class' => 'btn btn-primary', 'escapeTitle' => false]) ?>
     </div>
 </header>
-
 <?php if (!$operationalDataAvailable) : ?>
-    <div class="alert alert-danger" role="alert">
-        <strong><?= __('Operational data is unavailable.') ?></strong>
-        <?= __('Platform metadata is reachable, but the fleet snapshot could not be assembled. Check platform migrations and the scheduler.') ?>
+    <p class="alert alert-danger" role="alert"><?= __('Tenant checks are unavailable. Check the platform database and try again.') ?></p>
+<?php else : ?>
+    <?= $this->element('PlatformAdmin/check_availability', ['checks' => $fleet]) ?>
+    <div class="platform-summary border rounded mb-3">
+        <?php foreach ($totals as [$label, $value, $url, $icon]) : ?>
+            <a href="<?= $this->Url->build($url) ?>" class="d-flex align-items-center gap-3 text-decoration-none">
+                <?= $this->Icon->render($icon, ['size' => 26]) ?>
+                <span><strong class="h4 d-block text-body mb-0"><?= h((string)$value) ?></strong><span class="text-decoration-underline"><?= h($label) ?></span></span>
+            </a>
+        <?php endforeach; ?>
     </div>
-<?php endif; ?>
-<?php if ($operationalDataAvailable && empty($fleet['telemetry_available'])) : ?>
-    <div class="alert alert-warning" role="status">
-        <?= __('Tenant request telemetry is unavailable. Fleet lifecycle and backup signals remain visible, but usage, errors, and performance are not being reported.') ?>
-    </div>
-<?php endif; ?>
-
-<section class="ops-stat-grid mb-4" aria-label="<?= __('Fleet summary for the last 24 hours') ?>">
-    <article class="ops-stat ops-stat--fleet">
-        <div class="ops-stat__label"><?= __('Fleet attention') ?></div>
-        <div class="ops-stat__value"><?= h((string)($summary['attention_tenants'] ?? 0)) ?></div>
-        <p class="ops-stat__detail">
-            <?= __('{0} critical / {1} active tenants', h((string)($summary['critical_tenants'] ?? 0)), h((string)($summary['active_tenants'] ?? 0))) ?>
-        </p>
-    </article>
-    <article class="ops-stat ops-stat--traffic">
-        <div class="ops-stat__label"><?= __('Traffic quality') ?></div>
-        <div class="ops-stat__value"><?= h(number_format((int)($summary['requests_24h'] ?? 0))) ?></div>
-        <p class="ops-stat__detail">
-            <?= __('requests / {0}% errors / {1} ms average', h(number_format($errorRate, 2)), h((string)($summary['average_duration_ms_24h'] ?? 0))) ?>
-        </p>
-    </article>
-    <article class="ops-stat ops-stat--protection">
-        <div class="ops-stat__label"><?= __('Backup coverage') ?></div>
-        <div class="ops-stat__value"><?= h(number_format($backupCoverage, 1)) ?><span class="ops-stat__unit">%</span></div>
-        <p class="ops-stat__detail">
-            <?= __('{0} active tenants protected within 24 hours', h((string)($summary['fresh_backups'] ?? 0))) ?>
-        </p>
-    </article>
-    <article class="ops-stat ops-stat--latency">
-        <div class="ops-stat__label"><?= __('Performance ceiling') ?></div>
-        <div class="ops-stat__value"><?= h((string)($summary['max_duration_ms_24h'] ?? 0)) ?><span class="ops-stat__unit">ms</span></div>
-        <p class="ops-stat__detail">
-            <?= __('{0} slow requests / {1} server errors', h(number_format((int)($summary['slow_requests_24h'] ?? 0))), h(number_format((int)($summary['server_errors_24h'] ?? 0)))) ?>
-        </p>
-    </article>
-</section>
-
-<div class="row g-4 mb-4">
-    <section class="col-12 col-xxl-8" aria-labelledby="tenant-attention-heading">
-        <div class="ops-panel h-100">
-            <div class="ops-panel__header">
-                <div>
-                    <p class="ops-panel__kicker mb-1"><?= __('Prioritized support queue') ?></p>
-                    <h2 id="tenant-attention-heading" class="h4 mb-0"><?= __('Kingdoms needing attention') ?></h2>
-                </div>
-                <?= $this->Html->link(__('Fleet view'), ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'index'], ['class' => 'btn btn-outline-secondary btn-sm']) ?>
-            </div>
-            <div class="table-responsive">
-                <table class="table ops-table align-middle mb-0">
-                    <caption class="visually-hidden"><?= __('Tenants ordered by operational risk') ?></caption>
-                    <thead>
-                        <tr>
-                            <th scope="col"><?= __('Kingdom') ?></th>
-                            <th scope="col"><?= __('Risk') ?></th>
-                            <th scope="col" class="text-end"><?= __('Requests') ?></th>
-                            <th scope="col" class="text-end"><?= __('Errors') ?></th>
-                            <th scope="col" class="text-end"><?= __('Avg.') ?></th>
-                            <th scope="col"><?= __('Protection') ?></th>
-                            <th scope="col"><?= __('Why it is here') ?></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    <?php foreach ($attentionTenants as $tenant) : ?>
-                        <?php $risk = (string)($tenant['risk_level'] ?? 'warning'); ?>
-                        <tr>
-                            <td>
-                                <?= $this->Html->link(
-                                    h((string)($tenant['display_name'] ?? $tenant['slug'] ?? '')),
-                                    ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'view', $tenant['slug']],
-                                    ['class' => 'fw-semibold', 'escape' => false],
-                                ) ?>
-                                <div class="text-muted small"><?= h($tenant['slug'] ?? '') ?></div>
-                            </td>
-                            <td><span class="ops-risk ops-risk--<?= h($risk) ?>"><?= h($risk) ?></span></td>
-                            <td class="text-end ops-number"><?= h(number_format((int)($tenant['request_count'] ?? 0))) ?></td>
-                            <td class="text-end ops-number"><?= h(number_format((int)($tenant['error_count'] ?? 0))) ?> <span class="text-muted small">(<?= h(number_format((float)($tenant['error_rate'] ?? 0), 1)) ?>%)</span></td>
-                            <td class="text-end ops-number"><?= h((string)($tenant['average_duration_ms'] ?? 0)) ?> ms</td>
-                            <td>
-                                <?php if (!empty($tenant['backup_fresh'])) : ?>
-                                    <span class="ops-inline-state ops-inline-state--good"><?= __('Current') ?></span>
-                                <?php else : ?>
-                                    <span class="ops-inline-state ops-inline-state--bad"><?= h($tenant['backup_status'] ?? __('Missing')) ?></span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="ops-reason"><?= h(implode(' ', (array)($tenant['attention'] ?? []))) ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    <?php if ($attentionTenants === []) : ?>
-                        <tr><td colspan="7" class="ops-empty"><?= __('No tenants currently cross the support thresholds.') ?></td></tr>
-                    <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
+    <section class="card mb-3" aria-labelledby="attention-heading">
+        <div class="card-header d-flex align-items-center justify-content-between gap-2 flex-wrap">
+            <h2 class="h5 mb-0" id="attention-heading"><?= __('Tenants needing attention') ?></h2>
+            <?php if ($summary['attention_tenants'] > 8) : ?>
+                <?= $this->Html->link(__('Review tenants'), $attention) ?>
+            <?php endif; ?>
         </div>
-    </section>
-
-    <aside class="col-12 col-xxl-4" aria-labelledby="backup-readiness-heading">
-        <div class="ops-panel h-100">
-            <div class="ops-panel__header">
-                <div>
-                    <p class="ops-panel__kicker mb-1"><?= __('Resilience preflight') ?></p>
-                    <h2 id="backup-readiness-heading" class="h4 mb-0"><?= __('Backup execution') ?></h2>
-                </div>
-                <span class="ops-risk <?= $backupReadiness['ready'] ? 'ops-risk--healthy' : 'ops-risk--critical' ?>">
-                    <?= $backupReadiness['ready'] ? __('ready') : __('blocked') ?>
-                </span>
-            </div>
-            <ul class="ops-checklist">
-                <?php foreach ($backupReadiness['checks'] as $check) : ?>
-                    <li>
-                        <span class="ops-checklist__mark <?= $check['ready'] ? 'ops-checklist__mark--good' : 'ops-checklist__mark--bad' ?>" aria-hidden="true">
-                            <?= $check['ready'] ? 'OK' : '!' ?>
-                        </span>
-                        <div>
-                            <strong><?= h(str_replace('_', ' ', $check['name'])) ?></strong>
-                            <span><?= h($check['detail']) ?></span>
-                        </div>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
-            <div class="ops-panel__footer">
-                <?= $this->Html->link(__('Open backup operations'), ['prefix' => 'PlatformAdmin', 'controller' => 'Operations', 'action' => 'backups'], ['class' => 'btn btn-dark w-100']) ?>
-            </div>
-        </div>
-    </aside>
-</div>
-
-<div class="row g-4">
-    <section class="col-12 col-xl-6" aria-labelledby="operation-issues-heading">
-        <div class="ops-panel h-100">
-            <div class="ops-panel__header">
-                <div>
-                    <p class="ops-panel__kicker mb-1"><?= __('Async data plane') ?></p>
-                    <h2 id="operation-issues-heading" class="h4 mb-0"><?= __('Failed or stalled jobs') ?></h2>
-                </div>
-                <?= $this->Html->link(__('All jobs'), ['prefix' => 'PlatformAdmin', 'controller' => 'Operations', 'action' => 'jobs'], ['class' => 'btn btn-outline-secondary btn-sm']) ?>
-            </div>
-            <div class="table-responsive">
-                <table class="table ops-table align-middle mb-0">
-                    <thead><tr><th scope="col"><?= __('Operation') ?></th><th scope="col"><?= __('Scope') ?></th><th scope="col"><?= __('Status') ?></th><th scope="col"><?= __('Queued') ?></th></tr></thead>
-                    <tbody>
-                    <?php foreach ($operationIssues as $job) : ?>
-                        <tr>
-                            <td class="fw-semibold"><?= h(str_replace('_', ' ', (string)($job['job_type'] ?? ''))) ?></td>
-                            <td><?= h($job['tenant_slug'] ?? __('platform')) ?></td>
-                            <td><span class="ops-inline-state ops-inline-state--bad"><?= h($job['status'] ?? '') ?></span></td>
-                            <td><?= h($job['created_at'] ?? '') ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    <?php if ($operationIssues === []) : ?>
-                        <tr><td colspan="4" class="ops-empty"><?= __('No failed or stalled jobs.') ?></td></tr>
-                    <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </section>
-
-    <section class="col-12 col-xl-6" aria-labelledby="schedule-issues-heading">
-        <div class="ops-panel h-100">
-            <div class="ops-panel__header">
-                <div>
-                    <p class="ops-panel__kicker mb-1"><?= __('Automation heartbeat') ?></p>
-                    <h2 id="schedule-issues-heading" class="h4 mb-0"><?= __('Schedules needing review') ?></h2>
-                </div>
-                <?= $this->Html->link(__('All schedules'), ['prefix' => 'PlatformAdmin', 'controller' => 'Operations', 'action' => 'schedules'], ['class' => 'btn btn-outline-secondary btn-sm']) ?>
-            </div>
-            <div class="table-responsive">
-                <table class="table ops-table align-middle mb-0">
-                    <thead><tr><th scope="col"><?= __('Schedule') ?></th><th scope="col"><?= __('Status') ?></th><th scope="col"><?= __('Last success') ?></th><th scope="col"><?= __('Next run') ?></th></tr></thead>
-                    <tbody>
-                    <?php foreach ($scheduleIssues as $schedule) : ?>
-                        <tr>
-                            <td class="fw-semibold"><?= h($schedule['name'] ?? '') ?></td>
-                            <td><span class="ops-inline-state ops-inline-state--bad"><?= h($schedule['status'] ?? '') ?></span></td>
-                            <td><?= h($schedule['last_success_at'] ?? __('never')) ?></td>
-                            <td><?= h($schedule['next_run_at'] ?? __('not set')) ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    <?php if ($scheduleIssues === []) : ?>
-                        <tr><td colspan="4" class="ops-empty"><?= __('No schedule failures or missed run windows.') ?></td></tr>
-                    <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </section>
-</div>
-
-<section class="ops-footnote mt-4" aria-label="<?= __('Release and platform backup status') ?>">
-    <div>
-        <strong><?= __('Release') ?></strong>
-        <?php if (!empty($releaseStatus['available'])) : ?>
-            <?= __('{0}; {1} incompatible active tenants', h($releaseStatus['appVersion'] ?? ''), h((string)($releaseStatus['incompatibleCount'] ?? 0))) ?>
+        <?php if ($summary['attention_tenants']) : ?>
+            <?= $this->element('PlatformAdmin/tenant_list', ['tenants' => array_slice($fleet['tenants'], 0, min(8, $summary['attention_tenants']))]) ?>
         <?php else : ?>
-            <?= h($releaseStatus['message'] ?? __('Unavailable')) ?>
+            <p class="card-body mb-0"><?= $summary['tenant_count'] ? __('No alerts from the available checks.') : __('No tenants have been registered.') ?></p>
+        <?php endif; ?>
+        <div class="card-footer text-body-secondary">
+            <?= __('Checked {0} UTC', h($fleet['generated_at'])) ?>
+            <?php if ($summary['critical_tenants']) : ?>
+                · <?= $this->Html->link(__('{0} critical', $summary['critical_tenants']), $directory + ['?' => ['health' => 'critical']]) ?>
+            <?php endif; ?>
+            <?php if ($summary['unknown_tenants']) : ?>
+                · <?= $this->Html->link(__('{0} with limited data', $summary['unknown_tenants']), $directory + ['?' => ['health' => 'unknown']]) ?>
+            <?php endif; ?>
+            <details class="mt-1">
+                <summary><?= __('How are tenants assessed?') ?></summary>
+                <?php if ($fleet['backup_window']) : ?>
+                    <p class="mt-1 mb-1"><?= __('Active tenants have {0} hours for their first backup. After that, a missing backup is critical. We warn after one missed backup window and mark three missed windows critical.', $fleet['backup_window']) ?></p>
+                <?php endif; ?>
+                <p class="mb-1"><?= __('Over the last 24 hours, a server error rate of 5% triggers a warning and 15% is critical, starting at 20 requests. Client errors are excluded. An average response of at least one second across 10 or more requests triggers a warning.') ?></p>
+                <p class="mb-0"><?= __('We flag unfinished setup without a job and jobs queued or running for an hour. Suspended and archived tenants are outside these checks.') ?></p>
+            </details>
+        </div>
+    </section>
+<?php endif; ?>
+
+<div class="row g-3">
+    <div class="col-12 col-xl-6">
+        <section class="card mb-3" aria-labelledby="platform-heading">
+            <h2 class="card-header h5" id="platform-heading"><?= __('Platform checks') ?></h2>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-4"><?= $this->Html->link(__('Database'), $operations + ['action' => 'health']) ?></dt>
+                    <dd class="col-sm-8"><?= h($health['message']) ?></dd>
+                    <dt class="col-sm-4"><?= __('Release') ?></dt>
+                    <dd class="col-sm-8">
+                        <?php if ($releaseStatus['available']) : ?>
+                            <?= h($releaseStatus['appVersion']) ?> · <?= __('{0} incompatible active tenants', $releaseStatus['incompatibleCount']) ?>
+                            <?php foreach ($releaseStatus['errors'] as $error) : ?>
+                                <div><?= h($error) ?></div>
+                            <?php endforeach; ?>
+                        <?php else : ?>
+                            <?= h($releaseStatus['message']) ?>
+                        <?php endif; ?>
+                    </dd>
+                    <dt class="col-sm-4"><?= $this->Html->link(__('Platform backup'), $operations + ['action' => 'backups']) ?></dt>
+                    <dd class="col-sm-8">
+                        <?php if ($fleet['platform_backup']) : ?>
+                            <?= $this->element('PlatformAdmin/status', ['status' => $fleet['platform_backup']['status']]) ?>
+                            <?= $fleet['platform_backup']['completed_at'] ? h($fleet['platform_backup']['completed_at']) . ' UTC' : '' ?>
+                        <?php else : ?>
+                            <?= __('No backup information available.') ?>
+                        <?php endif; ?>
+                    </dd>
+                </dl>
+                <details<?= !$backupReadiness['ready'] ? ' open' : '' ?>>
+                    <summary><?= __('Backup prerequisites') ?> <?= $this->element('PlatformAdmin/status', ['status' => $backupReadiness['ready'] ? 'ready' : 'blocked']) ?></summary>
+                    <ul class="mb-0">
+                        <?php foreach ($backupReadiness['checks'] as $check) : ?>
+                            <li><strong><?= h(str_replace('_', ' ', $check['name'])) ?></strong> · <?= h($check['detail']) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </details>
+            </div>
+        </section>
+        <?php if ($operationalDataAvailable && $fleet['telemetry_available']) : ?>
+            <section class="card" aria-labelledby="traffic-heading">
+                <h2 class="card-header h5" id="traffic-heading"><?= __('Traffic over 24 hours') ?></h2>
+                <div class="card-body">
+                    <?php if ($summary['requests_24h']) : ?>
+                        <p class="mb-1"><?= __('{0} requests · {1} server errors · {2} client errors', number_format($summary['requests_24h']), number_format($summary['server_errors_24h']), number_format($summary['errors_24h'] - $summary['server_errors_24h'])) ?></p>
+                        <?= __('{0} ms average · {1} ms maximum · {2} slow requests', $summary['average_duration_ms_24h'], $summary['max_duration_ms_24h'], number_format($summary['slow_requests_24h'])) ?>
+                    <?php else : ?>
+                        <?= __('No requests recorded.') ?>
+                    <?php endif; ?>
+                </div>
+            </section>
         <?php endif; ?>
     </div>
-    <div>
-        <strong><?= __('Platform backup') ?></strong>
-        <?php if ($platformBackup !== null) : ?>
-            <?= __('{0}; completed {1}', h($platformBackup['status'] ?? ''), h($platformBackup['completed_at'] ?? __('not yet'))) ?>
-        <?php else : ?>
-            <?= __('No platform database backup is recorded.') ?>
-        <?php endif; ?>
-    </div>
-</section>
+    <?php if ($operationalDataAvailable) : ?>
+        <div class="col-12 col-xl-6">
+            <section class="card mb-3" aria-labelledby="jobs-heading">
+                <div class="card-header d-flex gap-2 flex-wrap justify-content-between">
+                    <h2 id="jobs-heading" class="h5 mb-0"><?= __('Jobs to review') ?></h2>
+                    <?= $this->Html->link(__('All jobs'), $operations + ['action' => 'jobs']) ?>
+                </div>
+                <div class="card-body">
+                    <p class="small text-body-secondary mb-1"><?= __('Failures in the last day and jobs queued or running for at least an hour. Open a job for details.') ?></p>
+                    <?php if ($fleet['operation_issues'] === null) : ?>
+                        <?= __('Job history is unavailable.') ?>
+                    <?php elseif (!$fleet['operation_issues']) : ?>
+                        <?= __('No jobs to review.') ?>
+                    <?php else : ?>
+                        <ul class="list-group list-group-flush">
+                            <?php foreach ($fleet['operation_issues'] as $job) : ?>
+                                <li class="list-group-item px-0">
+                                    <?= $this->Html->link(($job['tenant_slug'] ?? __('Platform')) . ' · ' . str_replace('_', ' ', $job['job_type']), $operations + ['action' => 'job', $job['id']]) ?>
+                                    <?= $this->element('PlatformAdmin/status', ['status' => $job['status']]) ?>
+                                    <div class="text-body-secondary"><?= h($job['finished_at'] ?? $job['started_at'] ?? $job['created_at']) ?> UTC</div>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                </div>
+            </section>
+            <section class="card" aria-labelledby="schedule-heading">
+                <div class="card-header d-flex gap-2 flex-wrap justify-content-between">
+                    <h2 id="schedule-heading" class="h5 mb-0"><?= __('Schedules to review') ?></h2>
+                    <?= $this->Html->link(__('All schedules'), $operations + ['action' => 'schedules']) ?>
+                </div>
+                <div class="card-body">
+                    <?php if ($fleet['schedule_issues'] === null) : ?>
+                        <?= __('Schedule history is unavailable.') ?>
+                    <?php elseif (!$fleet['schedule_issues']) : ?>
+                        <?= __('No failed or overdue schedules.') ?>
+                    <?php else : ?>
+                        <ul class="list-group list-group-flush">
+                            <?php foreach ($fleet['schedule_issues'] as $schedule) : ?>
+                                <li class="list-group-item px-0">
+                                    <strong><?= h($schedule['name']) ?></strong> · <?= h($schedule['status']) ?>
+                                    <div><?= __('Last success {0} · Next run {1}', h($schedule['last_success_at'] ?? __('unknown')), h($schedule['next_run_at'] ?? __('unknown'))) ?></div>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                </div>
+            </section>
+        </div>
+    <?php endif; ?>
+</div>

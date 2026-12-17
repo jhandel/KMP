@@ -72,15 +72,30 @@ Views and audit metadata must not expose database passwords, plaintext secret
 values, reusable KEKs, wrapped DEKs, TOTP/recovery material, credential-bearing
 object URLs, or raw job errors.
 
+## Managing tenants
+
+Start at **Overview** for alerts or **Tenants** for the full directory. Search by
+name, slug, primary host or region. Filter by lifecycle and health independently.
+The directory pages through every match and can sort by name or severity.
+
+Open a tenant by name. Its **Overview** shows the checks behind its health label,
+job links, hosts and status controls. Running operations block status changes.
+Reactivation requires the recorded schema to match the current migration target.
+Use **Edit tenant** to change the name, region or primary host. **Configuration**
+owns module access, document storage and email settings. Email changes require a
+typed confirmation, a recorded reason and a fresh authenticator code. **Backups**
+shows the complete paged archive history and links to recent backup and restore
+jobs. Only suspended tenants appear in the restore target picker.
+
 ## Tenant onboarding and job ownership
 
-Tenant creation is asynchronous. The HTTP request validates safe metadata,
-creates/updates the registry row in `provisioning`, stores only secret reference
-names and safe configuration, and queues a `tenant_provision` platform job. The
-worker—not the web request—creates or validates the role/database, writes the
-database password to the configured writable secret store, runs tenant
-migrations, creates backup-key material, and activates the tenant only after
-verification.
+**Create tenant** starts asynchronous setup. The portal validates the
+registration, prepares secret references and commits the registry row, primary
+host, audit events and provisioning job together. A queue failure rolls back
+those database changes. The worker creates or verifies the role and database,
+applies migrations and activates the tenant after verification. Follow the
+provisioning job from the tenant overview. Open a failed job to inspect its
+sanitized timeline and retry supported operations with step-up verification.
 
 The current Azure background authority runs every three minutes:
 
@@ -120,17 +135,29 @@ PostgreSQL recovery process.
 
 ## Fleet health
 
-Current Platform Admin health derives from platform data and telemetry:
+Overview, the directory and tenant records use the same platform data.
+These are operational checks, not live uptime probes. A suspended or archived
+tenant is outside active monitoring. An incomplete setup needs review if no job
+is queued or running. Jobs queued or running for at least an hour need review.
+Running time starts at the recorded start time when available. The jobs panel
+also lists failures from the last 24 hours separately from tenant alerts.
 
-- platform datasource state and retry result;
-- tenant lifecycle/schema drift and failed or stuck platform jobs;
-- backup freshness based on the configured daily (24-hour) or weekly (168-hour)
-  policy window, with critical status after three missed windows;
-- recent request/error telemetry when enough samples exist; and
-- release compatibility data that the platform database actually records.
+| Check | Warning | Critical |
+| --- | --- | --- |
+| Retained backup | Older than one policy window | Older than three windows, or no retained backup after the initial window |
+| Server errors over 24 hours | At least 5% of 20 or more requests | At least 15% of 20 or more requests |
+| Average response time over 24 hours | At least one second over 10 or more requests | No escalation based on latency alone |
 
-Treat absent evidence as unknown, not healthy. A default/disabled WORM sink or an
-unexecuted restore drill is not proof of continuity or recovery.
+The backup window is 24 hours for daily or 168 hours for weekly. A newly
+activated tenant awaiting its first backup is pending during that window.
+Coverage counts active tenants with a current backup. A later failed, running
+or deleted backup cannot hide a retained completion. Expired backups do not count.
+
+Traffic uses the current UTC hour and the previous 23 hourly aggregates.
+Client errors remain visible in traffic details and do not trigger server
+alerts. Missing telemetry or no traffic limits the assessment. Other available
+checks still run. Platform database availability, release compatibility,
+backup prerequisites and schedules appear separately.
 
 ## Data isolation rules
 

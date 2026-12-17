@@ -186,9 +186,9 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
 
         $this->assertResponseOk();
         $this->assertResponseContains('Platform operations');
-        $this->assertResponseContains('requests / 8.00% errors / 1200 ms average');
-        $this->assertResponseContains('7 slow requests / 3 server errors');
-        $this->assertResponseContains('Request error rate is 8.0%.');
+        $this->assertResponseContains('100 requests · 3 server errors · 5 client errors');
+        $this->assertResponseContains('7 slow requests');
+        $this->assertResponseContains('Average response time is 1200 ms.');
     }
 
     public function testPendingEnrollmentLoginActivatesUser(): void
@@ -332,6 +332,146 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
         $this->assertResponseNotContains('object://secret-path');
     }
 
+    public function testDirectoryFiltersAndDetailsAgreeAboutWeeklyCoverageAndLimitedTraffic(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        $this->platform()->insert('platform_settings', ['key' => 'backup.cadence', 'value' => 'weekly']);
+        $this->platform()->update('tenant_backups', [
+            'completed_at' => gmdate('Y-m-d H:i:s', time() - 3 * 86400),
+        ], ['tenant_id' => 'tenant-1']);
+        $this->platform()->execute('DROP TABLE tenant_request_metrics_hourly');
+        $this->platform()->execute('DROP TABLE platform_schedules');
+        $url = 'http://platform.kmp.localhost/platform-admin/tenants';
+        $this->get($url . '?q=EXAMPLE.TEST&status=active&health=unknown');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Example Tenant');
+        $this->assertResponseContains('Traffic data is unavailable.');
+        $this->assertResponseContains('Backup window of 168 hours');
+        $this->assertResponseContains('>Current<');
+        $this->assertResponseNotContains('db-secret-host');
+        $this->assertResponseNotContains('super-secret-password');
+
+        $this->get($url . '?health=attention');
+        $this->assertResponseContains('No tenants match these filters.');
+        $this->assertResponseNotContains('Example Tenant');
+
+        $this->get($url . '/example');
+        $this->assertResponseOk();
+        $this->assertResponseContains('168 hour window');
+        $this->assertResponseContains('>Current<');
+        $this->assertResponseContains('Traffic data is unavailable.');
+        $this->assertResponseContains('/platform-admin/jobs/09a30b36-973c-4dd6-9171-171e6a68b0ee');
+        $this->assertResponseNotContains('0 requests');
+    }
+
+    public function testRegistryOnlyEditLeavesStoredConfigurationAndLifecycleUntouched(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        $before = $this->platform()->execute('SELECT * FROM tenants')->fetch('assoc');
+        $url = 'http://platform.kmp.localhost/platform-admin/tenants/example/edit';
+        $this->get($url);
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('db-secret-host');
+        $this->assertResponseNotContains('name="email_mode"');
+        $this->assertResponseContains('/platform-admin/tenants/example/config');
+        $this->post($url, [
+            'display_name' => 'Updated name', 'region' => 'us', 'primary_host' => 'updated.example.test',
+            'status' => 'suspended', 'db_server' => 'ignored.example.test',
+        ]);
+        $this->assertRedirectContains('/platform-admin/tenants/example');
+        $after = $this->platform()->execute('SELECT * FROM tenants')->fetch('assoc');
+        $this->assertSame('Updated name', $after['display_name']);
+        $this->assertSame('updated.example.test', $after['primary_host']);
+        foreach (['tenant_config', 'activated_at', 'status', 'db_server', 'db_name', 'db_role'] as $field) {
+            $this->assertSame($before[$field], $after[$field]);
+        }
+    }
+
+    public function testRegistrationExplainsConflictsBeforeProvisioning(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        $base = [
+            'slug' => 'new-tenant', 'display_name' => 'New Tenant', 'primary_host' => 'new.example.test',
+            'initial_super_user_email' => 'admin@example.test', 'db_server' => 'test',
+        ];
+        $conflicts = [
+            [['slug' => 'example'], 'This tenant slug is already registered.'],
+            [['db_name' => 'tenant_secret_database'], 'This database name is already in use.'],
+            [['primary_host' => 'EXAMPLE.test'], 'This host is already registered.'],
+        ];
+        foreach ($conflicts as [$conflict, $message]) {
+            $this->post('http://platform.kmp.localhost/platform-admin/tenants/add', $conflict + $base);
+            $this->assertResponseOk();
+            $this->assertResponseContains($message);
+        }
+        $this->assertSame(1, (int)$this->platform()->execute('SELECT COUNT(*) FROM tenants')->fetchColumn(0));
+    }
+
+    public function testFailedQueueWriteRollsBackRegistrationAndHost(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        $this->platform()->execute('DROP TABLE platform_jobs');
+        $this->post('http://platform.kmp.localhost/platform-admin/tenants/add', [
+            'slug' => 'queue-test', 'display_name' => 'Queue Test', 'primary_host' => 'queue.example.test',
+            'initial_super_user_email' => 'admin@example.test', 'db_server' => 'test',
+        ]);
+        $this->assertResponseContains('Tenant could not be created.');
+        $this->assertSame(1, (int)$this->platform()->execute('SELECT COUNT(*) FROM tenants')->fetchColumn(0));
+        $this->assertSame(1, (int)$this->platform()->execute('SELECT COUNT(*) FROM tenant_hosts')->fetchColumn(0));
+    }
+
+    public function testSuspendedTenantShowsOnlyAvailableActionsAndDoesNotTriggerAnAlert(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        $this->platform()->update('tenants', ['status' => 'suspended'], ['id' => 'tenant-1']);
+        $url = 'http://platform.kmp.localhost/platform-admin/tenants/example';
+        $this->get($url);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Not monitored');
+        $this->assertResponseContains('for="reactivate-confirm"');
+        $this->assertResponseContains('for="archive-confirm"');
+        $this->assertResponseNotContains('Type SUSPEND');
+        $this->assertResponseNotContains('>Critical<');
+
+        $this->platform()->update('tenants', ['schema_version' => null], ['id' => 'tenant-1']);
+        $this->get($url);
+        $this->assertResponseContains('cannot be reactivated until migrations');
+        $this->assertResponseNotContains('Type REACTIVATE');
+        $this->assertResponseContains('Type ARCHIVE');
+
+        $this->platform()->update('platform_jobs', ['status' => 'running'], ['tenant_id' => 'tenant-1']);
+        $this->get($url);
+        $this->assertResponseContains('queued or running tenant operation');
+        $this->assertResponseNotContains('Type ARCHIVE');
+    }
+
+    public function testOlderBackupsRemainReachableWithGuardedActions(): void
+    {
+        $this->enablePortal();
+        $this->loginAsPlatformAdmin();
+        for ($i = 0; $i < 20; $i++) {
+            $this->platform()->insert('tenant_backups', [
+                'id' => 'recent-' . $i, 'tenant_id' => 'tenant-1', 'backup_type' => 'json',
+                'created_at' => '2026-06-18 12:45:00', 'status' => 'failed',
+            ]);
+        }
+        $url = 'http://platform.kmp.localhost/platform-admin/tenants/example/backups';
+        $this->get($url);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Older backups');
+        $this->assertResponseNotContains('id="tenant-backup-tenant-kmpbackup-1-download"');
+        $this->get($url . '?page=2');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Newer backups');
+        $this->assertResponseContains('id="tenant-backup-tenant-kmpbackup-1-download"');
+        $this->assertResponseNotContains('object://secret-path');
+    }
+
     public function testTrainingTenantOptionRecordsThatTheTenantWasCreatedForTraining(): void
     {
         $this->enablePortal();
@@ -374,7 +514,7 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
 
         $this->get('http://platform.kmp.localhost/platform-admin/tenants');
         $this->assertResponseOk();
-        $this->assertResponseContains('Onboard a kingdom');
+        $this->assertResponseContains('Create tenant');
         $this->get('http://platform.kmp.localhost/platform-admin/tenants/add');
         $this->assertResponseOk();
         $this->assertResponseContains('Tenant super user email');
@@ -953,8 +1093,8 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
         $this->assertStringContainsString('data-controller="guarded-action-modal"', $platformBody);
         $this->assertStringContainsString('/js/controllers-', $platformBody);
         $this->assertStringContainsString('/js/index-', $platformBody);
-        $this->assertStringContainsString('table table-sm align-middle text-nowrap', $platformBody);
-        $this->assertStringContainsString('d-inline-flex flex-nowrap gap-1', $platformBody);
+        $this->assertStringContainsString('Actions for platform backup platform-kmpbackup-1', $platformBody);
+        $this->assertStringContainsString('d-flex flex-wrap gap-2', $platformBody);
         $this->assertStringContainsString('id="platform-backup-platform-kmpbackup-1-download"', $platformBody);
         $this->assertStringContainsString('id="platform-backup-platform-kmpbackup-1-delete"', $platformBody);
         $this->assertStringContainsString('id="platform-backup-legacy-platform-backup-download"', $platformBody);
@@ -969,8 +1109,8 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
         $this->assertResponseOk();
         $tenantBody = (string)$this->_response->getBody();
         $this->assertStringContainsString('data-controller="guarded-action-modal"', $tenantBody);
-        $this->assertStringContainsString('table table-sm align-middle text-nowrap', $tenantBody);
-        $this->assertStringContainsString('d-inline-flex flex-nowrap gap-1', $tenantBody);
+        $this->assertStringContainsString('Actions for tenant backup tenant-kmpbackup-1', $tenantBody);
+        $this->assertStringContainsString('d-flex flex-wrap gap-2', $tenantBody);
         $this->assertStringContainsString('id="tenant-backup-tenant-kmpbackup-1-download"', $tenantBody);
         $this->assertStringContainsString('id="tenant-backup-tenant-kmpbackup-1-recovery-key"', $tenantBody);
         $this->assertStringContainsString('id="tenant-backup-tenant-kmpbackup-1-delete"', $tenantBody);
@@ -1440,6 +1580,7 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
 
         $this->assertResponseOk();
         $this->assertResponseContains('Secret fields must contain a secret reference name');
+        $this->assertResponseNotContains('plaintext:new-secret-value');
         $stored = (string)$this->platform()
             ->execute('SELECT tenant_config FROM tenants WHERE slug = ?', ['example'])
             ->fetchColumn(0);
@@ -1637,6 +1778,7 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
     {
         ConnectionManager::get('platform')->execute('CREATE TABLE security_rate_limits (bucket_key VARCHAR(64) PRIMARY KEY, attempts INT, expires_at BIGINT)');
         $connection = $this->platform();
+        $connection->execute('CREATE TABLE platform_settings (key TEXT PRIMARY KEY, value TEXT)');
         $connection->execute(
             'CREATE TABLE platform_users ( auth_version VARCHAR(64) DEFAULT "initial", last_accepted_totp_counter BIGINT NULL,
                 id TEXT PRIMARY KEY,
@@ -1861,7 +2003,7 @@ class PlatformAdminPortalTest extends HttpIntegrationTestCase
             'created_at' => $now,
         ]);
         $connection->insert('platform_jobs', [
-            'id' => 'job-1',
+            'id' => '09a30b36-973c-4dd6-9171-171e6a68b0ee',
             'tenant_id' => 'tenant-1',
             'job_type' => 'tenant_backup',
             'status' => 'failed',

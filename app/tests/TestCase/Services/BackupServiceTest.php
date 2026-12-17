@@ -7,6 +7,7 @@ use App\Services\BackupService;
 use Cake\Database\Driver\Postgres;
 use Cake\Database\Schema\TableSchema;
 use Cake\Datasource\ConnectionManager;
+use Cake\Datasource\FactoryLocator;
 use Cake\TestSuite\TestCase;
 use InvalidArgumentException;
 use ReflectionMethod;
@@ -21,6 +22,42 @@ class BackupServiceTest extends TestCase
     {
         ConnectionManager::drop('backup_scope_test');
         parent::tearDown();
+    }
+
+    public function testRestoreScopesDefaultAndCachedTablesEvenWhenReconciliationFails(): void
+    {
+        ConnectionManager::setConfig('backup_scope_test', ConnectionManager::getConfig('test'));
+        $target = ConnectionManager::get('backup_scope_test');
+        $original = ConnectionManager::get('default');
+        $aliases = ConnectionManager::aliases();
+        $locator = FactoryLocator::get('Table');
+        $members = $locator->get('Members');
+        $service = new BackupService('backup_scope_test');
+        $scope = new ReflectionMethod(BackupService::class, 'withRestoreConnection');
+        $check = function () use ($target, $members): array {
+            $table = FactoryLocator::get('Table')->get('Members');
+            $this->assertNotSame($members, $table);
+            $this->assertSame($target, ConnectionManager::get('default'));
+            $this->assertSame($target, $table->getConnection());
+
+            return ['checked' => 1];
+        };
+
+        $this->assertSame(['checked' => 1], $scope->invoke($service, $check));
+        $this->assertSame($original, ConnectionManager::get('default'));
+        $this->assertSame($locator, FactoryLocator::get('Table'));
+        try {
+            $scope->invoke($service, static function () use ($check): never {
+                $check();
+                throw new RuntimeException('Reconciliation failed');
+            });
+            $this->fail('Expected a restore failure.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('Reconciliation failed', $e->getMessage());
+        }
+        $this->assertSame($aliases, ConnectionManager::aliases());
+        $this->assertSame($original, ConnectionManager::get('default'));
+        $this->assertSame($members, FactoryLocator::get('Table')->get('Members'));
     }
 
     public function testExportCanTargetNonDefaultConnection(): void
@@ -122,6 +159,25 @@ class BackupServiceTest extends TestCase
         $this->assertSame($rows, $payload['meta']['row_count']);
         $this->assertSame($rows, $archive['meta']['row_count']);
         $this->assertGreaterThan(0, $rows);
+    }
+
+    public function testValidationRejectsAnIncompleteArchiveBeforeRestore(): void
+    {
+        $service = new BackupService('backup_scope_test');
+        foreach ([['tables' => ['users', 'roles']], ['table_count' => 2], ['row_count' => 10]] as $inventory) {
+            $archive = gzencode(json_encode([
+                'meta' => ['version' => 2] + $inventory,
+                'schema' => [],
+                'tables' => ['users' => [['id' => 1]]],
+            ], JSON_THROW_ON_ERROR));
+            $this->assertNotFalse($archive);
+            try {
+                $service->validateLogicalArchive($archive);
+                $this->fail('An incomplete backup passed validation.');
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString('match its data', $e->getMessage());
+            }
+        }
     }
 
     public function testHeaderValidationAcceptsArchiveExpandedBeyondPrefixLimit(): void

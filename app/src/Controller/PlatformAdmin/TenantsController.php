@@ -51,14 +51,14 @@ class TenantsController extends PlatformAdminAppController
     public function index(): void
     {
         try {
-            $fleet = (new PlatformFleetHealthService($this->platform()))->snapshot(null, 500);
-            $tenants = $fleet['tenants'];
+            $directory = (new PlatformFleetHealthService($this->platform()))
+                ->directory($this->request->getQueryParams());
         } catch (Throwable $exception) {
-            Log::warning(sprintf('Platform tenant fleet list failed: %s', $exception::class));
-            $tenants = [];
+            Log::warning(sprintf('Platform tenant directory failed: %s', $exception::class));
+            $directory = null;
         }
 
-        $this->set(compact('tenants'));
+        $this->set(compact('directory'));
     }
 
     /**
@@ -76,7 +76,7 @@ class TenantsController extends PlatformAdminAppController
         if ($this->request->is('post')) {
             try {
                 $tenantData = $this->tenantDataFromRequest($this->request->getData());
-                $initialSuperUserEmail = $this->initialSuperUserEmailFromRequest($this->request->getData(), true);
+                $initialSuperUserEmail = $this->initialSuperUserEmailFromRequest($this->request->getData());
                 $newConfig = $schema->buildFromFormData($this->configFormData($this->request->getData()));
                 unset($newConfig['training']);
                 if (filter_var($this->request->getData('training_tenant'), FILTER_VALIDATE_BOOL)) {
@@ -88,32 +88,25 @@ class TenantsController extends PlatformAdminAppController
                         'Email delivery cannot be disabled while onboarding the initial tenant super user.',
                     );
                 }
+                $this->assertRegistrationAvailable($tenantData);
                 $this->authorizeEmailConfigChange((string)$tenantData['slug'], [], $newConfig);
-                $tenant = $this->createTenant($tenantData, $newConfig);
-                $job = $this->enqueueTenantProvisioningJob(
-                    $tenant,
-                    $tenantData,
-                    $newConfig,
-                    $initialSuperUserEmail,
-                );
+                $job = $this->createTenant($tenantData, $newConfig, $initialSuperUserEmail);
                 $this->Flash->success(__('Tenant provisioning has been queued: {0}', $job['id']));
 
                 return $this->redirect([
                     'prefix' => 'PlatformAdmin',
                     'controller' => 'Tenants',
                     'action' => 'view',
-                    $tenant['slug'],
+                    $tenantData['slug'],
                 ]);
             } catch (InvalidArgumentException $exception) {
                 $errors[] = $exception->getMessage();
-                $this->Flash->error(__($exception->getMessage()));
             } catch (Throwable $exception) {
-                Log::error('Unable to create tenant: ' . $exception->getMessage());
+                Log::error('Unable to create tenant: ' . $exception::class);
                 $errors[] = 'Tenant could not be created.';
-                $this->Flash->error(__('Tenant could not be created.'));
             }
-            $tenantForm = array_merge($tenantForm, $this->request->getData());
-            $formData = array_merge($formData, $this->request->getData());
+            $tenantForm = array_replace($tenantForm, array_intersect_key($this->request->getData(), $tenantForm));
+            $formData = $this->configDraft($schema, $formData, (string)$tenantForm['slug']);
         }
 
         $this->set(compact('tenantForm', 'formData', 'errors'));
@@ -135,25 +128,23 @@ class TenantsController extends PlatformAdminAppController
         $schema = new TenantConfigSchema();
         $tenantConfig = isset($tenant['tenant_config']) ? (string)$tenant['tenant_config'] : null;
         $safeConfig = $schema->safeConfigFromJson($tenantConfig);
-        $formData = $schema->toFormData($safeConfig);
         $tenantForm = $this->tenantFormFromRow($tenant);
         $errors = [];
 
         if ($this->request->is(['post', 'put', 'patch'])) {
             try {
-                $tenantData = $this->tenantDataFromRequest(
-                    $this->request->getData(),
-                    (string)$tenant['slug'],
-                    (string)$tenant['status'],
-                );
-                $tenantData['db_server'] = (string)$tenant['db_server'];
-                $tenantData['db_name'] = (string)$tenant['db_name'];
-                $tenantData['db_role'] = (string)$tenant['db_role'];
-                $newConfig = $this->keepTrainingMarker(
-                    $tenant,
-                    $schema->buildFromFormData($this->configFormData($this->request->getData())),
-                );
-                $this->authorizeEmailConfigChange((string)$tenant['slug'], $safeConfig, $newConfig);
+                $data = $this->request->getData();
+                $tenantData = $this->registryFields($data);
+                $this->assertHostAvailable($tenantData['primary_host'], (string)$tenant['id']);
+                // Older combined forms still require the same validation and email step-up.
+                $newConfig = null;
+                if (array_intersect_key($data, $this->configFormData([])) !== []) {
+                    $newConfig = $this->keepTrainingMarker(
+                        $tenant,
+                        $schema->buildFromFormData($this->configFormData($data)),
+                    );
+                    $this->authorizeEmailConfigChange((string)$tenant['slug'], $safeConfig, $newConfig);
+                }
                 $this->updateTenant($tenant, $tenantData, $safeConfig, $newConfig);
                 $this->Flash->success(__('Tenant has been updated.'));
 
@@ -165,17 +156,15 @@ class TenantsController extends PlatformAdminAppController
                 ]);
             } catch (InvalidArgumentException $exception) {
                 $errors[] = $exception->getMessage();
-                $this->Flash->error(__($exception->getMessage()));
             } catch (Throwable $exception) {
-                Log::error('Unable to update tenant: ' . $exception->getMessage());
+                Log::error('Unable to update tenant: ' . $exception::class);
                 $errors[] = 'Tenant could not be updated.';
-                $this->Flash->error(__('Tenant could not be updated.'));
             }
-            $tenantForm = array_merge($tenantForm, $this->request->getData());
-            $formData = array_merge($formData, $this->request->getData());
+            $tenantForm = array_replace($tenantForm, array_intersect_key($data, $tenantForm));
+            $tenantForm['slug'] = $tenant['slug'];
         }
 
-        $this->set(compact('tenant', 'tenantForm', 'formData', 'errors'));
+        $this->set(compact('tenant', 'tenantForm', 'errors'));
     }
 
     /**
@@ -195,22 +184,28 @@ class TenantsController extends PlatformAdminAppController
             throw new NotFoundException('Tenant was not found.');
         }
 
-        $provisioningJob = $this->latestTenantJob(
-            (string)$tenant['id'],
-            PlatformJobRunner::JOB_TENANT_PROVISION,
-        );
+        $id = (string)$tenant['id'];
+        $checks = (new PlatformFleetHealthService($this->platform()))->tenantSnapshot($id);
+        $metrics = $checks['tenants'][0] ?? throw new NotFoundException('Tenant was not found.');
+        $provisioningJob = $checks['jobs_available']
+            ? $this->latestTenantJob($id, PlatformJobRunner::JOB_TENANT_PROVISION)
+            : null;
+        $lifecycle = new TenantLifecycleService($this->platform());
         $this->set([
             'tenant' => $tenant,
             'hosts' => $this->tenantHosts((string)$tenant['id']),
-            'jobs' => $this->tenantJobs((string)$tenant['id']),
-            'backups' => $this->tenantBackups((string)$tenant['id']),
+            'jobs' => $checks['jobs_available'] ? $this->tenantJobs($id) : null,
+            'backups' => $checks['backups_available'] ? $this->tenantBackups($id) : null,
+            'lifecycleBlocked' => !$checks['jobs_available'] || $lifecycle->hasActiveLifecycleJobs($id),
+            'reactivationBlock' => $lifecycle->reactivationBlock($tenant),
+            'backupWindow' => $checks['backup_window'],
             'provisioningJob' => $provisioningJob,
             'provisioningEvents' => $provisioningJob === null
                 ? []
                 : $this->jobEvents((string)$provisioningJob['id']),
-            'metrics' => $this->tenantMetrics((string)$tenant['id']),
-            'metricRoutes' => $this->tenantMetricRoutes((string)$tenant['id']),
-            'metricHours' => $this->tenantMetricHours((string)$tenant['id']),
+            'metrics' => $metrics,
+            'metricRoutes' => $metrics['available'] ? $this->tenantMetricRoutes($id) : [],
+            'metricHours' => $metrics['available'] ? $this->tenantMetricHours($id) : [],
             'lifecycleNonce' => Text::uuid(),
         ]);
     }
@@ -253,7 +248,7 @@ class TenantsController extends PlatformAdminAppController
         }
 
         $jobs = $this->platform()->execute(
-            'SELECT id, job_type, status, parameters, created_at, started_at, finished_at,
+            'SELECT id, job_type, status, created_at, started_at, finished_at,
                     CASE WHEN last_error IS NULL OR last_error = :empty THEN 0 ELSE 1 END AS has_error
                FROM platform_jobs
               WHERE tenant_id = :tenantId
@@ -267,14 +262,19 @@ class TenantsController extends PlatformAdminAppController
                 'empty' => '',
             ],
         )->fetchAll('assoc');
-        $backups = $this->tenantBackups((string)$tenant['id']);
+        $backupCount = (int)$this->platform()->execute(
+            'SELECT COUNT(*) FROM tenant_backups WHERE tenant_id = :id',
+            ['id' => $tenant['id']],
+        )->fetchColumn(0);
+        $pages = max(1, (int)ceil($backupCount / 20));
+        $page = max(1, min($pages, (int)$this->request->getQuery('page', 1)));
+        $backups = $this->tenantBackups((string)$tenant['id'], $page);
+        $this->set(compact('page', 'pages'));
         $restoreTargets = $this->platform()->execute(
             "SELECT slug, display_name, status
                FROM tenants
-              WHERE status = 'suspended' OR slug = :slug
-           ORDER BY slug ASC
-              LIMIT 200",
-            ['slug' => (string)$tenant['slug']],
+              WHERE status = 'suspended'
+           ORDER BY slug ASC",
         )->fetchAll('assoc');
         $defaultRetentionDays = $this->backupPolicyRetentionDays();
         $nonce = Text::uuid();
@@ -684,8 +684,7 @@ class TenantsController extends PlatformAdminAppController
                 ]);
             } catch (InvalidArgumentException $exception) {
                 $errors[] = $exception->getMessage();
-                $formData = array_merge($formData, $this->request->getData());
-                $this->Flash->error(__($exception->getMessage()));
+                $formData = $this->configDraft($schema, $formData, $slug);
             }
         }
 
@@ -840,13 +839,8 @@ class TenantsController extends PlatformAdminAppController
         return [
             'slug' => (string)($tenant['slug'] ?? ''),
             'display_name' => (string)($tenant['display_name'] ?? ''),
-            'status' => (string)($tenant['status'] ?? 'provisioning'),
             'region' => (string)($tenant['region'] ?? 'us'),
             'primary_host' => (string)($tenant['primary_host'] ?? ''),
-            'initial_super_user_email' => '',
-            'db_server' => (string)($tenant['db_server'] ?? ''),
-            'db_name' => (string)($tenant['db_name'] ?? ''),
-            'db_role' => (string)($tenant['db_role'] ?? ''),
         ];
     }
 
@@ -854,24 +848,11 @@ class TenantsController extends PlatformAdminAppController
      * @param array<string, mixed> $data
      * @return array<string, mixed>
      */
-    private function tenantDataFromRequest(
-        array $data,
-        ?string $existingSlug = null,
-        ?string $currentStatus = null,
-    ): array {
-        $slug = $existingSlug ?? strtolower(trim((string)($data['slug'] ?? '')));
-        $this->assertValidSlug($slug);
-        if (in_array($slug, ['admin', 'api', 'assets', 'backups', 'objects', 'platform', 'work'], true)) {
-            throw new InvalidArgumentException('Tenant slug is reserved.');
-        }
-
+    private function registryFields(array $data): array
+    {
         $displayName = trim((string)($data['display_name'] ?? ''));
         if ($displayName === '' || mb_strlen($displayName) > 120) {
             throw new InvalidArgumentException('Tenant display name is required and must be 120 characters or fewer.');
-        }
-        $status = $existingSlug === null ? 'provisioning' : (string)$currentStatus;
-        if (!in_array($status, ['provisioning', 'active', 'suspended', 'archived'], true)) {
-            throw new InvalidArgumentException('Tenant status must be provisioning, active, suspended, or archived.');
         }
         $region = trim((string)($data['region'] ?? 'us'));
         if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/', $region)) {
@@ -881,7 +862,22 @@ class TenantsController extends PlatformAdminAppController
         if ($host === '' || !preg_match('/^[a-z0-9.-]{3,255}$/', $host) || str_contains($host, '..')) {
             throw new InvalidArgumentException('Tenant primary host must be a valid hostname.');
         }
-        $this->initialSuperUserEmailFromRequest($data, $existingSlug === null);
+
+        return ['display_name' => $displayName, 'region' => strtolower($region), 'primary_host' => $host];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function tenantDataFromRequest(array $data): array
+    {
+        $slug = strtolower(trim((string)($data['slug'] ?? '')));
+        $this->assertValidSlug($slug);
+        if (in_array($slug, ['add', 'admin', 'api', 'assets', 'backups', 'objects', 'platform', 'work'], true)) {
+            throw new InvalidArgumentException('Tenant slug is reserved.');
+        }
+        $registry = $this->registryFields($data);
         $dbServer = trim((string)($data['db_server'] ?? ''));
         if ($dbServer === '' || mb_strlen($dbServer) > 255) {
             throw new InvalidArgumentException('Tenant database server is required.');
@@ -893,12 +889,9 @@ class TenantsController extends PlatformAdminAppController
         $this->assertValidIdentifier($dbName, 'database name');
         $this->assertValidIdentifier($dbRole, 'database role');
 
-        return [
+        return $registry + [
             'slug' => $slug,
-            'display_name' => $displayName,
-            'status' => $status,
-            'region' => strtolower($region),
-            'primary_host' => $host,
+            'status' => 'provisioning',
             'db_server' => $dbServer,
             'db_name' => $dbName,
             'db_role' => $dbRole,
@@ -906,16 +899,70 @@ class TenantsController extends PlatformAdminAppController
     }
 
     /**
+     * Report conflicts before consuming an authenticator code or provisioning secrets.
+     * Database uniqueness constraints still protect concurrent registrations.
+     *
+     * @param array<string, mixed> $tenant
+     */
+    private function assertRegistrationAvailable(array $tenant): void
+    {
+        $duplicates = $this->platform()->execute(
+            'SELECT slug FROM tenants WHERE slug = :slug OR db_name = :db',
+            ['slug' => $tenant['slug'], 'db' => $tenant['db_name']],
+        )->fetchAll('assoc');
+        if ($duplicates) {
+            throw new InvalidArgumentException(in_array($tenant['slug'], array_column($duplicates, 'slug'), true)
+                ? 'This tenant slug is already registered. Choose another slug.'
+                : 'This database name is already in use. Choose another database name.');
+        }
+        $this->assertHostAvailable($tenant['primary_host']);
+    }
+
+    /**
+     * Allow a tenant to keep its current primary host.
+     */
+    private function assertHostAvailable(string $host, ?string $tenantId = null): void
+    {
+        $existing = $this->platform()->execute(
+            'SELECT tenant_id, is_primary FROM tenant_hosts WHERE host_normalized = :host',
+            ['host' => $host],
+        )->fetch('assoc');
+        if ($existing && ($existing['tenant_id'] !== $tenantId || !$existing['is_primary'])) {
+            throw new InvalidArgumentException('This host is already registered. Choose another primary host.');
+        }
+    }
+
+    /**
+     * Redisplay validated settings after a failed submission without echoing rejected credentials.
+     *
+     * @param array<string, string> $original
+     * @return array<string, string>
+     */
+    private function configDraft(TenantConfigSchema $schema, array $original, string $slug): array
+    {
+        $submitted = array_intersect_key($this->request->getData(), $original);
+        try {
+            $draft = $schema->buildFromFormData($submitted);
+            (new TenantMailConfigGuard())->assertAllowed($slug, $draft['email'] ?? []);
+
+            return $schema->toFormData($draft);
+        } catch (InvalidArgumentException) {
+            return array_replace($original, array_filter(
+                $submitted,
+                static fn(string $key): bool => $key === 'email_mode' || str_starts_with($key, 'module_'),
+                ARRAY_FILTER_USE_KEY,
+            ));
+        }
+    }
+
+    /**
      * Validate and normalize the initial tenant super-user email.
      *
      * @param array<string, mixed> $data Request data
      */
-    private function initialSuperUserEmailFromRequest(array $data, bool $required): ?string
+    private function initialSuperUserEmailFromRequest(array $data): string
     {
         $email = strtolower(trim((string)($data['initial_super_user_email'] ?? '')));
-        if ($email === '' && !$required) {
-            return null;
-        }
         if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false || mb_strlen($email) > 50) {
             throw new InvalidArgumentException(
                 'Initial tenant super user email is required and must be a valid email address.',
@@ -952,9 +999,9 @@ class TenantsController extends PlatformAdminAppController
      * @param array<string, mixed> $config
      * @return array<string, mixed>
      */
-    private function createTenant(array $tenantData, array $config): array
+    private function createTenant(array $tenantData, array $config, string $initialSuperUserEmail): array
     {
-        $now = (new DateTime('now'))->format('Y-m-d H:i:s');
+        $now = DateTime::now('UTC')->format('Y-m-d H:i:s');
         $this->ensureTenantSecrets((string)$tenantData['slug']);
         $tenant = $tenantData + [
             'id' => Text::uuid(),
@@ -967,14 +1014,24 @@ class TenantsController extends PlatformAdminAppController
             'modified_at' => $now,
         ];
 
-        $this->platform()->transactional(function () use ($tenant, $tenantData, $config, $now): void {
+        // Do not leave an unusable registry entry behind if the queue or audit write fails.
+        return $this->platform()->transactional(function () use (
+            $tenant,
+            $tenantData,
+            $config,
+            $now,
+            $initialSuperUserEmail,
+        ): array {
             $this->platform()->insert('tenants', $tenant);
             $this->upsertPrimaryHost((string)$tenant['id'], (string)$tenantData['primary_host'], $now);
             $this->auditTenantRegistryChange('tenant.created', $tenant, [], $tenantData, $config);
-        });
-        TenantHostResolver::clearCache();
+            $job = $this->enqueueTenantProvisioningJob($tenant, $tenantData, $config, $initialSuperUserEmail);
+            $this->platform()->afterCommit(static function (): void {
+                TenantHostResolver::clearCache();
+            });
 
-        return $tenant;
+            return $job;
+        });
     }
 
     /**
@@ -1053,45 +1110,42 @@ class TenantsController extends PlatformAdminAppController
      * @param array<string, mixed> $tenant
      * @param array<string, mixed> $tenantData
      * @param array<string, mixed> $oldConfig
-     * @param array<string, mixed> $newConfig
+     * @param array<string, mixed>|null $newConfig Null for a registry-only edit
      */
-    private function updateTenant(array $tenant, array $tenantData, array $oldConfig, array $newConfig): void
+    private function updateTenant(array $tenant, array $tenantData, array $oldConfig, ?array $newConfig): void
     {
-        $now = (new DateTime('now'))->format('Y-m-d H:i:s');
-        $activatedAt = $tenantData['status'] === 'active' ? ($tenant['activated_at'] ?? $now) : $tenant['activated_at'];
-        $suspendedAt = $tenantData['status'] === 'suspended' ? ($tenant['suspended_at'] ?? $now) : null;
-        $archivedAt = $tenantData['status'] === 'archived' ? ($tenant['archived_at'] ?? $now) : null;
-        // The dedicated configuration form owns module choices. Preserve the stored section
-        // even if another config field cannot be represented in the sanitized audit view.
-        $storedConfig = json_decode((string)($tenant['tenant_config'] ?? ''), true);
-        $storedModules = is_array($storedConfig['modules'] ?? null) ? ['modules' => $storedConfig['modules']] : [];
-        $configToStore = $newConfig + $storedModules;
-        $update = $tenantData + [
-            'tenant_config' => $this->encodeConfig($configToStore),
-            'activated_at' => $activatedAt,
-            'suspended_at' => $suspendedAt,
-            'archived_at' => $archivedAt,
-            'modified_at' => $now,
-        ];
-        unset($update['slug']);
-        $newConfig += array_intersect_key($oldConfig, ['modules' => true]);
-
+        $now = DateTime::now('UTC')->format('Y-m-d H:i:s');
+        $update = array_intersect_key($tenantData, array_flip(['display_name', 'primary_host', 'region']));
+        $update['modified_at'] = $now;
         $this->platform()->transactional(function () use (
             $tenant,
-            $tenantData,
             $oldConfig,
             $newConfig,
-            $configToStore,
             $update,
             $now,
         ): void {
-            $configToStore = $this->keepLockedTrainingMarker((string)$tenant['id'], $configToStore);
-            $update['tenant_config'] = $this->encodeConfig($configToStore);
+            $registry = $update;
+            if ($newConfig !== null) {
+                $stored = json_decode((string)($tenant['tenant_config'] ?? ''), true);
+                if (is_array($stored['modules'] ?? null)) {
+                    $newConfig['modules'] = $stored['modules'];
+                }
+                $config = $this->keepLockedTrainingMarker((string)$tenant['id'], $newConfig);
+                $update['tenant_config'] = $this->encodeConfig($config);
+            }
             $this->updateTenantIfConfigUnchanged($tenant, $update);
-            $this->upsertPrimaryHost((string)$tenant['id'], (string)$tenantData['primary_host'], $now);
-            $this->auditTenantRegistryChange('tenant.updated', $tenant, $oldConfig, $tenantData, $newConfig);
+            $this->upsertPrimaryHost((string)$tenant['id'], (string)$update['primary_host'], $now);
+            $this->auditTenantRegistryChange(
+                'tenant.updated',
+                $tenant,
+                $oldConfig,
+                $registry,
+                $newConfig ?? $oldConfig,
+            );
+            $this->platform()->afterCommit(static function (): void {
+                TenantHostResolver::clearCache();
+            });
         });
-        TenantHostResolver::clearCache();
     }
 
     /**
@@ -1259,74 +1313,19 @@ class TenantsController extends PlatformAdminAppController
     /**
      * @return list<array<string, mixed>>
      */
-    private function tenantBackups(string $tenantId): array
+    private function tenantBackups(string $tenantId, int $page = 1): array
     {
         return $this->platform()->execute(
-            'SELECT id, backup_type, status, object_uri, object_size_bytes, encryption_algorithm,
+            'SELECT id, backup_type, status, object_size_bytes, encryption_algorithm,
+                    CASE WHEN object_uri IS NOT NULL AND object_uri <> :empty THEN 1 ELSE 0 END AS has_archive,
                     created_at, completed_at, retention_until
                FROM tenant_backups
               WHERE tenant_id = :tenantId
-           ORDER BY created_at DESC
-              LIMIT 20',
-            ['tenantId' => $tenantId],
+           ORDER BY created_at DESC, id DESC
+              LIMIT 20 OFFSET :offset',
+            ['tenantId' => $tenantId, 'empty' => '', 'offset' => ($page - 1) * 20],
+            ['offset' => 'integer'],
         )->fetchAll('assoc');
-    }
-
-    /**
-     * @return array<string, int|float|bool>
-     */
-    private function tenantMetrics(string $tenantId): array
-    {
-        $defaults = [
-            'available' => false,
-            'request_count' => 0,
-            'error_count' => 0,
-            'server_error_count' => 0,
-            'slow_request_count' => 0,
-            'average_duration_ms' => 0,
-            'duration_max_ms' => 0,
-            'error_rate' => 0.0,
-        ];
-        try {
-            $row = $this->platform()->execute(
-                'SELECT COALESCE(SUM(request_count), 0) AS request_count,
-                        COALESCE(SUM(error_count), 0) AS error_count,
-                        COALESCE(SUM(server_error_count), 0) AS server_error_count,
-                        COALESCE(SUM(slow_request_count), 0) AS slow_request_count,
-                        COALESCE(SUM(duration_total_ms), 0) AS duration_total_ms,
-                        COALESCE(MAX(duration_max_ms), 0) AS duration_max_ms
-                   FROM tenant_request_metrics_hourly
-                  WHERE tenant_id = :tenantId
-                    AND metric_hour >= :since',
-                [
-                    'tenantId' => $tenantId,
-                    'since' => gmdate('Y-m-d H:i:s', time() - 24 * 60 * 60),
-                ],
-            )->fetch('assoc');
-        } catch (Throwable $exception) {
-            Log::warning(sprintf('Tenant metric summary unavailable: %s', $exception::class));
-
-            return $defaults;
-        }
-        if (!is_array($row)) {
-            return $defaults;
-        }
-
-        $requests = (int)$row['request_count'];
-        $errors = (int)$row['error_count'];
-
-        return [
-            'available' => true,
-            'request_count' => $requests,
-            'error_count' => $errors,
-            'server_error_count' => (int)$row['server_error_count'],
-            'slow_request_count' => (int)$row['slow_request_count'],
-            'average_duration_ms' => $requests > 0
-                ? (int)round((int)$row['duration_total_ms'] / $requests)
-                : 0,
-            'duration_max_ms' => (int)$row['duration_max_ms'],
-            'error_rate' => $requests > 0 ? round($errors / $requests * 100, 2) : 0.0,
-        ];
     }
 
     /**
@@ -1344,13 +1343,14 @@ class TenantsController extends PlatformAdminAppController
                         MAX(duration_max_ms) AS duration_max_ms
                    FROM tenant_request_metrics_hourly
                   WHERE tenant_id = :tenantId
-                    AND metric_hour >= :since
+                    AND metric_hour BETWEEN :since AND :now
                GROUP BY route_name
                ORDER BY SUM(error_count) DESC, SUM(request_count) DESC
                   LIMIT 12',
                 [
                     'tenantId' => $tenantId,
-                    'since' => gmdate('Y-m-d H:i:s', time() - 24 * 60 * 60),
+                    'since' => gmdate('Y-m-d H:00:00', time() - 23 * 60 * 60),
+                    'now' => gmdate('Y-m-d H:i:s'),
                 ],
             )->fetchAll('assoc');
         } catch (Throwable) {
@@ -1372,12 +1372,13 @@ class TenantsController extends PlatformAdminAppController
                         SUM(duration_total_ms) AS duration_total_ms
                    FROM tenant_request_metrics_hourly
                   WHERE tenant_id = :tenantId
-                    AND metric_hour >= :since
+                    AND metric_hour BETWEEN :since AND :now
                GROUP BY metric_hour
                ORDER BY metric_hour ASC',
                 [
                     'tenantId' => $tenantId,
-                    'since' => gmdate('Y-m-d H:i:s', time() - 24 * 60 * 60),
+                    'since' => gmdate('Y-m-d H:00:00', time() - 23 * 60 * 60),
+                    'now' => gmdate('Y-m-d H:i:s'),
                 ],
             )->fetchAll('assoc');
         } catch (Throwable) {

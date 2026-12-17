@@ -86,7 +86,7 @@ class LogicalArchiveReaderTest extends TestCase
     public function testCorruptOrTruncatedArchivesFailWithTheDecompressError(): void
     {
         $compressed = (string)gzencode((string)json_encode($this->payload()));
-        foreach (['not gzip at all', substr($compressed, 0, (int)(strlen($compressed) / 2)), ''] as $input) {
+        foreach (['not gzip at all', substr($compressed, 0, (int)(strlen($compressed) / 2)), '', $compressed . 'x'] as $input) {
             try {
                 (new LogicalArchiveReader($input, 16))->scan();
                 $this->fail('Expected a decompress error.');
@@ -102,6 +102,11 @@ class LogicalArchiveReaderTest extends TestCase
             'not json',
             '{"meta":{"version":2},"tables":{"a":[{"id":1},]}}',
             '{"meta":{"version":2},"tables":{"a":[1]}}',
+            '{"meta":{"version":2},"tables":{"a":[[1,2]]}}',
+            '{"meta":{"version":2},"tables":{"a":null}}',
+            '{"meta":{"version":2},"tables":{"a":{"id":1}}}',
+            '{"meta":{"version":2},"tables":{"a":[]},"tables":{"b":[]}}',
+            '{"meta":{"version":2},"meta":{"version":1},"tables":{}}',
             '{"meta":{"version":2},"tables":{"a":[],"a":[]}}',
             '{"meta":{"version":2},"tables":"nope"}',
             '{"meta":{"version":2}} trailing',

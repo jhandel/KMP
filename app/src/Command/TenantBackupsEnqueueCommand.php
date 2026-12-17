@@ -15,11 +15,11 @@ use Cake\Console\ConsoleOptionParser;
 use Cake\Database\Connection;
 use Cake\Datasource\ConnectionManager;
 use Cake\I18n\DateTime;
+use Cron\CronExpression;
 use RuntimeException;
 
 /**
- * Enqueues managed tenant backups for every active tenant whose latest
- * completed backup is older than the global backup-policy cadence.
+ * Enqueues managed backups for active tenants due in the current policy window.
  *
  * This is the single scheduled entry point for tenant backup creation;
  * it runs from the `tenant-backup-fleet` platform schedule. It first fails
@@ -42,7 +42,11 @@ final class TenantBackupsEnqueueCommand extends Command
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         return parent::buildOptionParser($parser)
-            ->setDescription('Enqueue managed backups for active tenants that are due per the global backup policy.');
+            ->setDescription('Enqueue managed backups for active tenants that are due per the global backup policy.')
+            ->addOption('scheduled', [
+                'boolean' => true,
+                'help' => 'Check for a retained completion since the most recent scheduled tenant backup time.',
+            ]);
     }
 
     /**
@@ -69,13 +73,17 @@ final class TenantBackupsEnqueueCommand extends Command
         $policy = new PlatformBackupPolicyService($platform);
         $retentionDays = $policy->retentionDays();
         $now = DateTime::now('UTC');
-        $dueBefore = $now->subHours($policy->cadenceHours())->format('Y-m-d H:i:s');
+        // A backup finishes after the sweep starts. A rolling age check here can skip every other run.
+        $windowStart = $args->getOption('scheduled')
+            ? (new CronExpression($policy->cronExpression()))->getPreviousRunDate($now, 0, true, 'UTC')
+            : $now->subHours($policy->cadenceHours());
+        $dueBefore = $windowStart->format('Y-m-d H:i:s');
         $criticalBefore = $now->subHours($policy->criticalAfterHours())->format('Y-m-d H:i:s');
 
         $tenants = $platform->execute(
             "SELECT id, slug FROM tenants WHERE status = 'active' ORDER BY slug ASC",
         )->fetchAll('assoc');
-        $latestCompleted = $this->latestCompletedByTenant($platform);
+        $latestCompleted = $policy->latestRetainedCompletions($now);
         $enqueuer = new PlatformAdminJobEnqueuer($platform, new PlatformAuditService($platform));
 
         $enqueued = 0;
@@ -139,27 +147,5 @@ final class TenantBackupsEnqueueCommand extends Command
         ));
 
         return $failed + $blocked > 0 ? self::CODE_ERROR : self::CODE_SUCCESS;
-    }
-
-    /**
-     * Latest completed backup timestamp per tenant.
-     *
-     * @return array<string, string>
-     */
-    private function latestCompletedByTenant(Connection $platform): array
-    {
-        $rows = $platform->execute(
-            "SELECT tenant_id, MAX(completed_at) AS latest_completed_at
-               FROM tenant_backups
-              WHERE status = 'completed'
-           GROUP BY tenant_id",
-        )->fetchAll('assoc');
-
-        $latest = [];
-        foreach ($rows as $row) {
-            $latest[(string)$row['tenant_id']] = (string)$row['latest_completed_at'];
-        }
-
-        return $latest;
     }
 }

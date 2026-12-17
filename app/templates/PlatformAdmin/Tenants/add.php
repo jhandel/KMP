@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+use Cake\Utility\Text;
+
 /**
  * @var \App\View\AppView $this
  * @var array<string, string> $tenantForm
@@ -12,7 +14,7 @@ $this->assign('title', __('Create Tenant'));
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
     <div>
         <h1 class="h2 mb-1"><?= __('Create Tenant') ?></h1>
-        <p class="text-muted mb-0"><?= __('Create the platform registry and queue full database provisioning and migrations.') ?></p>
+        <p class="text-muted mb-0"><?= __('The tenant becomes active after database setup and verification.') ?></p>
     </div>
     <?= $this->Html->link(
         __('Back to tenants'),
@@ -35,7 +37,7 @@ $this->assign('title', __('Create Tenant'));
 <?= $this->Form->create(null, [
     'url' => ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'add'],
 ]) ?>
-<?= $this->Form->hidden('nonce', ['value' => Cake\Utility\Text::uuid()]) ?>
+<?= $this->Form->hidden('nonce', ['value' => Text::uuid()]) ?>
 <?= $this->element('PlatformAdmin/tenant_form', [
     'tenantForm' => $tenantForm,
     'formData' => $formData,

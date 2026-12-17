@@ -15,6 +15,7 @@ use App\Services\Platform\PlatformJobRunner;
 use Cake\Core\Configure;
 use Cake\Http\Exception\BadRequestException;
 use Cake\Http\Exception\NotFoundException;
+use Cake\Log\Log;
 use Cake\Utility\Text;
 use RuntimeException;
 use Throwable;
@@ -172,7 +173,7 @@ class OperationsController extends PlatformAdminAppController
     {
         $tenantBackups = $this->safeRows(
             'SELECT b.id, b.backup_type, b.status, b.object_size_bytes, b.created_at,
-                    b.completed_at, b.retention_until, b.error_summary, b.encryption_algorithm,
+                    b.completed_at, b.retention_until, CASE WHEN b.error_summary IS NULL THEN 0 ELSE 1 END AS has_error,
                     t.slug AS tenant_slug
                FROM tenant_backups b
                JOIN tenants t ON t.id = b.tenant_id
@@ -180,14 +181,15 @@ class OperationsController extends PlatformAdminAppController
               LIMIT 100',
         );
         $platformBackups = $this->safeRows(
-            'SELECT id, backup_type, status, connection_name, database_name, object_size_bytes,
-                   object_uri, created_at, completed_at, retention_until, error_summary, encryption_algorithm
+            'SELECT id, backup_type, status, object_size_bytes, created_at, completed_at, retention_until,
+                   CASE WHEN object_uri IS NOT NULL AND LENGTH(object_uri) > 0 THEN 1 ELSE 0 END AS has_archive,
+                   CASE WHEN error_summary IS NULL THEN 0 ELSE 1 END AS has_error, encryption_algorithm
                FROM platform_database_backups
            ORDER BY created_at DESC
               LIMIT 50',
         );
         $tenants = $this->safeRows(
-            'SELECT slug, display_name, status FROM tenants ORDER BY display_name ASC, slug ASC LIMIT 200',
+            'SELECT slug, display_name, status FROM tenants ORDER BY display_name ASC, slug ASC',
         );
         try {
             $policy = new PlatformBackupPolicyService($this->platform());
@@ -397,7 +399,10 @@ class OperationsController extends PlatformAdminAppController
     {
         try {
             return $this->platform()->execute($sql, $params)->fetchAll('assoc');
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            Log::warning(sprintf('Platform operation history unavailable: %s', $exception::class));
+            $this->Flash->error(__('Some operational records could not be loaded. Results may be incomplete.'));
+
             return [];
         }
     }

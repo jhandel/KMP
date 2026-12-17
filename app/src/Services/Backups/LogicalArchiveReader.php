@@ -113,6 +113,7 @@ final class LogicalArchiveReader
         $this->start();
         $this->expect('{');
         $first = true;
+        $seen = [];
         while (true) {
             if ($this->peek() === '}') {
                 $this->pos++;
@@ -123,6 +124,10 @@ final class LogicalArchiveReader
             }
             $first = false;
             $key = $this->readString();
+            if (isset($seen[$key])) {
+                throw new RuntimeException(self::STRUCTURE_ERROR);
+            }
+            $seen[$key] = true;
             $this->expect(':');
             if ($key === 'tables') {
                 yield ['tables'];
@@ -135,7 +140,10 @@ final class LogicalArchiveReader
         if ($this->peek() !== null) {
             throw new RuntimeException(self::STRUCTURE_ERROR);
         }
-        if (inflate_get_status($this->inflate) !== ZLIB_STREAM_END) {
+        if (
+            inflate_get_status($this->inflate) !== ZLIB_STREAM_END
+            || inflate_get_read_len($this->inflate) !== strlen($this->compressed)
+        ) {
             throw new RuntimeException(self::DECOMPRESS_ERROR);
         }
     }
@@ -184,10 +192,8 @@ final class LogicalArchiveReader
     private function tableRows(): Generator
     {
         if ($this->peek() !== '[') {
-            // A table whose value is not a list restores no rows.
-            $this->readValueRaw();
-
-            return;
+            // Treating malformed data as an empty table would discard its rows on restore.
+            throw new RuntimeException(self::STRUCTURE_ERROR);
         }
         $this->pos++;
         $first = true;
@@ -201,6 +207,9 @@ final class LogicalArchiveReader
                 $this->expect(',');
             }
             $first = false;
+            if ($this->peek() !== '{') {
+                throw new RuntimeException(self::STRUCTURE_ERROR);
+            }
             $row = $this->decode($this->readValueRaw());
             if (!is_array($row)) {
                 throw new RuntimeException(self::STRUCTURE_ERROR);

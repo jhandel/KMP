@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 namespace App\Services\Platform;
 
+use Cake\Core\Configure;
 use Cake\Database\Connection;
 use Cake\Log\Log;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Throwable;
 
 /**
@@ -14,8 +16,7 @@ use Throwable;
  */
 final class PlatformFleetHealthService
 {
-    private int $backupWarningHours = 24;
-    private int $backupCriticalHours = 72;
+    private const JOB_REVIEW_MINUTES = 60;
 
     /**
      * Constructor.
@@ -29,32 +30,96 @@ final class PlatformFleetHealthService
     /**
      * @return array<string, mixed>
      */
-    public function snapshot(DateTimeInterface|string|null $now = null, int $tenantLimit = 500): array
+    public function snapshot(DateTimeInterface|string|null $now = null): array
     {
-        $this->loadBackupThresholds();
         $now = $this->dateTime($now);
-        $since = $now->modify('-24 hours')->format('Y-m-d H:i:s');
-        $tenants = $this->tenantRows(max(1, min(1000, $tenantLimit)));
-        try {
-            $metrics = $this->metricsByTenant($since);
-            $telemetryAvailable = true;
-        } catch (Throwable $exception) {
-            Log::warning(sprintf('Fleet telemetry query failed: %s', $exception::class));
-            $metrics = [];
-            $telemetryAvailable = false;
+
+        return $this->tenantSnapshot(null, $now) + [
+            'operation_issues' => $this->optionalRows(fn() => $this->operationIssues($now), 'jobs'),
+            'schedule_issues' => $this->optionalRows(fn() => $this->scheduleIssues($now), 'schedules'),
+            'platform_backup' => $this->optionalRows(fn() => $this->latestPlatformBackup(), 'platform backup'),
+        ];
+    }
+
+    /**
+     * Filter the complete registry before paging so even the last tenant is reachable.
+     *
+     * @param array<string, mixed> $query Directory query parameters
+     * @return array<string, mixed>
+     */
+    public function directory(array $query): array
+    {
+        $fleet = $this->tenantSnapshot();
+        $search = is_string($query['q'] ?? null) ? mb_substr(trim($query['q']), 0, 255) : '';
+        $status = is_string($query['status'] ?? null) ? $query['status'] : '';
+        $health = is_string($query['health'] ?? null) ? $query['health'] : '';
+        $sort = ($query['sort'] ?? '') === 'health' ? 'health' : 'name';
+        $filtered = [];
+        foreach ($fleet['tenants'] as $row) {
+            if ($status !== '' && $row['status'] !== $status) {
+                continue;
+            }
+            if ($health === 'attention') {
+                if (!in_array($row['risk_level'], ['warning', 'critical'], true)) {
+                    continue;
+                }
+            } elseif ($health !== '' && $row['risk_level'] !== $health) {
+                continue;
+            }
+            $fields = [$row['display_name'], $row['slug'], $row['primary_host'], $row['region']];
+            if ($search === '' || mb_stripos(implode(' ', $fields), $search) !== false) {
+                $filtered[] = $row;
+            }
         }
-        $backups = $this->latestBackupsByTenant();
-        $activeJobs = $this->activeJobsByTenant($now->modify('-15 minutes')->format('Y-m-d H:i:s'));
+        if ($sort === 'name') {
+            usort($filtered, static fn(array $a, array $b): int => strcasecmp($a['display_name'], $b['display_name'])
+                ?: strcmp($a['slug'], $b['slug']));
+        }
+        $total = count($filtered);
+        $pages = max(1, (int)ceil($total / 25));
+        $page = max(1, min($pages, (int)($query['page'] ?? 1)));
+
+        return [
+            'filters' => ['q' => $search, 'status' => $status, 'health' => $health, 'sort' => $sort],
+            'page' => $page,
+            'pages' => $pages,
+            'total' => $total,
+            'tenants' => array_slice($filtered, ($page - 1) * 25, 25),
+        ] + $fleet;
+    }
+
+    /**
+     * Keep the directory and individual tenant checks independent of platform-wide diagnostics.
+     *
+     * @return array<string, mixed>
+     */
+    public function tenantSnapshot(?string $tenantId = null, DateTimeInterface|string|null $now = null): array
+    {
+        $now = $this->dateTime($now);
+        $tenants = $this->tenantRows($tenantId);
+        $metrics = Configure::read('Platform.telemetry.enabled', true)
+            ? $this->optionalRows(fn() => $this->metricsByTenant($now, $tenantId), 'traffic')
+            : null;
+        $policy = $this->backupPolicy ?? new PlatformBackupPolicyService($this->connection);
+        $thresholds = $this->optionalRows(fn() => [
+            'warning' => $policy->warningAfterHours(),
+            'critical' => $policy->criticalAfterHours(),
+        ], 'backup policy');
+        $backups = $this->optionalRows(fn() => $policy->latestRetainedCompletions($now, $tenantId), 'backups');
+        $activeJobs = $this->optionalRows(fn() => $this->activeJobsByTenant($now, $tenantId), 'active jobs');
         $tenantHealth = [];
 
         foreach ($tenants as $tenant) {
-            $tenantId = (string)$tenant['id'];
+            $id = (string)$tenant['id'];
             $tenantHealth[] = $this->tenantHealth(
                 $tenant,
-                $metrics[$tenantId] ?? [],
-                $backups[$tenantId] ?? null,
-                $activeJobs[$tenantId] ?? null,
+                $metrics[$id] ?? [],
+                $backups[$id] ?? null,
+                $activeJobs[$id] ?? null,
                 $now,
+                $backups === null ? null : $thresholds,
+                $metrics !== null,
+                $activeJobs !== null,
             );
         }
         usort($tenantHealth, fn(array $left, array $right): int => $this->riskWeight($right['risk_level'])
@@ -65,6 +130,7 @@ final class PlatformFleetHealthService
         $summary = [
             'tenant_count' => count($tenantHealth),
             'active_tenants' => 0,
+            'unknown_tenants' => 0,
             'attention_tenants' => 0,
             'critical_tenants' => 0,
             'fresh_backups' => 0,
@@ -80,6 +146,7 @@ final class PlatformFleetHealthService
             $statusCounts[$status] = ($statusCounts[$status] ?? 0) + 1;
             $summary['active_tenants'] += $status === 'active' ? 1 : 0;
             $summary['attention_tenants'] += in_array($tenant['risk_level'], ['warning', 'critical'], true) ? 1 : 0;
+            $summary['unknown_tenants'] += $tenant['risk_level'] === 'unknown' ? 1 : 0;
             $summary['critical_tenants'] += $tenant['risk_level'] === 'critical' ? 1 : 0;
             $summary['fresh_backups'] += !empty($tenant['backup_fresh']) ? 1 : 0;
             $summary['requests_24h'] += (int)$tenant['request_count'];
@@ -98,42 +165,56 @@ final class PlatformFleetHealthService
         $summary['average_duration_ms_24h'] = $summary['requests_24h'] > 0
             ? (int)round($summary['duration_total_ms_24h'] / $summary['requests_24h'])
             : 0;
-        $summary['backup_coverage_percent'] = $summary['active_tenants'] > 0
+        $summary['backup_coverage_percent'] = $backups !== null && $thresholds !== null
+            && $summary['active_tenants'] > 0
             ? round($summary['fresh_backups'] / $summary['active_tenants'] * 100, 1)
-            : 100.0;
+            : null;
 
         return [
             'generated_at' => $now->format('Y-m-d H:i:s'),
-            'telemetry_available' => $telemetryAvailable,
+            'telemetry_available' => $metrics !== null,
+            'jobs_available' => $activeJobs !== null,
+            'backups_available' => $backups !== null,
+            'backup_window' => $backups === null ? null : ($thresholds['warning'] ?? null),
             'summary' => $summary,
             'status_counts' => $statusCounts,
             'tenants' => $tenantHealth,
-            'operation_issues' => $this->operationIssues($now),
-            'schedule_issues' => $this->scheduleIssues($now),
-            'platform_backup' => $this->latestPlatformBackup(),
         ];
     }
 
     /**
      * @return list<array<string, mixed>>
      */
-    private function tenantRows(int $limit): array
+    private function tenantRows(?string $tenantId): array
     {
         return $this->connection->execute(
-            'SELECT id, slug, display_name, status, region, primary_host, schema_version,
-                    created_at, activated_at
-               FROM tenants
-           ORDER BY display_name ASC, slug ASC
-              LIMIT :limit',
-            ['limit' => $limit],
-            ['limit' => 'integer'],
+            'SELECT id, slug, display_name, status, region, primary_host, schema_version, created_at, activated_at
+               FROM tenants' . ($tenantId === null ? '' : ' WHERE id = :id') . '
+           ORDER BY display_name ASC, slug ASC',
+            $tenantId === null ? [] : ['id' => $tenantId],
         )->fetchAll('assoc');
+    }
+
+    /**
+     * A failed diagnostic must not hide the registry or imply a successful check.
+     *
+     * @return array|null
+     */
+    private function optionalRows(callable $read, string $label): ?array
+    {
+        try {
+            return $read();
+        } catch (Throwable $exception) {
+            Log::warning(sprintf('Platform %s unavailable: %s', $label, $exception::class));
+
+            return null;
+        }
     }
 
     /**
      * @return array<string, array<string, mixed>>
      */
-    private function metricsByTenant(string $since): array
+    private function metricsByTenant(DateTimeImmutable $now, ?string $tenantId): array
     {
         $rows = $this->connection->execute(
             'SELECT tenant_id,
@@ -144,78 +225,53 @@ final class PlatformFleetHealthService
                     SUM(duration_total_ms) AS duration_total_ms,
                     MAX(duration_max_ms) AS duration_max_ms
                FROM tenant_request_metrics_hourly
-              WHERE metric_hour >= :since
+              WHERE metric_hour BETWEEN :since AND :now' . ($tenantId === null ? '' : ' AND tenant_id = :id') . '
            GROUP BY tenant_id',
-            ['since' => $since],
-        )->fetchAll('assoc');
-
-        return $this->keyBy($rows, 'tenant_id');
-    }
-
-    /**
-     * @return array<string, array<string, mixed>>
-     */
-    private function latestBackupsByTenant(): array
-    {
-        $rows = $this->connection->execute(
-            'SELECT b.tenant_id, b.status, b.completed_at, b.retention_until
-               FROM tenant_backups b
-              WHERE b.id = (
-                    SELECT latest.id
-                      FROM tenant_backups latest
-                     WHERE latest.tenant_id = b.tenant_id
-                  ORDER BY latest.created_at DESC, latest.id DESC
-                     LIMIT 1
-              )',
-        )->fetchAll('assoc');
-
-        return $this->keyBy($rows, 'tenant_id');
-    }
-
-    /**
-     * @return array<string, array<string, mixed>>
-     */
-    private function activeJobsByTenant(string $staleBefore): array
-    {
-        $rows = $this->connection->execute(
-            'SELECT j.tenant_id, j.id, j.job_type, j.status, j.created_at,
-                    CASE WHEN j.created_at <= :staleBefore THEN 1 ELSE 0 END AS is_stale
-               FROM platform_jobs j
-              WHERE j.tenant_id IS NOT NULL
-                AND j.status IN (:queued, :running)
-                AND j.id = (
-                    SELECT active.id
-                      FROM platform_jobs active
-                     WHERE active.tenant_id = j.tenant_id
-                       AND active.status IN (:queuedAgain, :runningAgain)
-                  ORDER BY active.created_at ASC, active.id ASC
-                     LIMIT 1
-                )',
             [
-                'staleBefore' => $staleBefore,
-                'queued' => 'queued',
-                'running' => 'running',
-                'queuedAgain' => 'queued',
-                'runningAgain' => 'running',
-            ],
+                'since' => $now->modify('-23 hours')->format('Y-m-d H:00:00'),
+                'now' => $now->format('Y-m-d H:i:s'),
+            ] + ($tenantId === null ? [] : ['id' => $tenantId]),
         )->fetchAll('assoc');
 
+        return $this->keyBy($rows, 'tenant_id');
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function activeJobsByTenant(DateTimeImmutable $now, ?string $tenantId): array
+    {
+        $rows = $this->connection->execute(
+            "SELECT tenant_id, id, job_type, status, created_at, started_at,
+                    CASE WHEN COALESCE(started_at, created_at) <= :cutoff THEN 1 ELSE 0 END AS is_stale
+               FROM platform_jobs
+              WHERE tenant_id IS NOT NULL AND status IN ('queued', 'running')"
+                . ($tenantId === null ? '' : ' AND tenant_id = :id') . '
+           ORDER BY COALESCE(started_at, created_at) DESC, id DESC',
+            ['cutoff' => $now->modify('-' . self::JOB_REVIEW_MINUTES . ' minutes')->format('Y-m-d H:i:s')]
+                + ($tenantId === null ? [] : ['id' => $tenantId]),
+        )->fetchAll('assoc');
+
+        // Oldest active job wins when more than one is in flight.
         return $this->keyBy($rows, 'tenant_id');
     }
 
     /**
      * @param array<string, mixed> $tenant
      * @param array<string, mixed> $metrics
-     * @param array<string, mixed>|null $backup
+     * @param array{warning:int, critical:int}|null $thresholds
      * @param array<string, mixed>|null $activeJob
      * @return array<string, mixed>
      */
     private function tenantHealth(
         array $tenant,
         array $metrics,
-        ?array $backup,
+        ?string $completedAt,
         ?array $activeJob,
         DateTimeImmutable $now,
+        ?array $thresholds,
+        bool $telemetryAvailable,
+        bool $jobsAvailable,
     ): array {
         $requests = (int)($metrics['request_count'] ?? 0);
         $errors = (int)($metrics['error_count'] ?? 0);
@@ -223,54 +279,65 @@ final class PlatformFleetHealthService
         $durationTotal = (int)($metrics['duration_total_ms'] ?? 0);
         $averageDuration = $requests > 0 ? (int)round($durationTotal / $requests) : 0;
         $errorRate = $requests > 0 ? round($errors / $requests * 100, 2) : 0.0;
-        $backupAgeHours = $this->ageHours($backup['completed_at'] ?? null, $now);
-        $backupFresh = (string)($tenant['status'] ?? '') === 'active'
-            && (string)($backup['status'] ?? '') === 'completed'
-            && $backupAgeHours !== null
-            && $backupAgeHours <= $this->backupWarningHours;
-        $riskLevel = 'healthy';
+        $status = (string)$tenant['status'];
+        $backupState = 'not_applicable';
+        $riskLevel = 'inactive';
         $attention = [];
-        $status = (string)($tenant['status'] ?? '');
 
-        if ($status !== 'active') {
-            $riskLevel = in_array($status, ['failed', 'suspended'], true) ? 'critical' : 'inactive';
-            if ($status === 'provisioning') {
-                $riskLevel = 'warning';
-                $attention[] = 'Onboarding is not complete.';
-            } elseif ($status !== 'archived') {
-                $attention[] = sprintf('Tenant status is %s.', $status ?: 'unknown');
+        if ($status === 'active') {
+            $riskLevel = $requests > 0 && $jobsAvailable ? 'healthy' : 'unknown';
+            if ($thresholds === null) {
+                $backupState = 'unknown';
+                $riskLevel = 'unknown';
+            } else {
+                $due = $now->modify('-' . $thresholds['warning'] . ' hours')->format('Y-m-d H:i:s');
+                $critical = $now->modify('-' . $thresholds['critical'] . ' hours')->format('Y-m-d H:i:s');
+                $activated = $tenant['activated_at'] ?? $tenant['created_at'];
+                if ($completedAt === null && $activated >= $due) {
+                    $backupState = 'pending';
+                    $riskLevel = 'pending';
+                } elseif ($completedAt === null) {
+                    $backupState = 'missing';
+                    $riskLevel = 'critical';
+                    $attention[] = 'No retained tenant backup is available.';
+                } elseif ($completedAt < $due) {
+                    $backupState = 'overdue';
+                    $riskLevel = $completedAt < $critical ? 'critical' : 'warning';
+                    $attention[] = sprintf(
+                        'The last retained backup is older than %d hours.',
+                        $thresholds[$riskLevel],
+                    );
+                } else {
+                    $backupState = 'current';
+                }
             }
-        } else {
-            if ($backup === null || (string)($backup['status'] ?? '') === 'expired') {
-                $riskLevel = 'critical';
-                $attention[] = 'No retained tenant backup is available.';
-            } elseif ((string)($backup['status'] ?? '') !== 'completed') {
-                $riskLevel = 'critical';
-                $attention[] = 'The latest tenant backup did not complete.';
-            } elseif ($backupAgeHours === null || $backupAgeHours > $this->backupWarningHours) {
-                $riskLevel = $backupAgeHours !== null && $backupAgeHours > $this->backupCriticalHours
-                    ? 'critical'
-                    : 'warning';
-                $attention[] = sprintf(
-                    'The latest tenant backup is older than %d hours.',
-                    $this->backupWarningHours,
-                );
-            }
-            if ($requests >= 20 && $errorRate >= 5) {
-                $riskLevel = $this->higherRisk($riskLevel, $errorRate >= 15 ? 'critical' : 'warning');
-                $attention[] = sprintf('Request error rate is %.1f%%.', $errorRate);
-            } elseif ($serverErrors > 0) {
-                $riskLevel = $this->higherRisk($riskLevel, 'warning');
-                $attention[] = sprintf('%d server errors occurred in 24 hours.', $serverErrors);
+            // Client responses (including login and permission failures) are usage data only.
+            if ($requests >= 20 && $serverErrors / $requests >= 0.05) {
+                $riskLevel = $this->higherRisk($riskLevel, $serverErrors / $requests >= 0.15 ? 'critical' : 'warning');
+                $attention[] = sprintf('%d of %d requests returned a server error.', $serverErrors, $requests);
             }
             if ($requests >= 10 && $averageDuration >= 1000) {
                 $riskLevel = $this->higherRisk($riskLevel, 'warning');
                 $attention[] = sprintf('Average response time is %d ms.', $averageDuration);
             }
+        } elseif ($status === 'provisioning') {
+            $riskLevel = $jobsAvailable ? 'pending' : 'unknown';
+            if ($jobsAvailable && $activeJob === null) {
+                $riskLevel = 'warning';
+                $attention[] = 'Setup is incomplete and no job is running or queued.';
+            }
+        } elseif ($status === 'failed') {
+            $riskLevel = 'critical';
+            $attention[] = 'Tenant setup failed.';
         }
-        if ($activeJob !== null && !empty($activeJob['is_stale'])) {
-            $riskLevel = $this->higherRisk($riskLevel, 'critical');
-            $attention[] = 'A lifecycle operation appears stuck.';
+        if (!empty($activeJob['is_stale']) && in_array($status, ['active', 'provisioning'], true)) {
+            $riskLevel = $this->higherRisk($riskLevel, 'warning');
+            $attention[] = sprintf(
+                '%s has been %s for at least %d minutes.',
+                ucfirst(str_replace('_', ' ', (string)$activeJob['job_type'])),
+                $activeJob['status'],
+                self::JOB_REVIEW_MINUTES,
+            );
         }
 
         return $tenant + [
@@ -282,10 +349,10 @@ final class PlatformFleetHealthService
             'duration_max_ms' => (int)($metrics['duration_max_ms'] ?? 0),
             'average_duration_ms' => $averageDuration,
             'error_rate' => $errorRate,
-            'backup_status' => $backup['status'] ?? null,
-            'backup_completed_at' => $backup['completed_at'] ?? null,
-            'backup_age_hours' => $backupAgeHours,
-            'backup_fresh' => $backupFresh,
+            'available' => $telemetryAvailable,
+            'backup_status' => $backupState,
+            'backup_completed_at' => $completedAt,
+            'backup_fresh' => $backupState === 'current',
             'active_job' => $activeJob,
             'risk_level' => $riskLevel,
             'attention' => $attention,
@@ -303,7 +370,7 @@ final class PlatformFleetHealthService
                     t.slug AS tenant_slug
                FROM platform_jobs j
           LEFT JOIN tenants t ON t.id = j.tenant_id
-              WHERE j.status = :failed
+              WHERE (j.status = :failed AND COALESCE(j.finished_at, j.created_at) >= :since)
                  OR (
                     j.status IN (:queued, :running)
                     AND COALESCE(j.started_at, j.created_at) <= :staleBefore
@@ -315,7 +382,8 @@ final class PlatformFleetHealthService
                 'failed' => 'failed',
                 'queued' => 'queued',
                 'running' => 'running',
-                'staleBefore' => $now->modify('-15 minutes')->format('Y-m-d H:i:s'),
+                'since' => $now->modify('-24 hours')->format('Y-m-d H:i:s'),
+                'staleBefore' => $now->modify('-' . self::JOB_REVIEW_MINUTES . ' minutes')->format('Y-m-d H:i:s'),
             ],
         )->fetchAll('assoc');
     }
@@ -378,45 +446,6 @@ final class PlatformFleetHealthService
     }
 
     /**
-     * Return age in whole hours for a database timestamp.
-     */
-
-    /**
-     * Derive backup staleness thresholds from the global backup policy.
-     *
-     * Falls back to the daily defaults when the policy is unreadable
-     * (e.g. platform_settings not yet migrated).
-     */
-    private function loadBackupThresholds(): void
-    {
-        try {
-            $policy = $this->backupPolicy ?? new PlatformBackupPolicyService($this->connection);
-            $this->backupWarningHours = $policy->warningAfterHours();
-            $this->backupCriticalHours = $policy->criticalAfterHours();
-        } catch (Throwable $exception) {
-            Log::warning(sprintf('Backup policy lookup failed: %s', $exception::class));
-            $this->backupWarningHours = 24;
-            $this->backupCriticalHours = 72;
-        }
-    }
-
-    /**
-     * Whole hours between a stored timestamp and now, if parseable.
-     */
-    private function ageHours(mixed $value, DateTimeImmutable $now): ?int
-    {
-        if (!is_string($value) || trim($value) === '') {
-            return null;
-        }
-        $timestamp = strtotime($value);
-        if ($timestamp === false) {
-            return null;
-        }
-
-        return max(0, (int)floor(($now->getTimestamp() - $timestamp) / 3600));
-    }
-
-    /**
      * Return the more severe risk level.
      */
     private function higherRisk(string $current, string $candidate): string
@@ -442,13 +471,10 @@ final class PlatformFleetHealthService
      */
     private function dateTime(DateTimeInterface|string|null $value): DateTimeImmutable
     {
-        if ($value instanceof DateTimeInterface) {
-            return new DateTimeImmutable($value->format(DateTimeInterface::ATOM));
-        }
-        if (is_string($value) && trim($value) !== '') {
-            return new DateTimeImmutable($value);
-        }
+        $utc = new DateTimeZone('UTC');
 
-        return new DateTimeImmutable('now');
+        return $value instanceof DateTimeInterface
+            ? DateTimeImmutable::createFromInterface($value)->setTimezone($utc)
+            : (new DateTimeImmutable($value ?? 'now', $utc))->setTimezone($utc);
     }
 }

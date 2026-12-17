@@ -32,6 +32,7 @@ class PlatformBackupPolicyServiceTest extends TestCase
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL UNIQUE,
                 cron_expression TEXT NOT NULL,
+                next_run_at TEXT NULL,
                 modified_at TEXT NULL
             )',
         );
@@ -79,6 +80,7 @@ class PlatformBackupPolicyServiceTest extends TestCase
             'id' => 'schedule-1',
             'name' => PlatformBackupPolicyService::FLEET_SCHEDULE_NAME,
             'cron_expression' => '15 3 * * *',
+            'next_run_at' => '2099-01-01 00:00:00',
         ]);
         $policy = new PlatformBackupPolicyService($this->connection);
 
@@ -91,6 +93,8 @@ class PlatformBackupPolicyServiceTest extends TestCase
             ['name' => PlatformBackupPolicyService::FLEET_SCHEDULE_NAME],
         )->fetchColumn(0);
         $this->assertSame('15 3 * * 0', $cron);
+        $next = $this->connection->execute('SELECT next_run_at FROM platform_schedules')->fetchColumn(0);
+        $this->assertSame('Sun 03:15:00', gmdate('D H:i:s', strtotime($next . ' UTC')));
     }
 
     public function testSaveRejectsInvalidCadence(): void

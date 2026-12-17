@@ -130,6 +130,9 @@ AnsteorraAwardCatalogSeed::synchronize('test', $isPostgres);
 
 $conn = ConnectionManager::get('test');
 
+// Schema-only test copies include the migration history but omit this required runtime row.
+$conn->execute('INSERT INTO application_read_cache_revision (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
+
 $bestowalSchema = $conn->getSchemaCollection()->describe('awards_bestowals');
 if (!$bestowalSchema->hasColumn('reason_summary')) {
     $conn->execute('ALTER TABLE awards_bestowals ADD COLUMN reason_summary text');

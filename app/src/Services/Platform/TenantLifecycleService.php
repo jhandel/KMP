@@ -80,17 +80,13 @@ final class TenantLifecycleService
                     $targetStatus,
                 ));
             }
-            if (
-                $targetStatus === 'active'
-                && (string)($tenant['schema_version'] ?? '') !== $this->requiredSchemaVersion
-            ) {
-                throw new RuntimeException(sprintf(
-                    'Tenant cannot be reactivated until migrations reach schema %s (current: %s).',
-                    $this->requiredSchemaVersion,
-                    empty($tenant['schema_version']) ? 'unknown' : (string)$tenant['schema_version'],
-                ));
+            $block = $this->reactivationBlock($tenant);
+            if ($targetStatus === 'active' && $block !== null) {
+                throw new RuntimeException($block);
             }
-            $this->assertNoActiveLifecycleJobs($tenantId);
+            if ($this->hasActiveLifecycleJobs($tenantId)) {
+                throw new RuntimeException('Tenant lifecycle cannot change while an operation is queued or running.');
+            }
 
             $now = DateTime::now('UTC')->format('Y-m-d H:i:s');
             $fields = [
@@ -131,9 +127,25 @@ final class TenantLifecycleService
     }
 
     /**
+     * @param array<string, mixed> $tenant Registry row
+     */
+    public function reactivationBlock(array $tenant): ?string
+    {
+        if ((string)($tenant['schema_version'] ?? '') === $this->requiredSchemaVersion) {
+            return null;
+        }
+
+        return sprintf(
+            'Tenant cannot be reactivated until migrations reach schema %s (current: %s).',
+            $this->requiredSchemaVersion,
+            empty($tenant['schema_version']) ? 'unknown' : (string)$tenant['schema_version'],
+        );
+    }
+
+    /**
      * Ensure tenant state cannot change underneath an executable operation.
      */
-    private function assertNoActiveLifecycleJobs(string $tenantId): void
+    public function hasActiveLifecycleJobs(string $tenantId): bool
     {
         $activeJobs = (int)$this->connection->execute(
             "SELECT COUNT(*)
@@ -149,8 +161,7 @@ final class TenantLifecycleService
                 )",
             ['tenantId' => $tenantId],
         )->fetchColumn(0);
-        if ($activeJobs > 0) {
-            throw new RuntimeException('Tenant lifecycle cannot change while an operation is queued or running.');
-        }
+
+        return $activeJobs > 0;
     }
 }

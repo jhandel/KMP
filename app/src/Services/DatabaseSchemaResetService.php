@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Services\Cache\ReadModelCacheRestore;
+use Cake\Database\Connection;
 use Cake\Database\Driver;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
@@ -20,13 +21,16 @@ class DatabaseSchemaResetService
      * @param array<string, mixed> $manifest
      * @param callable(array<string, mixed>):void|null $progressReporter
      */
-    public function reset(array $manifest, ?callable $progressReporter = null): void
-    {
+    public function reset(
+        array $manifest,
+        ?callable $progressReporter = null,
+        ?Connection $connection = null,
+    ): void {
         if (($manifest['version'] ?? null) !== 1 || !isset($manifest['tables']) || !is_array($manifest['tables'])) {
             throw new InvalidArgumentException('Backup schema manifest is missing or unsupported.');
         }
 
-        $connection = ConnectionManager::get('default');
+        $connection ??= ConnectionManager::get('default');
         $driver = $connection->getDriver();
         if (!$driver instanceof Postgres) {
             throw new RuntimeException('Backup schema reset requires PostgreSQL.');

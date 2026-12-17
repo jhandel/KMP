@@ -16,6 +16,7 @@ declare(strict_types=1);
  * @var string|null $tone
  * @var string|null $buttonClass
  * @var string|null $fieldsHtml Pre-rendered extra form controls shown before the confirmation input
+ * @var bool|null $disabled
  * @var bool|null $multipart Render the form with file-upload encoding
  */
 
@@ -35,6 +36,7 @@ $totpId = $templateId . '-totp';
     data-action="guarded-action-modal#open"
     data-guarded-template-id="<?= h($templateId) ?>"
     data-guarded-modal-title="<?= h($modalTitle) ?>"
+    <?= !empty($disabled) ? 'disabled' : '' ?>
     aria-haspopup="dialog"
     aria-controls="<?= h($modalId) ?>"
 >

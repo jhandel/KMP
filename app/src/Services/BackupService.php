@@ -12,8 +12,10 @@ use Cake\Database\Connection;
 use Cake\Database\Driver\Postgres;
 use Cake\Database\Schema\TableSchemaInterface;
 use Cake\Datasource\ConnectionManager;
+use Cake\Datasource\FactoryLocator;
 use Cake\I18n\DateTime;
 use Cake\Log\Log;
+use Cake\ORM\Locator\TableLocator;
 use Exception;
 use InvalidArgumentException;
 use RuntimeException;
@@ -503,24 +505,32 @@ class BackupService
         $compatibilityPayload['tables'] = array_fill_keys(array_keys($payload['tables']), []);
         unset($payload);
 
-        if ($migrationRunner !== null) {
-            $this->reportProgress($progressReporter, 'migrating', 'Applying application migrations.');
-            $this->clearApplicationCachesForRestore($cacheTenant);
-            $migrationRunner();
-            $this->clearApplicationCachesForRestore($cacheTenant);
-            $this->reportProgress($progressReporter, 'migrated', 'Application migrations completed.', [
-                'table_count' => $stats['table_count'],
-                'tables_processed' => $stats['table_count'],
-                'row_count' => $stats['row_count'],
-                'rows_processed' => $stats['row_count'],
-            ]);
-        }
-
-        $postRestoreStats = (new BackupRestoreCompatibilityService())->reconcile(
-            $this->connection(),
-            $compatibilityPayload,
+        $postRestoreStats = $this->withRestoreConnection(function () use (
+            $migrationRunner,
             $progressReporter,
-        );
+            $cacheTenant,
+            $stats,
+            $compatibilityPayload,
+        ): array {
+            if ($migrationRunner !== null) {
+                $this->reportProgress($progressReporter, 'migrating', 'Applying application migrations.');
+                $this->clearApplicationCachesForRestore($cacheTenant);
+                $migrationRunner();
+                $this->clearApplicationCachesForRestore($cacheTenant);
+                $this->reportProgress($progressReporter, 'migrated', 'Application migrations completed.', [
+                    'table_count' => $stats['table_count'],
+                    'tables_processed' => $stats['table_count'],
+                    'row_count' => $stats['row_count'],
+                    'rows_processed' => $stats['row_count'],
+                ]);
+            }
+
+            return (new BackupRestoreCompatibilityService())->reconcile(
+                $this->connection(),
+                $compatibilityPayload,
+                $progressReporter,
+            );
+        });
         $this->clearApplicationCachesForRestore($cacheTenant);
         $this->reportProgress($progressReporter, 'completed', 'Restore transaction committed.', [
             'table_count' => $stats['table_count'],
@@ -534,6 +544,36 @@ class BackupService
         $stats['payload_upgrade'] = $upgrade['stats'];
 
         return $stats;
+    }
+
+    /**
+     * Migrations and reconciliation also load ORM tables through the default connection.
+     *
+     * @param callable():array<string, int> $callback Post-import work
+     * @return array<string, int>
+     */
+    private function withRestoreConnection(callable $callback): array
+    {
+        $aliases = ConnectionManager::aliases();
+        $target = $aliases[$this->connectionName] ?? $this->connectionName;
+        if ($target === ($aliases['default'] ?? 'default')) {
+            return $callback();
+        }
+
+        $locator = FactoryLocator::get('Table');
+        ConnectionManager::alias($target, 'default');
+        try {
+            FactoryLocator::add('Table', new TableLocator());
+
+            return $callback();
+        } finally {
+            FactoryLocator::add('Table', $locator);
+            if (isset($aliases['default'])) {
+                ConnectionManager::alias($aliases['default'], 'default');
+            } else {
+                ConnectionManager::dropAlias('default');
+            }
+        }
     }
 
     /**
@@ -612,6 +652,32 @@ class BackupService
             throw new RuntimeException(LogicalArchiveReader::STRUCTURE_ERROR);
         }
 
+        // An absent table otherwise looks like an empty table when the restore plan is built.
+        // Earlier archives may omit these totals, but a supplied inventory must match the stream.
+        $counts = $scan['row_counts'];
+        if (array_key_exists('tables', $meta)) {
+            $declared = $meta['tables'];
+            if (
+                !is_array($declared)
+                || !array_is_list($declared)
+                || array_filter($declared, 'is_string') !== $declared
+            ) {
+                throw new RuntimeException(LogicalArchiveReader::STRUCTURE_ERROR);
+            }
+            $actual = array_map('strval', array_keys($counts));
+            sort($declared, SORT_STRING);
+            sort($actual, SORT_STRING);
+            if ($declared !== $actual) {
+                throw new RuntimeException('Backup table list does not match its data.');
+            }
+        }
+        if (
+            (isset($meta['table_count']) && $meta['table_count'] !== count($counts))
+            || (isset($meta['row_count']) && $meta['row_count'] !== array_sum($counts))
+        ) {
+            throw new RuntimeException('Backup counts do not match its data.');
+        }
+
         $tables = [];
         $streamed = [];
         foreach (array_keys($scan['row_counts']) as $table) {
@@ -672,7 +738,7 @@ class BackupService
                 'resetting_schema',
                 'Resetting database schema to backup structure.',
             );
-            (new DatabaseSchemaResetService())->reset($payload['schema'], $progressReporter);
+            (new DatabaseSchemaResetService())->reset($payload['schema'], $progressReporter, $connection);
 
             $schemaCollection = $connection->getSchemaCollection();
             $tablesToRestore = $this->buildRestoreTableMap($tablesToRestore, $schemaCollection->listTables());

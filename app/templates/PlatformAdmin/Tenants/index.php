@@ -5,87 +5,70 @@ declare(strict_types=1);
 
 /**
  * @var \App\View\AppView $this
- * @var list<array<string, mixed>> $tenants
+ * @var array<string, mixed>|null $directory
  */
-$this->assign('title', __('Tenant Fleet'));
-$attentionCount = count(array_filter(
-    $tenants,
-    static fn(array $tenant): bool => in_array($tenant['risk_level'] ?? '', ['critical', 'warning'], true),
-));
+$this->assign('title', __('Tenants'));
+$filterFields = [
+    'status' => [__('Status'), ['' => __('All statuses'), 'active' => __('Active'), 'suspended' => __('Suspended'), 'archived' => __('Archived'), 'provisioning' => __('Provisioning'), 'failed' => __('Failed')]],
+    'health' => [__('Health'), ['' => __('All checks'), 'attention' => __('Needs attention'), 'critical' => __('Critical'), 'warning' => __('Warning'), 'healthy' => __('Healthy'), 'pending' => __('Pending'), 'unknown' => __('Limited data'), 'inactive' => __('Not monitored')]],
+    'sort' => [__('Sort by'), ['name' => __('Name'), 'health' => __('Health')]],
+];
 ?>
-<header class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-end gap-3 mb-4">
-    <div>
-        <p class="ops-panel__kicker mb-1"><?= __('Kingdom support inventory') ?></p>
-        <h1 class="display-5 fw-bold mb-1"><?= __('Tenant fleet') ?></h1>
-        <p class="text-muted mb-0">
-            <?= __('{0} registered kingdoms; {1} currently need operator attention.', h((string)count($tenants)), h((string)$attentionCount)) ?>
-        </p>
-    </div>
-    <?= $this->Html->link(__('Onboard a kingdom'), ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'add'], ['class' => 'btn btn-warning btn-lg']) ?>
+<header class="d-flex align-items-center flex-wrap justify-content-between gap-2 mb-3">
+    <h1 class="h2 mb-0"><?= __('Tenants') ?></h1>
+    <?= $this->Html->link($this->Icon->render('plus') . ' ' . __('Create tenant'), ['action' => 'add'], ['class' => 'btn btn-primary', 'escapeTitle' => false]) ?>
 </header>
-
-<section class="ops-panel" aria-labelledby="tenant-fleet-heading">
-    <div class="ops-panel__header">
-        <div>
-            <p class="ops-panel__kicker mb-1"><?= __('24-hour operating window') ?></p>
-            <h2 id="tenant-fleet-heading" class="h4 mb-0"><?= __('Fleet comparison') ?></h2>
+<?php if ($directory === null) : ?>
+    <p class="alert alert-danger" role="alert"><?= __('The tenant directory could not be loaded. Check the platform database and try again.') ?></p>
+<?php else : ?>
+    <?= $this->element('PlatformAdmin/check_availability', ['checks' => $directory]) ?>
+    <?php $filters = $directory['filters']; ?>
+    <section class="card" aria-label="<?= __('Tenant directory') ?>">
+        <div class="card-body border-bottom">
+            <form method="get" action="<?= $this->Url->build(['action' => 'index']) ?>" class="row g-2 align-items-end" role="search" aria-label="<?= __('Find tenants') ?>">
+                <div class="col-12 col-xl">
+                    <label class="form-label" for="tenant-search"><?= __('Search tenants') ?></label>
+                    <input class="form-control" type="search" id="tenant-search" name="q" maxlength="255" value="<?= h($filters['q']) ?>" placeholder="<?= __('Name, host, slug or region') ?>">
+                </div>
+                <?php foreach ($filterFields as $field => [$label, $choices]) : ?>
+                    <div class="col-12 col-sm-4 col-xl-auto">
+                        <label class="form-label" for="tenant-<?= $field ?>"><?= $label ?></label>
+                        <select class="form-select" id="tenant-<?= $field ?>" name="<?= $field ?>">
+                            <?php foreach ($choices as $key => $choice) : ?>
+                                <option value="<?= h($key) ?>"<?= $filters[$field] === $key ? ' selected' : '' ?>><?= h($choice) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                <?php endforeach; ?>
+                <div class="col-12 col-xl-auto">
+                    <button class="btn btn-primary" type="submit"><?= __('Apply') ?></button>
+                    <?= $this->Html->link(__('Reset'), ['action' => 'index'], ['class' => 'btn btn-outline-secondary']) ?>
+                </div>
+            </form>
         </div>
-        <span class="text-muted small"><?= __('Ordered by risk, then kingdom') ?></span>
-    </div>
-    <div class="table-responsive">
-        <table class="table ops-table align-middle mb-0">
-            <caption class="visually-hidden"><?= __('Tenant fleet operational comparison') ?></caption>
-            <thead>
-                <tr>
-                    <th scope="col"><?= __('Kingdom') ?></th>
-                    <th scope="col"><?= __('Lifecycle') ?></th>
-                    <th scope="col"><?= __('Risk') ?></th>
-                    <th scope="col" class="text-end"><?= __('Requests') ?></th>
-                    <th scope="col" class="text-end"><?= __('Error rate') ?></th>
-                    <th scope="col" class="text-end"><?= __('Average') ?></th>
-                    <th scope="col"><?= __('Latest backup') ?></th>
-                    <th scope="col"><?= __('Support signal') ?></th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($tenants as $tenant) : ?>
-                <?php $risk = (string)($tenant['risk_level'] ?? 'inactive'); ?>
-                <tr>
-                    <td>
-                        <?= $this->Html->link(
-                            h((string)($tenant['display_name'] ?? $tenant['slug'] ?? '')),
-                            ['prefix' => 'PlatformAdmin', 'controller' => 'Tenants', 'action' => 'view', $tenant['slug']],
-                            ['class' => 'fw-semibold', 'escape' => false],
-                        ) ?>
-                        <div class="small text-muted"><?= h($tenant['slug'] ?? '') ?> · <?= h($tenant['region'] ?? '') ?></div>
-                    </td>
-                    <td>
-                        <span class="ops-inline-state <?= ($tenant['status'] ?? '') === 'active' ? 'ops-inline-state--good' : 'ops-inline-state--bad' ?>">
-                            <?= h($tenant['status'] ?? __('unknown')) ?>
-                        </span>
-                        <div class="small text-muted mt-1"><?= h($tenant['schema_version'] ?? __('schema unknown')) ?></div>
-                    </td>
-                    <td><span class="ops-risk ops-risk--<?= h($risk) ?>"><?= h($risk) ?></span></td>
-                    <td class="text-end ops-number"><?= h(number_format((int)($tenant['request_count'] ?? 0))) ?></td>
-                    <td class="text-end ops-number"><?= h(number_format((float)($tenant['error_rate'] ?? 0), 2)) ?>%</td>
-                    <td class="text-end ops-number"><?= h((string)($tenant['average_duration_ms'] ?? 0)) ?> ms</td>
-                    <td>
-                        <?php if (!empty($tenant['backup_fresh'])) : ?>
-                            <span class="ops-inline-state ops-inline-state--good"><?= __('current') ?></span>
-                        <?php else : ?>
-                            <span class="ops-inline-state ops-inline-state--bad"><?= h($tenant['backup_status'] ?? __('missing')) ?></span>
-                        <?php endif; ?>
-                        <div class="small text-muted mt-1"><?= h($tenant['backup_completed_at'] ?? __('never')) ?></div>
-                    </td>
-                    <td class="ops-reason">
-                        <?= h(implode(' ', (array)($tenant['attention'] ?? [])) ?: __('No threshold alerts.')) ?>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-            <?php if ($tenants === []) : ?>
-                <tr><td colspan="8" class="ops-empty"><?= __('No tenants were found, or operational telemetry has not been migrated.') ?></td></tr>
+        <div class="card-header border-top-0 d-flex flex-wrap gap-2 justify-content-between">
+            <strong role="status"><?= __('{0} of {1} tenants', $directory['total'], $directory['summary']['tenant_count']) ?></strong>
+            <?php if ($directory['backup_window']) : ?>
+                <span><?= __('Backup window of {0} hours', $directory['backup_window']) ?></span>
             <?php endif; ?>
-            </tbody>
-        </table>
-    </div>
-</section>
+        </div>
+        <?php if ($directory['tenants']) : ?>
+            <?= $this->element('PlatformAdmin/tenant_list', ['tenants' => $directory['tenants']]) ?>
+        <?php elseif (!$directory['summary']['tenant_count']) : ?>
+            <p class="card-body mb-0"><?= __('No tenants yet. Create a tenant to register your first kingdom.') ?></p>
+        <?php else : ?>
+            <p class="card-body mb-0"><?= __('No tenants match these filters.') ?> <?= $this->Html->link(__('Show all tenants'), ['action' => 'index']) ?></p>
+        <?php endif; ?>
+        <?php if ($directory['pages'] > 1) : ?>
+            <nav class="card-footer d-flex align-items-center gap-3" aria-label="<?= __('Tenant pages') ?>">
+                <?php if ($directory['page'] > 1) : ?>
+                    <?= $this->Html->link(__('Previous'), ['action' => 'index', '?' => $filters + ['page' => $directory['page'] - 1]], ['class' => 'btn btn-sm btn-outline-secondary']) ?>
+                <?php endif; ?>
+                <?= __('Page {0} of {1}', $directory['page'], $directory['pages']) ?>
+                <?php if ($directory['page'] < $directory['pages']) : ?>
+                    <?= $this->Html->link(__('Next'), ['action' => 'index', '?' => $filters + ['page' => $directory['page'] + 1]], ['class' => 'btn btn-sm btn-outline-secondary']) ?>
+                <?php endif; ?>
+            </nav>
+        <?php endif; ?>
+    </section>
+<?php endif; ?>

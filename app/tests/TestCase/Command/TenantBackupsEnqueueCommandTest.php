@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Test\TestCase\Command;
 
+use App\Services\Platform\AllowlistedPlatformScheduleDispatcher;
+use App\Services\Platform\PlatformBackupPolicyService;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Database\Connection;
 use Cake\Datasource\ConnectionManager;
@@ -68,6 +70,45 @@ class TenantBackupsEnqueueCommandTest extends TestCase
         $this->assertSame('due', $parameters['tenant_slug']);
         $this->assertSame(30, $parameters['retention_days']);
         $this->assertSame('schedule', $parameters['initiator']);
+    }
+
+    public function testScheduledSweepDoesNotSkipWhenYesterdayFinishedSecondsLater(): void
+    {
+        DateTime::setTestNow(new DateTime('2026-12-16 03:15:05', 'UTC'));
+        try {
+            $platform = $this->platform();
+            foreach (['previous' => '2026-12-15 03:15:26', 'current' => '2026-12-16 03:15:02'] as $id => $time) {
+                $platform->insert('tenants', ['id' => $id, 'slug' => $id, 'status' => 'active']);
+                $platform->insert('tenant_backups', [
+                    'id' => 'backup-' . $id, 'tenant_id' => $id, 'status' => 'completed', 'backup_type' => 'json',
+                    'created_at' => $time, 'completed_at' => $time,
+                ]);
+            }
+            (new AllowlistedPlatformScheduleDispatcher())->dispatch([
+                'command' => 'platform:run-cake-command',
+                'name' => PlatformBackupPolicyService::FLEET_SCHEDULE_NAME,
+                'payload' => ['command' => 'tenant_backups_enqueue'],
+            ], null);
+
+            $jobs = $platform->execute('SELECT tenant_id FROM platform_jobs')->fetchAll('assoc');
+            $this->assertSame([['tenant_id' => 'previous']], $jobs);
+        } finally {
+            DateTime::setTestNow();
+        }
+    }
+
+    public function testExpiredCompletionDoesNotBlockReplacementBeforePruning(): void
+    {
+        $this->platform()->insert('tenants', ['id' => 'tenant-due', 'slug' => 'due', 'status' => 'active']);
+        $this->insertCompletedBackup('tenant-due', 2);
+        $this->platform()->update('tenant_backups', [
+            'retention_until' => DateTime::now('UTC')->subHours(1)->format('Y-m-d H:i:s'),
+        ], ['tenant_id' => 'tenant-due']);
+
+        $this->exec('tenant_backups_enqueue');
+
+        $this->assertExitSuccess();
+        $this->assertOutputContains('1 enqueued, 0 fresh');
     }
 
     public function testRerunOnTheSameDayIsIdempotent(): void
@@ -214,6 +255,7 @@ class TenantBackupsEnqueueCommandTest extends TestCase
                 error_summary TEXT NULL,
                 created_at TEXT NOT NULL,
                 completed_at TEXT NULL,
+                retention_until TEXT NULL,
                 modified_at TEXT NULL,
                 recovery_key_exported_at TEXT NULL,
                 recovery_key_exported_by TEXT NULL

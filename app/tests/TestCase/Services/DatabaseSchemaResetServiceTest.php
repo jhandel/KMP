@@ -8,6 +8,7 @@ use App\Services\BackupService;
 use App\Services\Cache\ReadModelCacheRestore;
 use App\Services\DatabaseSchemaResetService;
 use App\Test\TestCase\BaseTestCase;
+use Cake\Database\Connection;
 use Cake\Database\Driver\Postgres;
 use Cake\Database\Driver\Sqlite;
 use Cake\Utility\Text;
@@ -20,6 +21,19 @@ use RuntimeException;
  */
 class DatabaseSchemaResetServiceTest extends BaseTestCase
 {
+    public function testResetUsesTheRestoreConnectionInsteadOfTheDefault(): void
+    {
+        $target = $this->createMock(Connection::class);
+        $target->expects($this->once())->method('getDriver')->willReturn(new Sqlite([]));
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Backup schema reset requires PostgreSQL.');
+        (new DatabaseSchemaResetService())->reset(
+            ['version' => 1, 'tables' => []],
+            fn() => $this->fail('The restore must stop before dropping any tables.'),
+            $target,
+        );
+    }
+
     public function testSchemaResetPreservesCacheInvalidationAndRotatesGeneration(): void
     {
         $before = ReadModelCacheRestore::capture($this->connection);

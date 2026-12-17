@@ -28,8 +28,13 @@ tenant and platform data through audited workflows.
 | Expired object deletion | `backup-retention` schedule / `platform backups prune` |
 
 The implemented policy supports `daily` or `weekly` cadence and defaults to
-daily with 30-day retention. Fleet health warns after one missed cadence window
-and becomes critical after three. Governance templates may specify stricter
+daily with 30-day retention. The tenant fleet sweep checks for retained
+completions since the scheduled start at 03:15 UTC daily or Sunday at 03:15 UTC
+weekly. A job that finished seconds after the previous sweep still needs a new
+backup in the current interval. A manual `tenant_backups_enqueue` checks elapsed
+time unless invoked with `--scheduled`. Changing cadence recalculates the next
+tenant sweep. See [fleet health](platform-admin-v2-trust-surface.md#fleet-health)
+for the initial backup window and alert thresholds. Governance templates may specify stricter
 targets, but weekly/monthly retention tiers are not automatically created by the
 current policy service.
 

@@ -5,6 +5,8 @@ namespace App\Services\Platform;
 
 use Cake\Database\Connection;
 use Cake\I18n\DateTime;
+use Cron\CronExpression;
+use DateTimeInterface;
 use RuntimeException;
 
 /**
@@ -76,6 +78,29 @@ class PlatformBackupPolicyService
     }
 
     /**
+     * The scheduler and operator views must agree even before expired rows are pruned.
+     *
+     * @return array<string, string> Latest retained completion by tenant ID, in UTC.
+     */
+    public function latestRetainedCompletions(DateTimeInterface $now, ?string $tenantId = null): array
+    {
+        $rows = $this->platformConnection->execute(
+            "SELECT tenant_id, MAX(completed_at) AS completed_at
+               FROM tenant_backups
+              WHERE status = 'completed' AND completed_at <= :now
+                AND (retention_until IS NULL OR retention_until > :cutoff)"
+                . ($tenantId === null ? '' : ' AND tenant_id = :id') . '
+           GROUP BY tenant_id',
+            [
+                'now' => $now->format('Y-m-d H:i:s'),
+                'cutoff' => $now->format('Y-m-d H:i:s'),
+            ] + ($tenantId === null ? [] : ['id' => $tenantId]),
+        )->fetchAll('assoc');
+
+        return array_column($rows, 'completed_at', 'tenant_id');
+    }
+
+    /**
      * Cron expression matching the configured cadence.
      */
     public function cronExpression(): string
@@ -103,10 +128,19 @@ class PlatformBackupPolicyService
             $now = DateTime::now('UTC');
             $this->write($connection, self::SETTING_CADENCE, $cadence, $now);
             $this->write($connection, self::SETTING_RETENTION_DAYS, (string)$retentionDays, $now);
-            $cron = $cadence === self::CADENCE_WEEKLY ? '15 3 * * 0' : '15 3 * * *';
+            $cron = $this->cronExpression();
+            $next = (new CronExpression($cron))->getNextRunDate($now, 0, false, 'UTC');
             $connection->execute(
-                'UPDATE platform_schedules SET cron_expression = :cron, modified_at = :now WHERE name = :name',
-                ['cron' => $cron, 'now' => $now, 'name' => self::FLEET_SCHEDULE_NAME],
+                'UPDATE platform_schedules
+                    SET cron_expression = :cron, modified_at = :now, next_run_at = :next
+                  WHERE name = :name AND (cron_expression <> :newCron OR next_run_at IS NULL)',
+                [
+                    'cron' => $cron,
+                    'now' => $now,
+                    'next' => $next->format('Y-m-d H:i:s'),
+                    'name' => self::FLEET_SCHEDULE_NAME,
+                    'newCron' => $cron,
+                ],
                 ['now' => 'datetime'],
             );
         });
