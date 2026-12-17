@@ -1,7 +1,8 @@
 ---
+name: playwright
 description: Verify KMP browser behavior with the supported Playwright BDD lanes and tenant-aware hosts
+disable-model-invocation: true
 ---
-
 # Playwright verification for KMP
 
 Use Playwright for browser flows, Turbo Frames, modals, navigation, accessibility interactions, and multi-page behavior.

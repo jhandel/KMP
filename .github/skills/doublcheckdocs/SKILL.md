@@ -1,7 +1,8 @@
 ---
-description: Audit KMP documentation against the repository and update inaccurate, stale, or unhelpful guidance
+name: doublcheckdocs
+description: "Audit KMP documentation against the repository and update inaccurate, stale, or unhelpful guidance"
+disable-model-invocation: true
 ---
-
 # Double-check KMP documentation
 
 Review the requested documentation as maintained product documentation, not as prose in isolation.

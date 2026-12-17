@@ -1,7 +1,8 @@
 ---
+name: sync-changelog
 description: Build or refresh the canonical KMP release section in app/CHANGELOG.md from source-checked git history
+disable-model-invocation: true
 ---
-
 # Sync the KMP changelog
 
 Update `app/CHANGELOG.md` with concise, user-facing release notes. The changelog is displayed in the application and its selected release section is used verbatim for GitHub Release notes.
