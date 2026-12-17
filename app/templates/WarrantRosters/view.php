@@ -1,12 +1,14 @@
 <?php
+declare(strict_types=1);
+
 /**
  * @var \App\View\AppView $this
  * @var \App\Model\Entity\WarrantRoster $warrantRoster
- * @var \App\Model\Entity\WorkflowApprovalResponse[] $approvalResponses
+ * @var array<\App\Model\Entity\WorkflowApprovalResponse> $approvalResponses
  */
 
-use App\Model\Entity\WarrantRoster;
 use App\Model\Entity\Warrant;
+use App\Model\Entity\WarrantRoster;
 ?>
 <?php $this->extend('/layout/TwitterBootstrap/view_record');
 
@@ -17,23 +19,23 @@ foreach ($approvalResponses as $response) {
     }
 }
 
-echo $this->KMP->startBlock("title");
-echo $this->KMP->getAppSetting("KMP.ShortSiteTitle") . ': View Warrant Approval Set - ' . $warrantRoster->name;
+echo $this->KMP->startBlock('title');
+echo $this->KMP->getAppSetting('KMP.ShortSiteTitle') . ': View Warrant Approval Set - ' . $warrantRoster->name;
 $this->KMP->endBlock();
 
-echo $this->KMP->startBlock("pageTitle") ?>
+echo $this->KMP->startBlock('pageTitle') ?>
 <?= h($warrantRoster->name) ?>
 <?php $this->KMP->endBlock() ?>
-<?= $this->KMP->startBlock("recordActions") ?>
-<?php if ($warrantRoster->status === WarrantRoster::STATUS_PENDING): ?>
-<?= $this->Html->link(
-    __('Open My Approvals'),
-    ['controller' => 'Approvals', 'action' => 'approvals'],
-    ['class' => 'btn btn-primary']
-) ?>
+<?= $this->KMP->startBlock('recordActions') ?>
+<?php if ($warrantRoster->status === WarrantRoster::STATUS_PENDING) : ?>
+    <?= $this->Html->link(
+        __('Open My Approvals'),
+        ['controller' => 'Approvals', 'action' => 'approvals'],
+        ['class' => 'btn btn-primary'],
+    ) ?>
 <?php endif ?>
 <?php $this->KMP->endBlock() ?>
-<?php $this->KMP->startBlock("recordDetails") ?>
+<?php $this->KMP->startBlock('recordDetails') ?>
 <tr>
     <th scope="row"><?= __('Status') ?></th>
     <td><?= h($warrantRoster->status) ?></td>
@@ -54,26 +56,26 @@ echo $this->KMP->startBlock("pageTitle") ?>
 </tr>
 <?= $this->element('pluginDetailBodies', [
     'pluginViewCells' => $pluginViewCells,
-    'id' => $warrantRoster->id
+    'id' => $warrantRoster->id,
 ]) ?>
 <?php $this->KMP->endBlock() ?>
-<?php $this->KMP->startBlock("tabButtons") ?>
+<?php $this->KMP->startBlock('tabButtons') ?>
 <button class="nav-link" id="nav-warrants-tab" data-bs-toggle="tab" data-bs-target="#nav-warrants" type="button"
-    role="tab" aria-controls="nav-warrants" aria-selected="false" data-detail-tabs-target='tabBtn'><?= __("Warrants") ?>
+    role="tab" aria-controls="nav-warrants" aria-selected="false" data-detail-tabs-target='tabBtn'><?= __('Warrants') ?>
 </button>
 <button class="nav-link" id="nav-approvals-tab" data-bs-toggle="tab" data-bs-target="#nav-approvals" type="button"
     role="tab" aria-controls="nav-approvals" aria-selected="false"
-    data-detail-tabs-target='tabBtn'><?= __("Approval Log") ?>
+    data-detail-tabs-target='tabBtn'><?= __('Approval Log') ?>
 </button>
 <button class="nav-link" id="nav-notes-tab" data-bs-toggle="tab" data-bs-target="#nav-notes" type="button" role="tab"
-    aria-controls="nav-notes" aria-selected="false" data-detail-tabs-target='tabBtn'><?= __("Notes") ?>
+    aria-controls="nav-notes" aria-selected="false" data-detail-tabs-target='tabBtn'><?= __('Notes') ?>
 </button>
 <?php $this->KMP->endBlock() ?>
-<?php $this->KMP->startBlock("tabContent") ?>
+<?php $this->KMP->startBlock('tabContent') ?>
 <div class="tab-content" id="nav-tabContent">
     <div class="related tab-pane fade m-3" id="nav-warrants" role="tabpanel" aria-labelledby="nav-warrants-tab"
         data-detail-tabs-target="tabContent">
-        <?php if (!empty($warrantRoster->warrants)): ?>
+        <?php if (!empty($warrantRoster->warrants)) : ?>
         <div class="table-responsive">
             <table class="table table-striped">
                 <tr>
@@ -84,24 +86,39 @@ echo $this->KMP->startBlock("pageTitle") ?>
                     <th scope="col"><?= __('Status') ?></th>
                     <th scope="col" class="actions"></th>
                 </tr>
-                <?php foreach ($warrantRoster->warrants as $warrant): ?>
+                <?php foreach ($warrantRoster->warrants as $warrant) : ?>
                 <tr>
                     <td><?= h($warrant->name) ?></td>
                     <td>
                         <?= $this->Html->link(
-                                    h($warrant->member->sca_name),
-                                    ['controller' => 'Members', 'action' => 'view', $warrant->member->id],
-                                    ['class' => 'text-decoration-none', 'target' => '_blank']
-                                ) ?>
+                            h($warrant->member->sca_name),
+                            ['controller' => 'Members', 'action' => 'view', $warrant->member->id],
+                            ['class' => 'text-decoration-none', 'target' => '_blank'],
+                        ) ?>
                     </td>
-                    <td><?= $this->Timezone->format($warrant->start_on, null, null, \IntlDateFormatter::SHORT) ?></td>
-                    <td><?= $this->Timezone->format($warrant->expires_on, null, null, \IntlDateFormatter::SHORT) ?></td>
-                    <td><?= h($warrant->status) ?></td>
+                    <td><?= $this->Timezone->calendarDate($warrant->start_on, IntlDateFormatter::SHORT) ?></td>
+                    <td><?= $this->Timezone->calendarDate($warrant->expires_on, IntlDateFormatter::SHORT) ?></td>
+                    <td><?= h($warrant->display_status) ?></td>
                     <td class="actions text-end text-nowrap">
-                        <?php if ($warrant->status == Warrant::PENDING_STATUS && $user->checkCan("decline", "WarrantRosters")) :
-                                    if (!$userApprovedAlready): ?>
-                        <?= $this->Form->postLink(__('Release from Office'), ['controller' => 'WarrantRosters', 'action' => 'declineWarrantInRoster', $warrantRoster->id, $warrant->id], ['confirm' => __('This will decline this individual warrant and release {0} from their office.', $warrant->member->sca_name), 'class' => 'btn-sm btn btn-danger']) ?>
-                        <?php endif ?>
+                        <?php $canRelease = $warrant->status === Warrant::PENDING_STATUS
+                            && !$userApprovedAlready && $user->checkCan('decline', 'WarrantRosters'); ?>
+                        <?php if ($canRelease) : ?>
+                            <?= $this->Form->postLink(
+                                __('Release from Office'),
+                                [
+                                    'controller' => 'WarrantRosters',
+                                    'action' => 'declineWarrantInRoster',
+                                    $warrantRoster->id,
+                                    $warrant->id,
+                                ],
+                                [
+                                    'confirm' => __(
+                                        'This will decline this individual warrant and release {0} from their office.',
+                                        $warrant->member->sca_name,
+                                    ),
+                                    'class' => 'btn-sm btn btn-danger',
+                                ],
+                            ) ?>
                         <?php endif ?>
                     </td>
                 </tr>
@@ -113,7 +130,7 @@ echo $this->KMP->startBlock("pageTitle") ?>
     <div class="related tab-pane fade m-3" id="nav-approvals" role="tabpanel" aria-labelledby="nav-approvals-tab"
         data-detail-tabs-target="tabContent">
 
-        <?php if (!empty($approvalResponses)): ?>
+        <?php if (!empty($approvalResponses)) : ?>
         <div class="table-responsive">
             <table class="table table-striped">
                 <tr>
@@ -122,11 +139,11 @@ echo $this->KMP->startBlock("pageTitle") ?>
                     <th scope="col"><?= __('Responded On') ?></th>
                     <th scope="col"><?= __('Comment') ?></th>
                 </tr>
-                <?php foreach ($approvalResponses as $response): ?>
+                <?php foreach ($approvalResponses as $response) : ?>
                 <tr>
                     <td><?= h($response->member->sca_name) ?></td>
                     <td><?= h($response->decision) ?></td>
-                    <td><?= $this->Timezone->format($response->responded_at, null, null, \IntlDateFormatter::SHORT) ?>
+                    <td><?= $this->Timezone->format($response->responded_at, null, null, IntlDateFormatter::SHORT) ?>
                     </td>
                     <td><?= h($response->comment ?? '') ?></td>
                 </tr>
@@ -140,7 +157,7 @@ echo $this->KMP->startBlock("pageTitle") ?>
         <?= $this->cell('Notes', [
             'entity_id' => $warrantRoster->id,
             'entity_type' => 'WarrantRosters',
-            'viewPrivate' => $user->checkCan("viewPrivateNotes", "WarrantRosters"),
+            'viewPrivate' => $user->checkCan('viewPrivateNotes', 'WarrantRosters'),
         ]) ?>
     </div>
 </div>

@@ -321,7 +321,7 @@ class ApprovalsController extends AppController
 
         $approvalsTable = $this->fetchTable('WorkflowApprovals');
         $approval = $approvalsTable->find()
-            ->contain(['WorkflowInstances' => ['WorkflowDefinitions']])
+            ->select(['id'])
             ->where(['WorkflowApprovals.approval_token' => $token])
             ->first();
 
@@ -331,8 +331,14 @@ class ApprovalsController extends AppController
             return $this->redirect(['action' => 'approvals']);
         }
 
+        $memberId = (int)$this->request->getAttribute('identity')->id;
+        if (!$this->isApprovalPendingForMember((int)$approval->id, $memberId)) {
+            $this->Flash->info(__('This request is no longer awaiting your response.'));
+
+            return $this->redirect(['action' => 'approvals']);
+        }
+
         $this->set('focusedApprovalId', $approval->id);
-        $this->set('approvalToken', $token);
 
         $this->render('approvals');
     }
@@ -390,6 +396,13 @@ class ApprovalsController extends AppController
             $personalApprovalScope[] = ['WorkflowApprovals.id IN' => $eligibleIds];
         }
         $baseQuery->where(['OR' => $personalApprovalScope]);
+
+        // Keep an email-linked request on page one without widening the member's queue.
+        $focusedId = filter_var($this->request->getQuery('focus_approval_id'), FILTER_VALIDATE_INT);
+        if ($focusedId && in_array($focusedId, $eligibleIds, true)) {
+            $baseQuery->orderBy($baseQuery->expr()->case()
+                ->when(['WorkflowApprovals.id' => $focusedId])->then(0)->else(1));
+        }
 
         $result = $this->processDataverseGrid([
             'gridKey' => 'Workflows.approvals.main',

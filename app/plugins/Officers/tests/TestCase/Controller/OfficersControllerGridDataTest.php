@@ -139,6 +139,48 @@ class OfficersControllerGridDataTest extends HttpIntegrationTestCase
         $this->assertResponseContains('Exp. ' . $currentExpiration->format('M j, Y'));
     }
 
+    public function testApprovedFutureAssignmentRetainsDatesAndCannotRequestDuplicateWarrant(): void
+    {
+        [$officer, , , $ids] = $this->prepareOfficerWarrantHistory();
+        $starts = DateTime::now()->addMonths(2)->startOfDay();
+        $ends = $starts->addDays(10);
+        $this->getTableLocator()->get('Officers.Officers')->updateAll(
+            ['status' => Officer::UPCOMING_STATUS, 'start_on' => $starts],
+            ['id' => $officer->id],
+        );
+        $this->getTableLocator()->get('Warrants')->updateAll(
+            ['start_on' => $starts, 'expires_on' => $ends],
+            ['id' => $ids[0]],
+        );
+        $this->get('/officers/officers/grid-data?' . http_build_query([
+            'branch_id' => $officer->branch_id,
+            'view_id' => 'sys-officers-upcoming',
+            'filter' => ['warrant_state' => ['Upcoming']],
+        ]));
+        $this->assertResponseOk();
+        $body = (string)$this->_response->getBody();
+        $this->assertSame(1, preg_match('/<tr[^>]*data-id="' . $officer->id . '"[^>]*>.*?<\/tr>/s', $body, $matches));
+        $this->assertStringContainsString('Upcoming', $matches[0]);
+        $this->assertStringContainsString($starts->format('F j, Y'), $matches[0]);
+        $this->assertStringContainsString($ends->format('M j, Y'), $matches[0]);
+        $this->assertStringNotContainsString('Missing', $matches[0]);
+        $this->assertStringNotContainsString('Request Warrant', $matches[0]);
+
+        $this->get('/officers/officers/grid-data?' . http_build_query([
+            'branch_id' => $officer->branch_id,
+            'view_id' => 'sys-officers-upcoming',
+            'filter' => ['warrant_state' => ['Missing']],
+        ]));
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('data-id="' . $officer->id . '"');
+
+        $this->get('/officers/officers/warrant-history/' . $officer->id);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Upcoming');
+        $this->assertResponseContains('datetime="' . $starts->format('Y-m-d') . '"');
+        $this->assertResponseContains('datetime="' . $ends->format('Y-m-d') . '"');
+    }
+
     public function testBranchGridRelationSortsLoadPendingWarrants(): void
     {
         [$officer, , , $warrantIds] = $this->prepareOfficerWarrantHistory();

@@ -772,6 +772,46 @@ class UnifiedApprovalsControllerTest extends HttpIntegrationTestCase
         );
     }
 
+    public function testEmailLinkPrioritizesOnlyTheReviewersPendingApprovalBeyondPageOne(): void
+    {
+        $this->authenticateAsSuperUser();
+        $this->cancelSeededPendingApprovals();
+        [$instance, $log] = $this->createNamedWorkflowContext('Linked approvals ' . uniqid());
+        $linked = $this->createApproval($instance, $log, 'Linked request');
+        $other = $this->createApproval($instance, $log, 'Different reviewer', [
+            'member_id' => self::TEST_MEMBER_AGATHA_ID,
+        ]);
+        $approvals = $this->getTableLocator()->get('WorkflowApprovals');
+        $token = bin2hex(random_bytes(16));
+        $otherToken = bin2hex(random_bytes(16));
+        $approvals->updateAll(['approval_token' => $token], ['id' => $linked]);
+        $approvals->updateAll(['approval_token' => $otherToken], ['id' => $other]);
+        for ($i = 0; $i < 26; $i++) {
+            $this->createApproval($instance, $log, 'Newer request ' . $i);
+        }
+        WorkflowApprovalsTable::clearPendingApprovalEligibilityCache();
+
+        $this->get('/approvals/grid-data?view_id=sys-approvals-pending');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('data-id="' . $linked . '"');
+
+        $this->get('/approvals/respond/' . $token);
+        $this->assertResponseOk();
+        $this->assertResponseContains('focus_approval_id=' . $linked);
+        $this->get('/approvals/grid-data?view_id=sys-approvals-pending&focus_approval_id=' . $linked);
+        $this->assertResponseOk();
+        $rows = array_values(iterator_to_array($this->viewVariable('data')));
+        $this->assertSame($linked, $rows[0]->id);
+        $this->assertGreaterThan(1, count($rows));
+        $this->assertResponseContains('data-id="' . $linked . '"');
+
+        $this->get('/approvals/respond/' . $otherToken);
+        $this->assertRedirect(['controller' => 'Approvals', 'action' => 'approvals']);
+        $this->get('/approvals/grid-data?view_id=sys-approvals-pending&focus_approval_id=' . $other);
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('data-id="' . $other . '"');
+    }
+
     public function testMyApprovalsAddsCountedTabForEachPendingWorkflowType(): void
     {
         $this->authenticateAsSuperUser();

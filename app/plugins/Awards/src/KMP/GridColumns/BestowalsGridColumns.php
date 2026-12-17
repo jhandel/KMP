@@ -285,6 +285,7 @@ class BestowalsGridColumns extends BaseGridColumns
                 'key' => 'close_date',
                 'label' => __('Close date'),
                 'type' => 'date',
+                'calendarDate' => true,
                 'sortable' => true,
                 'searchable' => false,
                 'filterable' => true,

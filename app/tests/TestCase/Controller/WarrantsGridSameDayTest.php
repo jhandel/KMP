@@ -56,6 +56,43 @@ class WarrantsGridSameDayTest extends HttpIntegrationTestCase
         return $saved;
     }
 
+    public function testFutureWarrantGridShowsCalendarDateAndUpcomingWithoutChangingStoredStatus(): void
+    {
+        $start = DateTime::now()->addMonths(2)->startOfDay();
+        $saved = $this->createTestWarrant($start, $start->addDays(10));
+        $this->get('/warrants/grid-data?' . http_build_query([
+            'view_id' => 'sys-warrants-upcoming',
+            'filter' => ['status' => [Warrant::UPCOMING_STATUS]],
+            'start_on_start' => $start->toDateString(),
+            'start_on_end' => $start->toDateString(),
+        ]));
+        $this->assertResponseOk();
+        $this->assertResponseContains($saved->get('name'));
+        $this->assertResponseContains($start->format('F j, Y'));
+        $this->assertResponseContains($start->addDays(10)->format('F j, Y'));
+        $this->assertSame(Warrant::UPCOMING_STATUS, $saved->get('display_status'));
+        $this->assertSame(Warrant::CURRENT_STATUS, $saved->get('status'));
+
+        $this->get('/warrants/grid-data?' . http_build_query([
+            'view_id' => 'sys-warrants-upcoming',
+            'start_on_start' => $start->toDateString(),
+            'start_on_end' => $start->toDateString(),
+            'export' => 'csv',
+        ]));
+        $this->assertResponseOk();
+        $this->assertResponseContains($saved->get('name'));
+        $this->assertResponseContains($start->toDateString());
+        $this->assertResponseContains($start->addDays(10)->toDateString());
+        $this->assertResponseContains(Warrant::UPCOMING_STATUS);
+
+        $this->get('/warrants/grid-data?' . http_build_query([
+            'view_id' => 'sys-warrants-upcoming',
+            'filter' => ['status' => [Warrant::CURRENT_STATUS]],
+        ]));
+        $this->assertResponseOk();
+        $this->assertResponseNotContains($saved->get('name'));
+    }
+
     /**
      * A warrant whose start_on is today (with a time component past midnight)
      * must appear in the "Current" system view grid data.

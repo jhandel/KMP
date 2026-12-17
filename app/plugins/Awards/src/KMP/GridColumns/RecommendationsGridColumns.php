@@ -669,6 +669,7 @@ class RecommendationsGridColumns extends BaseGridColumns
                 'key' => 'given',
                 'label' => 'Given Date',
                 'type' => 'date',
+                'calendarDate' => true,
                 'sortable' => true,
                 'filterable' => true,
                 'filterType' => 'date-range',

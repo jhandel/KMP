@@ -108,6 +108,9 @@ class DefaultWarrantManager implements WarrantManagerInterface
                 // Re-read after locking workflow instances so an approval that
                 // won the race cannot be overwritten as a replacement.
                 $pendingWarrants = $this->findMatchingPendingWarrants($normalizedRequests);
+                if ($this->hasApprovedCoverage($normalizedRequests)) {
+                    return new ServiceResult(false, 'An approved warrant already covers the requested period.');
+                }
                 $existingRosterId = $this->findEquivalentPendingRoster(
                     $normalizedRequests,
                     $pendingWarrants,
@@ -360,6 +363,49 @@ class DefaultWarrantManager implements WarrantManagerInterface
     }
 
     /**
+     * Check coverage under the same member and workflow locks as pending reuse.
+     *
+     * @param array<int, array<string, mixed>> $normalizedRequests
+     */
+    private function hasApprovedCoverage(array $normalizedRequests): bool
+    {
+        $bySubject = [];
+        foreach ($normalizedRequests as $request) {
+            $bySubject[$this->warrantIdentityKey($request)] = $request;
+        }
+        $approved = TableRegistry::getTableLocator()->get('Warrants')->find()
+            ->where([
+                'Warrants.status' => Warrant::CURRENT_STATUS,
+                'Warrants.expires_on >=' => Warrant::kingdomToday()->toDateString(),
+                'OR' => array_map($this->warrantSubject(...), $normalizedRequests),
+            ]);
+        foreach ($approved as $warrant) {
+            $request = $bySubject[$this->warrantIdentityKey($warrant)];
+            if ($warrant->coversPeriod($request['start_on'], $request['expires_on'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, mixed> $request
+     * @return array<string, mixed>
+     */
+    private function warrantSubject(array $request): array
+    {
+        $role = $request['member_role_id'];
+
+        return [
+            'Warrants.entity_type' => $request['entity_type'],
+            'Warrants.entity_id' => $request['entity_id'],
+            'Warrants.member_id' => $request['member_id'],
+            $role === null ? 'Warrants.member_role_id IS' : 'Warrants.member_role_id' => $role,
+        ];
+    }
+
+    /**
      * Find in-flight warrants for any requested warrant subject.
      *
      * @param array<int, array<string, mixed>> $normalizedRequests
@@ -367,20 +413,7 @@ class DefaultWarrantManager implements WarrantManagerInterface
      */
     private function findMatchingPendingWarrants(array $normalizedRequests): array
     {
-        $identityConditions = [];
-        foreach ($normalizedRequests as $request) {
-            $condition = [
-                'Warrants.entity_type' => $request['entity_type'],
-                'Warrants.entity_id' => $request['entity_id'],
-                'Warrants.member_id' => $request['member_id'],
-            ];
-            if ($request['member_role_id'] === null) {
-                $condition['Warrants.member_role_id IS'] = null;
-            } else {
-                $condition['Warrants.member_role_id'] = $request['member_role_id'];
-            }
-            $identityConditions[] = $condition;
-        }
+        $identityConditions = array_map($this->warrantSubject(...), $normalizedRequests);
 
         return TableRegistry::getTableLocator()->get('Warrants')
             ->find()
@@ -493,9 +526,9 @@ class DefaultWarrantManager implements WarrantManagerInterface
     }
 
     /**
-     * @param array<string, mixed> $warrant
+     * @param \App\Model\Entity\Warrant|array<string, mixed> $warrant
      */
-    private function warrantIdentityKey(array $warrant): string
+    private function warrantIdentityKey(array|Warrant $warrant): string
     {
         return hash('sha256', implode("\0", [
             (string)$warrant['entity_type'],

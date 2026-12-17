@@ -54,6 +54,49 @@ describe('dialogs across document, frame, and cached visits', () => {
         expect(controller.contentTarget).not.toHaveTextContent('Closed dialog response');
     });
 
+    test.each([[true, 'Feedback'], [false, 'Comment']])('renders the response label for feedback=%s', (feedback, expected) => {
+        document.body.innerHTML = `<div id="approvalResponseModal">
+            <form id="approvalResponseForm"><input id="approvalResponseApprovalId"><input id="approvalResponseApprovalIds">
+                <label for="approvalComment"><span data-approval-response-target="commentRequiredHint"></span></label>
+                <textarea id="approvalComment"></textarea>
+            </form></div>`;
+        window.Stimulus.getControllerForElementAndIdentifier = jest.fn();
+        controller = new ApprovalDialogController();
+        controller.bindingsValue = {
+            feedback: 'Feedback', comment: 'Comment', required: 'required',
+            requiredForRejections: 'required on rejection', unableToReadTheSelectedApprovalDetails: 'Invalid selection'
+        };
+        controller.connect();
+        const button = document.createElement('button');
+        button.dataset.outletBtnBtnDataValue = JSON.stringify({ id: 7, approver_config: { feedback_response: feedback } });
+        document.getElementById('approvalResponseModal').dispatchEvent(modalEvent('show.bs.modal', button));
+        const label = document.querySelector('textarea').labels[0];
+        expect(label.textContent).toBe(expected + (feedback ? ' required' : ' required on rejection'));
+    });
+
+    test('a delayed approval grid opens only the exact response button once', () => {
+        jest.useFakeTimers();
+        try {
+            document.body.innerHTML = '<div id="approvalResponseModal"></div><turbo-frame id="approvals-grid"></turbo-frame>';
+            controller = new ApprovalDialogController();
+            controller.bindingsValue = { focusedApprovalId: 7 };
+            controller.connect();
+            jest.runOnlyPendingTimers();
+            const frame = document.querySelector('turbo-frame');
+            frame.innerHTML = `<button data-bs-target="#other" data-outlet-btn-btn-data-value='{"id":7}'></button>
+                <button data-bs-target="#approvalResponseModal" data-outlet-btn-btn-data-value='invalid'></button>
+                <button data-bs-target="#approvalResponseModal" data-outlet-btn-btn-data-value='{"id":70}'></button>
+                <button data-bs-target="#approvalResponseModal" data-outlet-btn-btn-data-value='{"id":"7"}'></button>`;
+            const clicked = jest.fn();
+            frame.addEventListener('click', clicked);
+            frame.dispatchEvent(new Event('turbo:frame-load', { bubbles: true }));
+            frame.dispatchEvent(new Event('turbo:frame-load', { bubbles: true }));
+            expect(clicked).toHaveBeenCalledTimes(1);
+            expect(clicked.mock.calls[0][0].target).toBe(frame.lastElementChild);
+            expect(document.activeElement).toBe(frame.lastElementChild);
+        } finally { jest.useRealTimers(); }
+    });
+
     test('reconnecting an approval dialog configures exactly once per opening and releases deep-link timers', () => {
         jest.useFakeTimers();
         try {
@@ -63,8 +106,9 @@ describe('dialogs across document, frame, and cached visits', () => {
             window.Stimulus.getControllerForElementAndIdentifier = jest.fn(() => ({ configure }));
             controller = new ApprovalDialogController();
             controller.element = document.getElementById('approvalResponseModal');
-            controller.bindingsValue = { focusedApprovalId: 7 };
+            controller.bindingsValue = { focusedApprovalId: 7, unableToReadTheSelectedApprovalDetails: 'Invalid selection' };
             const button = document.createElement('button');
+            button.dataset.bsTarget = '#approvalResponseModal';
             button.dataset.outletBtnBtnDataValue = '{"id":7}';
             document.body.append(button);
             const click = jest.spyOn(button, 'click');
@@ -72,6 +116,10 @@ describe('dialogs across document, frame, and cached visits', () => {
             controller.element.dispatchEvent(modalEvent('show.bs.modal', button));
             expect(configure).toHaveBeenCalledTimes(1);
             expect(configure.mock.calls[0][0].id).toBe(7);
+            button.dataset.outletBtnBtnDataValue = 'malformed';
+            controller.element.dispatchEvent(modalEvent('show.bs.modal', button));
+            expect(configure.mock.calls[1][0]).toMatchObject({ id: 0, bulkIds: [], bulkError: 'Invalid selection' });
+            expect(document.getElementById('approvalResponseApprovalId')).toHaveValue('0');
             controller.disconnect();
             jest.advanceTimersByTime(1001);
             expect(click).not.toHaveBeenCalled();

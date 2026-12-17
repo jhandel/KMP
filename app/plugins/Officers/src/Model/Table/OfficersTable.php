@@ -31,6 +31,7 @@ use Officers\Model\Entity\Officer;
  * @property \Officers\Model\Table\OfficesTable&\Cake\ORM\Association\BelongsTo $DeputyToOffices
  * @property \App\Model\Table\BranchesTable&\Cake\ORM\Association\BelongsTo $DeputyToBranches
  * @property \App\Model\Table\WarrantsTable&\Cake\ORM\Association\HasOne $CurrentWarrants
+ * @property \App\Model\Table\WarrantsTable&\Cake\ORM\Association\HasMany $UpcomingWarrants
  * @property \App\Model\Table\WarrantsTable&\Cake\ORM\Association\HasMany $PendingWarrants
  * @property \App\Model\Table\WarrantsTable&\Cake\ORM\Association\HasMany $Warrants
  * @property \App\Model\Table\NotesTable&\Cake\ORM\Association\HasMany $TermNotes
@@ -118,6 +119,17 @@ class OfficersTable extends BaseTable
                 'CurrentWarrants.start_on <=' => $now,
                 'CurrentWarrants.expires_on >=' => $now,
             ],
+        ]);
+        $this->hasMany('UpcomingWarrants', [
+            'className' => 'Warrants',
+            'foreignKey' => 'entity_id',
+            'conditions' => [
+                'UpcomingWarrants.entity_type' => 'Officers.Officers',
+                'UpcomingWarrants.status' => Warrant::CURRENT_STATUS,
+                'UpcomingWarrants.start_on >' => $now,
+                'UpcomingWarrants.expires_on >=' => $now,
+            ],
+            'sort' => ['UpcomingWarrants.start_on' => 'ASC'],
         ]);
         $this->hasMany('PendingWarrants', [
             'className' => 'Warrants',
@@ -409,6 +421,7 @@ class OfficersTable extends BaseTable
                 return $q
                     ->select(['id', 'start_on', 'expires_on', 'entity_id']);
             };
+            $contain['UpcomingWarrants'] = $contain['PendingWarrants'];
             $contain['ReportsToCurrently'] = function ($q) {
                 return $q
                     ->contain([

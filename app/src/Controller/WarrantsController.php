@@ -131,9 +131,9 @@ class WarrantsController extends AppController
             'showFilterPills' => true,
         ]);
 
-        // Handle CSV export
+        // Entity mode preserves the computed status alongside the filtered warrant dates.
         if (!empty($result['isCsvExport'])) {
-            return $this->handleCsvExport($result, $csvExportService, 'warrants');
+            return $this->handleCsvExport($result, $csvExportService, 'warrants', data: $result['query']);
         }
 
         // Set view variables

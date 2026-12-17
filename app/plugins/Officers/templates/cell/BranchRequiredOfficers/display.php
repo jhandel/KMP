@@ -23,8 +23,8 @@
                             <span class="badge text-bg-warning">
                                 <abbr title="<?= __('Emergency Replacement') ?>">ER</abbr></span>
                         <?php endif; ?>
-                        (<?= $this->Timezone->format($officer->start_on, 'Y-m-d', false) ?> -
-                        <?= $this->Timezone->format($officer->expires_on, 'Y-m-d', false) ?>)
+                        (<?= $this->Timezone->calendarDate($officer->start_on, 'Y-m-d') ?> -
+                        <?= $this->Timezone->calendarDate($officer->expires_on, 'Y-m-d') ?>)
                     <?php endforeach; ?>
                     <?php if ($onlyEr) : ?>
                         <div class="small text-body-secondary">

@@ -154,6 +154,9 @@ describe('MemberCardProfileController', () => {
         expect(controller.scaNameTarget.textContent).toBe('Sir John');
         expect(controller.branchNameTarget.textContent).toBe('Stargate');
         expect(controller.membershipInfoTarget.textContent).toContain('12345');
+        const expected = new Date(2099, 11, 31).toLocaleDateString();
+        expect(controller.membershipInfoTarget.textContent).toContain(expected);
+        expect(controller.backgroundCheckTarget.textContent).toContain(expected);
         expect(controller.loadingTarget.hidden).toBe(true);
         expect(controller.memberDetailsTarget.hidden).toBe(false);
     });

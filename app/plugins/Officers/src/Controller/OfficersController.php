@@ -777,6 +777,7 @@ class OfficersController extends AppController
             $contain['PendingWarrants'] = function ($q) {
                 return $q->select(['id', 'start_on', 'expires_on', 'entity_id']);
             };
+            $contain['UpcomingWarrants'] = $contain['PendingWarrants'];
         }
         if ($queryContext->loadsColumn('member_warrant_summary')) {
             $contain['Warrants'] = function ($q) {
@@ -1325,6 +1326,7 @@ class OfficersController extends AppController
             ) {
                 $contain['CurrentWarrants'] = fn($q) => $q->select(['id', 'start_on', 'expires_on', 'entity_id']);
                 $contain['PendingWarrants'] = fn($q) => $q->select(['id', 'start_on', 'expires_on', 'entity_id']);
+                $contain['UpcomingWarrants'] = $contain['PendingWarrants'];
             }
             if ($queryContext->loadsColumn('member_warrant_summary')) {
                 $contain['Warrants'] = fn($q) => $q

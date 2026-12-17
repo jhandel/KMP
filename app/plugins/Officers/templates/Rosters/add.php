@@ -96,7 +96,12 @@ $this->KMP->endBlock();
                                 <td></td>
                         <?php else : ?>
                             <tr scope="row">
-                                <td><input type="checkbox" name="check_list[]" value=<?= h($officer->id) ?>
+                                <td><input type="checkbox" name="check_list[]" value="<?= h($officer->id) ?>"
+                                        aria-label="<?= h(__(
+                                            'Include {0} at {1}',
+                                            $officer->member->sca_name,
+                                            $officer->branch->name,
+                                        )) ?>"
                                         form="createRoster"
                                         data-action="officer-roster-table#rowChecked" checked
                                         data-officer-roster-table-target="rowCheckbox">
@@ -110,13 +115,13 @@ $this->KMP->endBlock();
                                 ? ': ' . h($officer->deputy_description)
                                 : '' ?>
                             </td>
-                            <td><?= $this->Timezone->format($officer->expires_on, null, 'M d, Y') ?></td>
+                            <td><?= $this->Timezone->calendarDate($officer->expires_on, 'M d, Y') ?></td>
                             <td><?= h($officer->member->sca_name) ?></td>
                             <td><?= h($officer->member->email_address) ?></td>
                             <td><?= h($officer->member->phone_number) ?></td>
                             <td>
                                 <?= $officer->member->membership_expires_on
-                                    ? $this->Timezone->format($officer->member->membership_expires_on, null, 'M d, Y')
+                                    ? $this->Timezone->calendarDate($officer->member->membership_expires_on, 'M d, Y')
                                     : 'N/A' ?>
                             </td>
                             <td>
@@ -140,21 +145,16 @@ $this->KMP->endBlock();
                             </td>
                             <td>
                                 <?= $officer->new_warrant_start_date
-                                    ? $this->Timezone->format($officer->new_warrant_start_date, null, 'Y-m-d')
+                                    ? $this->Timezone->calendarDate($officer->new_warrant_start_date, 'Y-m-d')
                                     : 'N/A' ?>
-                                <?php if (count($officer->start_date_message) > 0) : ?>
-                                    <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip"
-                                        data-bs-title="<?= implode(', ', $officer->start_date_message) ?>">!</span>
-                                <?php endif; ?>
+                                <?php foreach ($officer->start_date_message as $issue) : ?>
+                                    <span class="d-block"><?= h($issue) ?></span>
+                                <?php endforeach; ?>
                             </td>
                             <td>
                                 <?= $officer->new_warrant_exp_date
-                                    ? $this->Timezone->format($officer->new_warrant_exp_date, null, 'Y-m-d')
+                                    ? $this->Timezone->calendarDate($officer->new_warrant_exp_date, 'Y-m-d')
                                     : 'N/A' ?>
-                                <?php if (count($officer->end_date_message) > 0) : ?>
-                                    <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip"
-                                        data-bs-title="<?= implode(', ', $officer->end_date_message) ?>">!</span>
-                                <?php endif; ?>
                             </td>
                             </tr>
                     <?php endforeach; ?>

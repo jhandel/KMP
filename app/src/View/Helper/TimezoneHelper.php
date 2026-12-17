@@ -58,6 +58,30 @@ class TimezoneHelper extends Helper
             $this->getView()->get('identity');
     }
 
+    /** Preserve a calendar day even when a legacy column stores it as a timestamp. */
+    public function calendarDate(Date|DateTimeInterface|string|null $value, string|int|null $format = null): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+        $day = $value instanceof Date ? $value : new Date(
+            is_string($value) ? $value : $value->format('Y-m-d'),
+        );
+        if (is_int($format)) {
+            $locale = $this->getView()->getRequest()?->getAttribute('locale') ?? I18n::getLocale();
+
+            return (string)$day->i18nFormat($format, $locale);
+        }
+
+        return $day->format($format ?? TzHelper::DISPLAY_DATE_FORMAT);
+    }
+
+    /** Midnight timestamps are still instants unless the caller explicitly selects calendarDate(). */
+    private function isCalendarDate(mixed $value): bool
+    {
+        return $value instanceof Date || (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value));
+    }
+
     /**
      * Format a datetime in the viewer's timezone.
      *
@@ -163,6 +187,9 @@ class TimezoneHelper extends Helper
             }
         }
 
+        if ($this->isCalendarDate($datetime)) {
+            return $this->calendarDate($datetime, $intlDateFormat ?? $format);
+        }
         $member = $member ?? $this->currentUser;
 
         $converted = TzHelper::toUserTimezone($datetime, $member, null, $gathering);
@@ -248,6 +275,10 @@ class TimezoneHelper extends Helper
             return '';
         }
 
+        if ($this->isCalendarDate($datetime)) {
+            return $this->calendarDate($datetime, $format);
+        }
+
         $member = $member ?? $this->currentUser;
         $format = $format ?? TzHelper::DISPLAY_DATE_FORMAT;
 
@@ -294,6 +325,10 @@ class TimezoneHelper extends Helper
     {
         if ($datetime === null) {
             return '';
+        }
+
+        if ($this->isCalendarDate($datetime)) {
+            return $this->calendarDate($datetime, $format ?? 'Y-m-d');
         }
 
         $member = $member ?? $this->currentUser;

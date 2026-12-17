@@ -97,6 +97,10 @@ const KMP_Timezone = {
         };
 
         const formatOptions = options ? { ...defaultOptions, ...options } : defaultOptions;
+        // ISO calendar dates already identify the desired day in every time zone.
+        if (typeof utcDateTime === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(utcDateTime)) {
+            formatOptions.timeZone = 'UTC';
+        }
 
         try {
             return new Intl.DateTimeFormat('en-US', formatOptions).format(date);

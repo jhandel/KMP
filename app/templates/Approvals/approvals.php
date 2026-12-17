@@ -5,11 +5,14 @@
  *
  * @var \App\View\AppView $this
  * @var int|null $focusedApprovalId Pre-selected approval from token deep link
- * @var string|null $approvalToken Token from email deep link
  */
 
 $focusedApprovalId = $focusedApprovalId ?? null;
-$approvalToken = $approvalToken ?? null;
+$gridQuery = $focusedApprovalId ? [
+    'view_id' => 'sys-approvals-pending',
+    'focus_approval_id' => $focusedApprovalId,
+    'page' => 1,
+] : [];
 $triageUrl = $this->Url->build(['controller' => 'Approvals', 'action' => 'updateTriage']);
 $bestowalGatheringLookupUrl = $this->Url->build([
     'controller' => 'Approvals',
@@ -29,7 +32,11 @@ $this->KMP->endBlock(); ?>
      data-approval-detail-triage-url-value="<?= h($triageUrl) ?>">
 <?= $this->element('dv_grid', [
     'frameId' => 'approvals-grid',
-    'dataUrl' => $this->Url->build(['controller' => 'Approvals', 'action' => 'approvalsGridData']),
+    'dataUrl' => $this->Url->build([
+        'controller' => 'Approvals',
+        'action' => 'approvalsGridData',
+        '?' => $gridQuery,
+    ]),
 ]) ?>
 </div>
 

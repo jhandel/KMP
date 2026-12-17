@@ -114,8 +114,9 @@ if ($rowDomIdPrefix !== null && $rowDomIdPrefix !== '' && $rowId !== null) {
                         echo $value !== null ? h($value) : '<span class="text-muted">—</span>';
                         break;
                     case 'boolean':
-                        echo $value ? '<kmp-icon name="circle-check" class="text-success" aria-hidden="true"></kmp-icon>' :
-                            '<kmp-icon name="circle-x" class="text-danger" aria-hidden="true"></kmp-icon>';
+                        echo $value
+                            ? '<kmp-icon name="circle-check" class="text-success" aria-hidden="true"></kmp-icon>'
+                            : '<kmp-icon name="circle-x" class="text-danger" aria-hidden="true"></kmp-icon>';
                         break;
                     case 'badge':
                         $badgeConfig = $column['badgeConfig'] ?? null;
@@ -135,7 +136,9 @@ if ($rowDomIdPrefix !== null && $rowDomIdPrefix !== '' && $rowId !== null) {
                         }
                         break;
                     case 'date':
-                        if ($value instanceof DateTime) {
+                        if ($value && !empty($column['calendarDate'])) {
+                            echo h($this->Timezone->calendarDate($value));
+                        } elseif ($value instanceof DateTime) {
                             echo h($this->Timezone->date($value));
                         } elseif ($value) {
                             echo h($value);

@@ -9,6 +9,20 @@ use Cake\ORM\Query\SelectQuery;
 
 class DataverseGridTraitTest extends BaseTestCase
 {
+    public function testCalendarDateFiltersUseTheStoredDayAndPreserveExplicitTimestamps(): void
+    {
+        $grid = new class {
+            use DataverseGridTrait {
+                dateFilterBoundary as public;
+            }
+        };
+        $column = ['calendarDate' => true];
+        $this->assertSame('2027-01-07', $grid->dateFilterBoundary('2027-01-07', true, $column));
+        $this->assertSame('2027-01-07 23:59:59', $grid->dateFilterBoundary('2027-01-07', false, $column));
+        $instant = '2027-01-07 12:45:00';
+        $this->assertSame($instant, $grid->dateFilterBoundary($instant, false, $column));
+    }
+
     public function testSelectedSortReplacesOrderingFromTheBaseQuery(): void
     {
         $harness = new class {

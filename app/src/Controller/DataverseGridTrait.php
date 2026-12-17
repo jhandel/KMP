@@ -586,14 +586,17 @@ trait DataverseGridTrait
                     $qualifiedField = $columnMeta['queryField'] ??
                         (strpos($columnKey, '.') === false ? $tableName . '.' . $columnKey : $columnKey);
 
+                    $columnMeta['calendarDate'] ??= $baseQuery->getTypeMap()->type($qualifiedField) === 'date';
                     // Check if this column has nullMeansActive flag (for expires_on/end_date fields)
                     $nullMeansActive = $columnMeta['nullMeansActive'] ?? false;
 
                     if ($startDate !== null && $startDate !== '') {
                         if (!in_array($columnKey, $skipFilterColumns, true)) {
-                            // Convert date-only strings from kingdom timezone to UTC
-                            // so SQL comparisons work correctly against UTC-stored datetimes.
-                            $effectiveStartDate = $this->convertDateBoundaryToUtc($startDate, true);
+                            $effectiveStartDate = $this->dateFilterBoundary(
+                                $startDate,
+                                empty($columnMeta['calendarDate']) || $startOperator !== 'gt',
+                                $columnMeta,
+                            );
                             $startComparison = $startOperator === 'gt' ? ' >' : ' >=';
 
                             // For lower bound (start >= value), check nullMeansActive flag
@@ -618,9 +621,11 @@ trait DataverseGridTrait
                     }
                     if ($endDate !== null && $endDate !== '') {
                         if (!in_array($columnKey, $skipFilterColumns, true)) {
-                            // Convert date-only strings from kingdom timezone to UTC
-                            // so SQL comparisons work correctly against UTC-stored datetimes.
-                            $effectiveEndDate = $this->convertDateBoundaryToUtc($endDate, false);
+                            $effectiveEndDate = $this->dateFilterBoundary(
+                                $endDate,
+                                !empty($columnMeta['calendarDate']) && $endOperator === 'lt',
+                                $columnMeta,
+                            );
                             $endComparison = $endOperator === 'lt' ? ' <' : ' <=';
 
                             $baseQuery->where([$qualifiedField . $endComparison => $effectiveEndDate]);
@@ -1833,6 +1838,16 @@ trait DataverseGridTrait
             array_keys($results),
             $results,
         );
+    }
+
+    /** Calendar columns compare stored days. Instant columns compare kingdom-local days in UTC. */
+    protected function dateFilterBoundary(string $value, bool $startOfDay, array $column): string
+    {
+        if (!empty($column['calendarDate']) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value)) {
+            return $startOfDay ? $value : $value . ' 23:59:59';
+        }
+
+        return $this->convertDateBoundaryToUtc($value, $startOfDay);
     }
 
     /**

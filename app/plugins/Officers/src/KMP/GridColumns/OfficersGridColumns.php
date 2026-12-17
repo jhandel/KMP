@@ -6,6 +6,7 @@ namespace Officers\KMP\GridColumns;
 use App\KMP\GridColumns\BaseGridColumns;
 use App\KMP\TimezoneHelper;
 use App\Model\Entity\ActiveWindowBaseEntity;
+use Cake\ORM\Query\SelectQuery;
 use Officers\Model\Entity\Officer;
 
 /**
@@ -285,14 +286,17 @@ class OfficersGridColumns extends BaseGridColumns
                 'alignment' => 'center',
                 'filterOptions' => [
                     ['value' => 'Active', 'label' => 'Active'],
+                    ['value' => 'Upcoming', 'label' => 'Upcoming'],
                     ['value' => 'Pending', 'label' => 'Pending'],
                     ['value' => 'Missing', 'label' => 'Missing'],
                     ['value' => 'Not Required', 'label' => 'Not Required'],
                 ],
+                'customFilterHandler' => ['class' => self::class, 'method' => 'filterWarrantState'],
                 'description' => 'Current warrant status for this officer',
                 'cellRenderer' => function ($value, $row, $view) {
                     $badgeClasses = [
                         'Active' => 'bg-success',
+                        'Upcoming' => 'bg-info text-dark',
                         'Pending' => 'bg-warning text-dark',
                         'Missing' => 'bg-danger',
                         'Not Required' => 'bg-secondary',
@@ -300,7 +304,17 @@ class OfficersGridColumns extends BaseGridColumns
                     $class = $badgeClasses[$value] ?? 'bg-secondary';
                     $text = $value ?? 'Unknown';
 
-                    return '<span class="badge ' . $class . '">' . h($text) . '</span>';
+                    $summary = '<span class="badge ' . $class . '">' . h($text) . '</span>';
+                    if (!empty($row->upcoming_warrants)) {
+                        $next = $row->upcoming_warrants[0];
+                        $summary .= '<small class="d-block">' . h(__(
+                            'Approved · {0} – {1}',
+                            $view->Timezone->calendarDate($next->start_on, 'M j, Y'),
+                            $view->Timezone->calendarDate($next->expires_on, 'M j, Y'),
+                        )) . '</small>';
+                    }
+
+                    return $summary;
                 },
             ],
 
@@ -351,6 +365,11 @@ class OfficersGridColumns extends BaseGridColumns
                         $badgeClass = 'bg-success';
                         $dateLabel = __('Expires');
                         $date = $row->current_warrant->expires_on;
+                    } elseif (!empty($row->upcoming_warrants)) {
+                        $status = 'Upcoming';
+                        $badgeClass = 'bg-info text-dark';
+                        $dateLabel = __('Starts');
+                        $date = $row->upcoming_warrants[0]->start_on;
                     } elseif (!empty($row->pending_warrants)) {
                         $pendingWarrant = $row->pending_warrants[0];
                         $status = 'Pending';
@@ -371,8 +390,8 @@ class OfficersGridColumns extends BaseGridColumns
                     $accessibleSummary = __('Show warrant history: {0}.', $status);
                     $compactDate = null;
                     if ($date !== null) {
-                        $fullDate = $view->Timezone->date($date);
-                        $compactDate = $view->Timezone->date($date, 'M j, Y');
+                        $fullDate = $view->Timezone->calendarDate($date);
+                        $compactDate = $view->Timezone->calendarDate($date, 'M j, Y');
                         $accessibleSummary = __('Show warrant history: {0}. {1} {2}.', $status, $dateLabel, $fullDate);
                     }
 
@@ -380,8 +399,11 @@ class OfficersGridColumns extends BaseGridColumns
                     $summary .= '<span class="d-inline-flex align-items-center gap-1 text-nowrap" aria-hidden="true">';
                     $summary .= '<span class="badge ' . h($badgeClass) . '">' . h($status) . '</span>';
                     if ($compactDate !== null) {
+                        $compactLabel = $status === 'Upcoming'
+                            ? __('Starts {0}', $compactDate)
+                            : __('Exp. {0}', $compactDate);
                         $summary .= '<span class="small text-body-secondary">'
-                            . h(__('Exp. {0}', $compactDate))
+                            . h($compactLabel)
                             . '</span>';
                     }
                     $summary .= '</span>';
@@ -394,6 +416,7 @@ class OfficersGridColumns extends BaseGridColumns
                 'key' => 'start_on',
                 'label' => 'Start Date',
                 'type' => 'date',
+                'calendarDate' => true,
                 'sortable' => true,
                 'filterable' => true,
                 'filterType' => 'date-range',
@@ -407,6 +430,7 @@ class OfficersGridColumns extends BaseGridColumns
                 'key' => 'expires_on',
                 'label' => 'End Date',
                 'type' => 'date',
+                'calendarDate' => true,
                 'sortable' => true,
                 'filterable' => true,
                 'filterType' => 'date-range',
@@ -522,6 +546,33 @@ class OfficersGridColumns extends BaseGridColumns
                 'description' => 'Reason for assignment revocation/release',
             ],
         ];
+    }
+
+    /** Match the same precedence as Officer::warrant_state without multiplying rows in the grid. */
+    public static function filterWarrantState(SelectQuery $query, mixed $value): SelectQuery
+    {
+        $states = (array)$value;
+        $conditions = [];
+        $otherwise = [];
+        $officers = $query->getRepository();
+        $coverage = ['Active' => 'CurrentWarrants', 'Upcoming' => 'UpcomingWarrants', 'Pending' => 'PendingWarrants'];
+        foreach ($coverage as $state => $alias) {
+            $relation = $officers->getAssociation($alias);
+            $matches = $relation->getTarget()->find()->select(['entity_id'])
+                ->where($relation->getConditions())
+                ->where([$alias . '.entity_id IS NOT' => null]);
+            if (in_array($state, $states, true)) {
+                $conditions[] = [...$otherwise, ['Officers.id IN' => $matches]];
+            }
+            $otherwise[] = ['Officers.id NOT IN' => $matches];
+        }
+        foreach (['Missing' => true, 'Not Required' => false] as $state => $required) {
+            if (in_array($state, $states, true)) {
+                $conditions[] = [...$otherwise, ['Offices.requires_warrant' => $required]];
+            }
+        }
+
+        return $query->where($conditions ? ['OR' => $conditions] : ['1 = 0']);
     }
 
     /**

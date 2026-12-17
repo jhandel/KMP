@@ -99,7 +99,7 @@ $compareDate = new Date($validOn)
 ) : ?>
             <td><?= h($officer->branch->name) ?></td>
             <td><?= h(Officer::labelOfficeName($officer->office->name, $officer->is_emergency_replacement)) ?>
-            <td><?= $this->Timezone->format($officer->expires_on, null, 'M d, Y') ?>
+            <td><?= $this->Timezone->calendarDate($officer->expires_on, 'M d, Y') ?>
                 <?= $officer->deputy_description != null ? ': ' . $officer->deputy_description : '' ?></td>
             <td><?= h($officer->member->sca_name) ?></td>
             <td><?= h($officer->member->first_name) ?> <?= h($officer->member->last_name) ?></td>
@@ -135,7 +135,7 @@ $compareDate = new Date($validOn)
             <td>
 
                 <?= $officer->current_warrant
-                    ? $this->Timezone->format($officer->current_warrant->expires_on, null, 'M d, Y')
+                    ? $this->Timezone->calendarDate($officer->current_warrant->expires_on, 'M d, Y')
                     : 'No Warrant' ?>
                 <?php if (
                 ($officer->office->requires_warrant && (

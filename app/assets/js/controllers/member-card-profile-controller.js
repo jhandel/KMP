@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
+import { cardExpiry } from "../services/calendar-date-service.js";
 
 /**
  * MemberCardProfile Stimulus Controller
@@ -153,29 +154,16 @@ class MemberCardProfile extends Controller {
                 this.scaNameTarget.textContent = data.member.sca_name;
                 this.branchNameTarget.textContent = data.member.branch.name;
                 if (data.member.membership_number && data.member.membership_number.length > 0) {
-                    var memberExpDate = new Date(data.member.membership_expires_on);
-                    if (memberExpDate < new Date()) {
-                        memberExpDate = "Expired";
-                    } else {
-                        memberExpDate = " - " + memberExpDate.toLocaleDateString();
-                    }
+                    const memberExpDate = cardExpiry(data.member.membership_expires_on);
                     this.membershipInfoTarget.textContent = data.member.membership_number + ' ' + memberExpDate;
                 } else {
                     this.membershipInfoTarget.innerHtml = "";
                     this.membershipInfoTarget.textContent = "No Membership Info";
                 }
                 if (data.member.background_check_expires_on) {
-                    var backgroundCheckExpDate = new Date(data.member.background_check_expires_on);
-                    if (backgroundCheckExpDate < new Date()) {
-                        backgroundCheckExpDate = "Expired";
-                    } else {
-                        backgroundCheckExpDate = " - " + backgroundCheckExpDate.toLocaleDateString();
-                    }
-
-                    var strong = document.createElement("strong");
-                    strong.textContent = backgroundCheckExpDate;
-                    this.backgroundCheckTarget.innerHtml = "";
-                    this.backgroundCheckTarget.appendChild(strong);
+                    const strong = document.createElement("strong");
+                    strong.textContent = cardExpiry(data.member.background_check_expires_on);
+                    this.backgroundCheckTarget.replaceChildren(strong);
                 } else {
                     this.backgroundCheckTarget.innerHtml = "";
                     this.backgroundCheckTarget.textContent = "No Background Check";

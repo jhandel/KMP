@@ -130,6 +130,22 @@ describe('renderMemberData', () => {
     expect(controller.membershipInfoTarget.textContent).not.toContain('Expired');
   });
 
+  test('retains the membership and background-check date through the last evening', () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date(2027, 0, 7, 23, 59));
+      const data = makeMemberData({ membership_expires_on: '2027-01-07', background_check_expires_on: '2027-01-07' });
+      controller.renderMemberData(data);
+      const expected = new Date(2027, 0, 7).toLocaleDateString();
+      expect(controller.membershipInfoTarget.textContent).toContain(expected);
+      expect(controller.backgroundCheckTarget.textContent).toBe('Current ' + expected);
+      jest.setSystemTime(new Date(2027, 0, 8));
+      controller.renderMemberData(data);
+      expect(controller.membershipInfoTarget.textContent).toContain('Expired');
+      expect(controller.backgroundCheckTarget.textContent).toBe('Expired');
+    } finally { jest.useRealTimers(); }
+  });
+
   test('shows "Expired" when membership is in the past', () => {
     controller.renderMemberData(makeMemberData({ membership_expires_on: '2000-01-01' }));
 

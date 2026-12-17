@@ -17,6 +17,7 @@ $headingId = 'warrant-history-heading-' . $officer->id;
 $officeLabel = Officer::labelOfficeName($officer->office->name, $officer->is_emergency_replacement);
 $statusClasses = [
     ActiveWindowBaseEntity::CURRENT_STATUS => 'bg-success',
+    ActiveWindowBaseEntity::UPCOMING_STATUS => 'bg-info text-dark',
     Warrant::PENDING_STATUS => 'bg-warning text-dark',
     ActiveWindowBaseEntity::EXPIRED_STATUS => 'bg-secondary',
     ActiveWindowBaseEntity::DEACTIVATED_STATUS => 'bg-secondary',
@@ -52,18 +53,19 @@ $statusClasses = [
                 </thead>
                 <tbody>
                     <?php foreach ($warrants as $warrant) : ?>
+                        <?php $status = $warrant->display_status; ?>
                         <tr>
                             <td class="pe-4">
-                                <span class="badge <?= h($statusClasses[$warrant->status] ?? 'bg-secondary') ?>">
-                                    <?= h($warrant->status) ?>
+                                <span class="badge <?= h($statusClasses[$status] ?? 'bg-secondary') ?>">
+                                    <?= h($status) ?>
                                 </span>
                             </td>
                             <td class="pe-4 text-nowrap">
                                 <?php if ($warrant->start_on) : ?>
                                     <time
-                                        datetime="<?= h($this->Timezone->date($warrant->start_on, 'Y-m-d')) ?>"
-                                        aria-label="<?= h($this->Timezone->date($warrant->start_on)) ?>">
-                                        <?= h($this->Timezone->date($warrant->start_on, 'M j, Y')) ?>
+                                        datetime="<?= h($this->Timezone->calendarDate($warrant->start_on, 'Y-m-d')) ?>"
+                                        aria-label="<?= h($this->Timezone->calendarDate($warrant->start_on)) ?>">
+                                        <?= h($this->Timezone->calendarDate($warrant->start_on, 'M j, Y')) ?>
                                     </time>
                                 <?php else : ?>
                                     &mdash;
@@ -71,10 +73,11 @@ $statusClasses = [
                             </td>
                             <td class="pe-4 text-nowrap">
                                 <?php if ($warrant->expires_on) : ?>
+                                    <?php $end = $warrant->expires_on; ?>
                                     <time
-                                        datetime="<?= h($this->Timezone->date($warrant->expires_on, 'Y-m-d')) ?>"
-                                        aria-label="<?= h($this->Timezone->date($warrant->expires_on)) ?>">
-                                        <?= h($this->Timezone->date($warrant->expires_on, 'M j, Y')) ?>
+                                        datetime="<?= h($this->Timezone->calendarDate($end, 'Y-m-d')) ?>"
+                                        aria-label="<?= h($this->Timezone->calendarDate($warrant->expires_on)) ?>">
+                                        <?= h($this->Timezone->calendarDate($warrant->expires_on, 'M j, Y')) ?>
                                     </time>
                                 <?php else : ?>
                                     <?= __('No expiration') ?>

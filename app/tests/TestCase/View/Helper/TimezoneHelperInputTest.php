@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace App\Test\TestCase\View\Helper;
 
 use App\View\Helper\TimezoneHelper;
+use Cake\I18n\Date;
 use Cake\I18n\DateTime;
 use Cake\TestSuite\TestCase;
 use Cake\View\View;
+use IntlDateFormatter;
 
 /**
  * Date/time input helpers used by quarter-hour form controls.
@@ -19,6 +21,25 @@ class TimezoneHelperInputTest extends TestCase
     {
         parent::setUp();
         $this->Timezone = new TimezoneHelper(new View());
+    }
+
+    public function testCalendarDatesKeepTheirDayWhileInstantsFollowTheViewer(): void
+    {
+        $instant = new DateTime('2027-01-07 00:00:00 UTC');
+        $day = new Date('2027-01-07');
+        foreach (['America/Chicago', 'Pacific/Auckland', 'UTC'] as $zone) {
+            $member = ['timezone' => $zone];
+            $this->assertSame('2027-01-07', $this->Timezone->date($day, 'Y-m-d', $member));
+            $this->assertSame('2027-01-07', $this->Timezone->format('2027-01-07', 'Y-m-d', $member));
+            $this->assertSame('2027-01-07', $this->Timezone->forInput($day, null, $member));
+            $this->assertSame(
+                $day->i18nFormat(IntlDateFormatter::SHORT),
+                $this->Timezone->format($day, IntlDateFormatter::SHORT, $member),
+            );
+        }
+        $this->assertSame('January 7, 2027', $this->Timezone->calendarDate($instant));
+        $this->assertSame('', $this->Timezone->calendarDate(null));
+        $this->assertSame('2027-01-06', $this->Timezone->date($instant, 'Y-m-d', ['timezone' => 'America/Chicago']));
     }
 
     public function testQuarterHourOptionsCoverTheDayInFifteenMinuteSteps(): void

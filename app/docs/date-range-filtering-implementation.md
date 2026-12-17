@@ -11,6 +11,7 @@ a `getDateRangeFilterColumns()` method.
     'key' => 'start_on',
     'label' => 'Starts',
     'type' => 'date',
+    'calendarDate' => true,
     'sortable' => true,
     'filterable' => true,
     'filterType' => 'date-range',
@@ -53,16 +54,51 @@ receive the system-view constraints.
 
 ## Boundary semantics
 
-- The lower bound is inclusive (`>=`) and starts at `00:00:00`.
-- The upper bound is inclusive (`<=`) and ends at `23:59:59`.
-- Date-only input is interpreted in the configured application/kingdom timezone and converted
-  to UTC before comparing with UTC datetimes.
-- A full datetime value passes through unchanged. Code that supplies one must already use the
-  database comparison timezone.
-- Empty endpoints are allowed. Views may also use `gt` or `lt` for an exclusive endpoint.
+A calendar date identifies one day for every reader. An instant identifies a time that can
+fall on different days in different time zones. A grid's `type => date` controls presentation.
+It cannot tell these two cases apart.
 
-This is application-timezone behavior, not the viewing member's personal display timezone.
-Keep that distinction when adding date filters.
+- For PostgreSQL `date` fields, the ORM type map supplies the calendar rule. For timestamps
+  representing a recorded day, set `'calendarDate' => true` on the grid column. Use
+  `$this->Timezone->calendarDate($value, $format)` for the matching template. The shared view
+  helper already preserves `Cake\I18n\Date` objects and plain `YYYY-MM-DD` strings.
+- A calendar range compares the recorded days without a time zone offset. Inclusive bounds
+  use midnight and 23:59:59. A strict `gt` or `lt` skips the whole boundary day.
+- For instants, the server converts the application's kingdom-local range to UTC. The viewer's
+  display zone can differ from the kingdom zone. A full datetime bound passes through unchanged.
+  Either endpoint can be omitted.
+- In JavaScript, use `localCalendarDay()` for the device's current day and `KMP_Timezone.formatDate()`
+  for ISO date labels. Parsing a bare date as a JavaScript `Date` and then formatting in the local
+  zone can move it back one day. Converting local midnight to ISO can move it back a day east of UTC.
+
+## Date-only audit for v1.6
+
+The review covered the migrated PostgreSQL schema, core and module grids, forms, view helpers,
+exports and browser date parsing. The schema has 16 native date columns across 10 tables.
+The table distinguishes the protections shared by all native dates from changes to individual screens.
+
+| Records and fields | Handling |
+| --- | --- |
+| `members.membership_expires_on` and `background_check_expires_on` | Keep the recorded day in profiles, branch details and grids. Both card layouts show the date through the device's local expiration day. |
+| `warrant_periods.start_date` and `end_date` | Compare calendar days in the period picker and grid. Intersect the selected period with the officer term for a departmental roster. |
+| `gatherings.preregister_closes_on` and `waivers_gathering_waivers.retention_date` | Keep the cutoff or retention day fixed. Gathering start, end and schedule times still use the event zone. |
+| `service_principal_roles.start_on` and `expires_on` | Native dates use the shared calendar rule. Access enforcement remains separate. |
+| `reports_obligations` and `reports_submissions` period start and end, `reports_schedules.starts_on` and `ends_on`, `reports_schedule_exemptions.until` and `reports_digests.sent_on` | Preserve the period, exemption and digest days. Delivery timestamps and deadlines with a time remain instants. |
+| Officer and warrant `start_on` and `expires_on` | These timestamp columns display the term as entered. The branch, profile, history, roster and register must agree with the recorded day. The actual access window is checked independently. |
+| Award recommendation `given` and bestowal Close date (`bestowed_at`) | Use the recorded day for display and filtering, including backdates. The recommendation's state change and approval responses still record instants. |
+| My RSVPs | Compute today's cutoff from local date components. Keep the event's supplied calendar day. |
+
+### Mixed values and historical data
+
+Member role windows and activity authorizations can start at the actual time of a grant.
+Keep their timestamp behavior. The same applies to court sessions, log entries, approval
+responses, and a real midnight UTC timestamp. Never infer calendar semantics from a zero time.
+
+A bestowal can receive a backdate, a gathering timestamp or the completion time. The recorded
+date now agrees with the edit form, recommendation projection and CSV. For a historical instant
+near midnight, the stored day can still differ from the day an event took place locally.
+The stored value alone cannot recover the user's original intent. This change does not rewrite
+stored dates, infer a different event day or change effective access windows.
 
 ## Verification
 

@@ -31,7 +31,7 @@ use Cake\ORM\TableRegistry;
  * @property \Cake\I18n\DateTime $created Record creation timestamp
  * @property \Cake\I18n\DateTime $modified Last modification timestamp
  *
- * @property string $warrant_state Virtual: Active, Pending, Missing, Not Required
+ * @property string $warrant_state Virtual: Active, Upcoming, Pending, Missing, Not Required
  * @property bool $is_editable Virtual: whether assignment can be edited
  * @property array<array<string, string>> $term_notes_payload Public term-change notes for the edit modal
  * @property string $reports_to_list Virtual: formatted reporting hierarchy
@@ -42,6 +42,7 @@ use Cake\ORM\TableRegistry;
  * @property \Officers\Model\Entity\Office $office
  * @property \App\Model\Entity\Role $granted_member_role
  * @property \App\Model\Entity\Warrant $current_warrant
+ * @property \App\Model\Entity\Warrant[] $upcoming_warrants
  * @property \App\Model\Entity\Warrant[] $pending_warrants
  * @property \Officers\Model\Entity\Officer[] $reports_to_currently
  * @property \Officers\Model\Entity\Officer[] $deputy_to_currently
@@ -121,7 +122,7 @@ class Officer extends ActiveWindowBaseEntity
      * Calculate warrant state based on office requirements and active warrants.
      *
      * @param mixed $value Unused
-     * @return string One of: Active, Pending, Missing, Not Required, Can Not Calculate
+     * @return string One of: Active, Upcoming, Pending, Missing, Not Required, Can Not Calculate
      */
     protected function _getWarrantState($value): string
     {
@@ -130,6 +131,9 @@ class Officer extends ActiveWindowBaseEntity
         }
         if ($this->current_warrant != null && $this->current_warrant->expires_on != null) {
             return 'Active';
+        }
+        if (!empty($this->upcoming_warrants)) {
+            return 'Upcoming';
         }
         if ($this->pending_warrants != null && count($this->pending_warrants) > 0) {
             return 'Pending';

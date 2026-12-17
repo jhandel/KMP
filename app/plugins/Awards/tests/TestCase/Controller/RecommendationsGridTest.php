@@ -29,6 +29,13 @@ class RecommendationsGridTest extends HttpIntegrationTestCase
         $this->authenticateAsSuperUser();
     }
 
+    public function testGivenDateIsACalendarDayAndStateTransitionIsAnInstant(): void
+    {
+        $columns = RecommendationsGridColumns::getColumns();
+        $this->assertTrue($columns['given']['calendarDate']);
+        $this->assertFalse($columns['state_date']['calendarDate'] ?? false);
+    }
+
     public function testSimilarGridShowsOnlyOtherRecommendationsForTheSameMemberAndAward(): void
     {
         [$award, $otherAward] = $this->getAwardsWithDifferentLevels();

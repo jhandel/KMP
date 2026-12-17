@@ -179,7 +179,7 @@ class BestowalsGridSortingFilteringTest extends HttpIntegrationTestCase
         $table = $this->getTableLocator()->get('Awards.Bestowals');
         $records = [];
         foreach (
-            ['given' => '2026-10-10 18:00:00', 'Given Not Received' => '2026-10-20 18:00:00',
+            ['given' => '2026-10-10 18:00:00', 'Given Not Received' => '2026-10-20 00:00:00',
                 'Filed with Herald' => '2026-11-01 18:00:00'] as $status => $date
         ) {
             $bestowal = $this->createBestowal((int)$member->id, (int)$award->id, (int)$gathering->id);
@@ -197,7 +197,13 @@ class BestowalsGridSortingFilteringTest extends HttpIntegrationTestCase
             $this->assertResponseContains('Sort by Close date');
             $body = (string)$this->_response->getBody();
             $document = new DOMDocument();
-            @$document->loadHTML($body);
+            $previousErrors = libxml_use_internal_errors(true);
+            try {
+                $document->loadHTML($body);
+            } finally {
+                libxml_clear_errors();
+                libxml_use_internal_errors($previousErrors);
+            }
             $xpath = new DOMXPath($document);
             $row = $xpath->query('//tr[@data-id="' . $records['Given Not Received']->id . '"]')->item(0);
             $this->assertNotNull($row);

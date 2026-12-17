@@ -104,29 +104,33 @@ class PermissionsLoaderWarrantIsolationTest extends BaseTestCase
      */
     public function testMemberWithActiveWarrantGetsPermission(): void
     {
-        // Eirik (2875) has active warrants — find a warrant-requiring permission
-        $result = $this->findWarrantRequiringPermissionForMember(self::TEST_MEMBER_EIRIK_ID);
-        if (!$result) {
-            $this->markTestSkipped('No warrant-requiring permission found for Eirik');
-        }
+        $member = self::TEST_MEMBER_EIRIK_ID;
+        $result = $this->findWarrantRequiringPermissionForMember($member);
+        $this->assertNotNull($result);
         [$permission, $memberRole] = $result;
+        $now = DateTime::now();
+        $this->MemberRoles->updateAll([
+            'start_on' => $now->subDays(2),
+            'expires_on' => $now->addMonths(2),
+        ], ['id' => $memberRole->id]);
+        $this->Warrants->updateAll(
+            ['status' => Warrant::EXPIRED_STATUS],
+            ['member_role_id' => $memberRole->id],
+        );
+        $warrant = $this->Warrants->find()->firstOrFail();
+        $this->Warrants->updateAll([
+            'member_id' => $member,
+            'member_role_id' => $memberRole->id,
+            'status' => Warrant::CURRENT_STATUS,
+            'start_on' => $now->addDays(2)->startOfDay(),
+            'expires_on' => $now->addMonths(1),
+        ], ['id' => $warrant->id]);
+        $this->clearPermissionCaches();
+        $this->assertSame(Warrant::UPCOMING_STATUS, $this->Warrants->get($warrant->id)->display_status);
+        $this->assertArrayNotHasKey($permission->id, PermissionsLoader::getPermissions($member));
 
-        // Ensure there's an active warrant for this member_role
-        $activeWarrant = $this->Warrants->find()
-            ->where([
-                'Warrants.member_id' => self::TEST_MEMBER_EIRIK_ID,
-                'Warrants.member_role_id' => $memberRole->id,
-                'Warrants.status' => Warrant::CURRENT_STATUS,
-                'Warrants.start_on <' => DateTime::now(),
-                'Warrants.expires_on >' => DateTime::now(),
-            ])
-            ->first();
-
-        if (!$activeWarrant) {
-            $this->markTestSkipped('No active warrant for Eirik\'s role — seed data may have changed');
-        }
-
-        // With warrant enforcement on, Eirik should still have this permission
+        $this->Warrants->updateAll(['start_on' => $now->subDays(1)], ['id' => $warrant->id]);
+        $this->clearPermissionCaches();
         $permissions = PermissionsLoader::getPermissions(self::TEST_MEMBER_EIRIK_ID);
         $hasPermission = isset($permissions[$permission->id]);
         $this->assertTrue(

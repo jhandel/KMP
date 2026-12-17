@@ -120,8 +120,8 @@ echo $this->KMP->startBlock('recordDetails');
     <th scope="row"><?= __('Close date') ?></th>
     <td>
         <?php if ($bestowal->bestowed_at !== null) : ?>
-            <time datetime="<?= h($bestowal->bestowed_at->format(DATE_ATOM)) ?>">
-                <?= h($this->Timezone->date($bestowal->bestowed_at)) ?>
+            <time datetime="<?= h($bestowal->bestowed_at->format('Y-m-d')) ?>">
+                <?= h($this->Timezone->calendarDate($bestowal->bestowed_at)) ?>
             </time>
         <?php else : ?>
             <span class="text-muted"><?= __('Not recorded') ?></span>

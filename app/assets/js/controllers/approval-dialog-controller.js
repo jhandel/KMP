@@ -35,9 +35,14 @@ class ApprovalDialogController extends Controller {
             } else {
                 try {
                     btnData = JSON.parse(btn.getAttribute('data-outlet-btn-btn-data-value') || '{}');
-                } catch (e) {
-                    return;
+                } catch {
+                    bulkError = bindings.unableToReadTheSelectedApprovalDetails;
                 }
+            }
+            if (!btnData?.id) {
+                btnData = {};
+                bulkIds = [];
+                bulkError ||= bindings.unableToReadTheSelectedApprovalDetails;
             }
             const approvalId = btnData.id || 0;
             const approverConfig = btnData.approver_config || {};
@@ -78,7 +83,7 @@ class ApprovalDialogController extends Controller {
             }
             const commentLabel = form?.querySelector('label[for="approvalComment"]');
             if (commentLabel) {
-                const labelText = feedbackResponse ? (bindings.unableToReadTheSelectedApprovalDetails + "0").replaceAll("KMP_BIND_10", () => bindings.feedback) : (bindings.unableToReadTheSelectedApprovalDetails + "1").replaceAll("KMP_BIND_11", () => bindings.comment);
+                const labelText = feedbackResponse ? bindings.feedback : bindings.comment;
                 commentLabel.replaceChildren(document.createTextNode(labelText + ' '));
                 if (commentHint) commentLabel.append(commentHint);
             }
@@ -158,14 +163,34 @@ class ApprovalDialogController extends Controller {
             };
         }
         if (bindings.focusedApprovalId) {
-            // Auto-open response modal for token deep-link approval
-            setTimeout(function () {
-                const focusedId = (bindings.unableToReadTheSelectedApprovalDetails + "2").replaceAll("KMP_BIND_12", () => bindings.focusedApprovalId);
-                const respondBtn = document.querySelector('[data-outlet-btn-btn-data-value*="\"id\":' + focusedId + '"]');
-                if (respondBtn) {
-                    respondBtn.click();
+            const focusedId = String(bindings.focusedApprovalId);
+            let opened = false;
+            const openFocusedApproval = () => {
+                if (opened || modal.classList.contains('show')) return;
+                const buttons = document.querySelectorAll(
+                    '[data-bs-target="#approvalResponseModal"][data-outlet-btn-btn-data-value]:not(:disabled)'
+                );
+                for (const button of buttons) {
+                    let data;
+                    try {
+                        data = JSON.parse(button.dataset.outletBtnBtnDataValue);
+                    } catch {
+                        continue;
+                    }
+                    if (String(data?.id) !== focusedId) continue;
+                    opened = true;
+                    button.focus();
+                    button.click();
+                    return;
                 }
-            }, 1000);
+            };
+            // The grid may already be rendered, or arrive later in a Turbo Frame.
+            listen(document, 'turbo:frame-load', event => {
+                if (event.target.id === 'approvals-grid' || event.target.id === 'approvals-grid-table') {
+                    openFocusedApproval();
+                }
+            });
+            setTimeout(openFocusedApproval, 0);
         }
     }
     disconnect() {

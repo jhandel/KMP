@@ -13,6 +13,8 @@ namespace Officers\Controller;
  * @property \Officers\Model\Table\OfficersTable $Officers
  */
 
+use App\Model\Entity\Warrant;
+use App\Model\Entity\WarrantPeriod;
 use App\Services\WarrantManager\WarrantManagerInterface;
 use App\Services\WarrantManager\WarrantRequest;
 use Cake\I18n\DateTime;
@@ -49,7 +51,7 @@ class RostersController extends AppController
         $warrantPeriodsQuery = TableRegistry::getTableLocator()->get('WarrantPeriods')
             ->find()
             ->select(['id', 'start_date', 'end_date'])
-            ->where(['end_date >=' => DateTime::now()])
+            ->where(['end_date >=' => Warrant::kingdomToday()->toDateString()])
             ->all();
         $warrantPeriods = ['-1' => 'Select Warrant Period'];
         $warrantPeriod = null;
@@ -83,6 +85,10 @@ class RostersController extends AppController
                             ],
                         ]);
                     },
+                    'Offices.Officers.Warrants' => fn($q) => $q->where([
+                        'Warrants.status' => Warrant::CURRENT_STATUS,
+                        'Warrants.expires_on >=' => $warrantPeriodObj->start_date,
+                    ]),
                     'Offices.Officers.Members' => function ($q) {
                         return $q->select([
                             'membership_number',
@@ -120,23 +126,27 @@ class RostersController extends AppController
                 $deptData->hasDanger = false;
                 foreach ($dept->offices as $office) {
                     foreach ($office->officers as $officer) {
-                        $officer->new_warrant_exp_date = $warrantPeriodObj->end_date;
-                        $officer->new_warrant_start_date = $warrantPeriodObj->start_date;
-                        if ($officer->expires_on < $officer->new_warrant_exp_date) {
-                            $officer->new_warrant_exp_date = $officer->expires_on;
+                        [$start, $end] = $this->warrantDates($officer, $warrantPeriodObj);
+                        $officer->new_warrant_exp_date = $end;
+                        $officer->new_warrant_start_date = $start;
+                        $issues = [];
+                        if ($start > $end) {
+                            $issues[] = __('Assignment outside this period');
+                        } elseif ($officer->member->membership_expires_on?->toDateString() < $start->toDateString()) {
+                            $issues[] = __('Membership expires before the warrant starts');
                         }
-                        $officer->danger = false;
-                        $officer->start_date_message = [];
-                        $officer->end_date_message = [];
-                        if ($officer->member->membership_expires_on < $warrantPeriodObj->start_date) {
-                            $officer->danger = true;
-                            $officer->start_date_message[] = 'Membership will be expired before Warrant Start';
+                        foreach ($officer->warrants as $warrant) {
+                            if (
+                                $warrant->member_id === $officer->member_id
+                                && $warrant->member_role_id === $officer->granted_member_role_id
+                                && $warrant->coversPeriod($start, $end)
+                            ) {
+                                $issues[] = __('Already covered by an approved warrant');
+                                break;
+                            }
                         }
-                        //TODO: Reactiviate when we have reliable membership date
-                        //if ($officer->member->membership_expires_on < $officer->new_warrant_exp_date) {
-                        //    $officer->danger = true;
-                        //   $officer->end_date_message[] = "Membership will be expired before Warrant End";
-                        //}
+                        $officer->start_date_message = $issues;
+                        $officer->danger = $issues !== [];
                         if (!$officer->member->warrantable) {
                             $officer->danger = true;
                             $officer->warrant_message = $officer->member->getNonWarrantableReasons();
@@ -164,6 +174,18 @@ class RostersController extends AppController
             $departmentList[$dept->id] = $dept->name;
         }
         $this->set(compact('department', 'departmentList', 'departmentsData', 'hide', 'warrantPeriod', 'warrantPeriods'));
+    }
+
+    /** Intersect the chosen period with the office term for both preview and submission. */
+    private function warrantDates(Officer $officer, WarrantPeriod $period): array
+    {
+        $start = new DateTime($period->start_date->toDateString());
+        $end = new DateTime($period->end_date->toDateString());
+
+        return [
+            $officer->start_on !== null ? max($start, $officer->start_on->startOfDay()) : $start,
+            $officer->expires_on !== null ? min($end, $officer->expires_on->startOfDay()) : $end,
+        ];
     }
 
     /**
@@ -206,13 +228,11 @@ class RostersController extends AppController
 
                 return $this->redirect($this->referer());
             }
-            $startOn = new DateTime($warrantPeriod->start_date->toDateTimeString());
-            if ($officer->start_on > $startOn) {
-                $startOn = $officer->start_on;
-            }
-            $endOn = new DateTime($warrantPeriod->end_date->toDateTimeString());
-            if ($officer->expires_on < $endOn) {
-                $endOn = $officer->expires_on;
+            [$startOn, $endOn] = $this->warrantDates($officer, $warrantPeriod);
+            if ($startOn > $endOn) {
+                $this->Flash->error(__('One or more assignments fall outside this warrant period.'));
+
+                return $this->redirect($this->referer());
             }
             $warrants[] = new WarrantRequest(
                 'Renewal: ' . $officer->branch->name . ' '

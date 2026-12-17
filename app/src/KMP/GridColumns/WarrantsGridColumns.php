@@ -3,12 +3,9 @@ declare(strict_types=1);
 
 namespace App\KMP\GridColumns;
 
-use App\KMP\TimezoneHelper as TzHelper;
 use App\Model\Entity\ActiveWindowBaseEntity;
 use App\Model\Entity\Warrant;
 use Cake\ORM\Query\SelectQuery;
-use DateTime;
-use DateTimeZone;
 
 /**
  * Warrants Grid Column Metadata
@@ -84,6 +81,7 @@ class WarrantsGridColumns extends BaseGridColumns
                 'key' => 'start_on',
                 'label' => 'Starts',
                 'type' => 'date',
+                'calendarDate' => true,
                 'sortable' => true,
                 'filterable' => true,
                 'defaultVisible' => true,
@@ -96,6 +94,7 @@ class WarrantsGridColumns extends BaseGridColumns
                 'key' => 'expires_on',
                 'label' => 'Expires',
                 'type' => 'date',
+                'calendarDate' => true,
                 'sortable' => true,
                 'filterable' => true,
                 'filterType' => 'date-range',
@@ -108,9 +107,11 @@ class WarrantsGridColumns extends BaseGridColumns
                 'key' => 'status',
                 'label' => 'Status',
                 'type' => 'string',
+                'renderField' => 'display_status',
                 'sortable' => true,
                 'filterable' => true,
                 'filterType' => 'dropdown',
+                'customFilterHandler' => ['class' => self::class, 'method' => 'filterDisplayStatus'],
                 'defaultVisible' => true,
                 'width' => '140px',
                 'alignment' => 'center',
@@ -201,6 +202,29 @@ class WarrantsGridColumns extends BaseGridColumns
         return $columns;
     }
 
+    /** A signed future warrant is stored as Current and displayed as Upcoming. */
+    public static function filterDisplayStatus(SelectQuery $query, mixed $value): SelectQuery
+    {
+        $states = (array)$value;
+        $tomorrow = Warrant::kingdomToday()->addDays(1)->toDateString();
+        $conditions = [];
+        $other = array_values(array_diff($states, [Warrant::CURRENT_STATUS]));
+        if ($other) {
+            $conditions[] = ['Warrants.status IN' => $other];
+        }
+        if (in_array(Warrant::UPCOMING_STATUS, $states, true)) {
+            $conditions[] = ['Warrants.status' => Warrant::CURRENT_STATUS, 'Warrants.start_on >=' => $tomorrow];
+        }
+        if (in_array(Warrant::CURRENT_STATUS, $states, true)) {
+            $conditions[] = [
+                'Warrants.status' => Warrant::CURRENT_STATUS,
+                'OR' => ['Warrants.start_on <' => $tomorrow, 'Warrants.start_on IS' => null],
+            ];
+        }
+
+        return $conditions ? $query->where(['OR' => $conditions]) : $query;
+    }
+
     /**
      * Apply a dynamic, serializable warrant system-view scope.
      *
@@ -216,16 +240,15 @@ class WarrantsGridColumns extends BaseGridColumns
     ): SelectQuery {
         $values = is_array($filterValue) ? $filterValue : [$filterValue];
         $value = isset($values[0]) ? (string)$values[0] : '';
-        $kingdomTimezone = TzHelper::getAppTimezone() ?? 'UTC';
-        $today = new DateTime('today', new DateTimeZone($kingdomTimezone));
-        $todayString = $today->format('Y-m-d');
-        $tomorrowString = (clone $today)->modify('+1 day')->format('Y-m-d');
+        $today = Warrant::kingdomToday();
+        $todayString = $today->toDateString();
+        $tomorrowString = $today->addDays(1)->toDateString();
         $tableName = (string)($context['tableName'] ?? 'Warrants');
 
         if ($value === self::SCOPE_CURRENT) {
             return $query->where([
                 $tableName . '.status' => Warrant::CURRENT_STATUS,
-                $tableName . '.start_on <=' => $todayString,
+                $tableName . '.start_on <' => $tomorrowString,
                 $tableName . '.expires_on >=' => $todayString,
             ]);
         }

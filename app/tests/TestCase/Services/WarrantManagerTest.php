@@ -274,21 +274,10 @@ class WarrantManagerTest extends BaseTestCase
     {
         $manager = $this->createWarrantManager();
 
-        // Check if warrant periods exist in seed data
-        $warrantPeriodTable = TableRegistry::getTableLocator()->get('WarrantPeriods');
-        $currentPeriod = $warrantPeriodTable->find()
-            ->where([
-                'start_date <=' => DateTime::now(),
-                'end_date >=' => DateTime::now(),
-            ])
-            ->first();
-
-        if ($currentPeriod === null) {
-            $this->markTestSkipped('No current warrant period in seed data');
-        }
-
-        $result = $manager->getWarrantPeriod(DateTime::now(), null);
-        $this->assertNotNull($result, 'Should return a warrant period for current date');
+        $period = $this->createReconciliationPeriod();
+        $result = $manager->getWarrantPeriod(new DateTime($period->start_date->toDateString()), null);
+        $this->assertNotNull($result);
+        $this->assertSame($period->id, $result->id);
         $this->assertInstanceOf(WarrantPeriod::class, $result);
     }
 
@@ -296,22 +285,12 @@ class WarrantManagerTest extends BaseTestCase
     {
         $manager = $this->createWarrantManager();
 
-        $warrantPeriodTable = TableRegistry::getTableLocator()->get('WarrantPeriods');
-        $currentPeriod = $warrantPeriodTable->find()
-            ->where([
-                'start_date <=' => DateTime::now(),
-                'end_date >=' => DateTime::now(),
-            ])
-            ->first();
-
-        if ($currentPeriod === null) {
-            $this->markTestSkipped('No current warrant period in seed data');
-        }
-
-        // Request with an endOn earlier than the period's end
-        $earlyEnd = new DateTime('+30 days');
-        $result = $manager->getWarrantPeriod(DateTime::now(), $earlyEnd);
+        $period = $this->createReconciliationPeriod();
+        $start = new DateTime($period->start_date->toDateString());
+        $earlyEnd = $start->addDays(30);
+        $result = $manager->getWarrantPeriod($start, $earlyEnd);
         $this->assertNotNull($result);
+        $this->assertSame($earlyEnd->toDateString(), $result->end_date->toDateString());
     }
 
     public function testGetWarrantPeriodFindsPeriodStartingAfterAdjacentWarrantEnds(): void
@@ -340,6 +319,36 @@ class WarrantManagerTest extends BaseTestCase
         $this->assertSame($nextPeriod->id, $result->id);
         $this->assertSame($extensionStart->toDateString(), $result->start_date->toDateString());
         $this->assertSame($nextEnd->toDateString(), $result->end_date->toDateString());
+    }
+
+    public function testApprovedFutureCoverageBlocksDuplicateButAllowsTheNextTerm(): void
+    {
+        $this->createReconciliationPeriod();
+        $roster = $this->createPendingRoster();
+        $this->addPendingWarrant($roster->id, ['status' => Warrant::CURRENT_STATUS]);
+        $dispatcher = $this->createMock(TriggerDispatcher::class);
+        $dispatcher->expects($this->once())->method('dispatch')->willReturn([new ServiceResult(true)]);
+        $manager = $this->createWarrantManager(null, $dispatcher);
+        $rosters = $this->getTableLocator()->get('WarrantRosters');
+        $before = $rosters->find()->count();
+
+        $retry = $this->createReconciliationRequest(['name' => 'Manual request after approval']);
+        $result = $manager->request('Duplicate', '', [$retry], self::ADMIN_MEMBER_ID);
+        $this->assertFalse($result->isSuccess());
+        $this->assertStringContainsString('already covers', $result->reason);
+        $this->assertSame($before, $rosters->find()->count());
+        $other = $this->createReconciliationRequest(['entity_id' => self::SHARED_ROSTER_ENTITY_ID]);
+        $result = $manager->request('Mixed batch', '', [$other, $retry], self::ADMIN_MEMBER_ID);
+        $this->assertFalse($result->isSuccess());
+        $this->assertSame($before, $rosters->find()->count());
+
+        $next = $this->createReconciliationRequest([
+            'start_on' => new DateTime('2088-07-01'),
+            'expires_on' => new DateTime('2088-12-31'),
+        ]);
+        $result = $manager->request('Next term', '', [$next], self::ADMIN_MEMBER_ID);
+        $this->assertTrue($result->isSuccess(), $result->reason);
+        $this->assertSame($before + 1, $rosters->find()->count());
     }
 
     public function testRequestReusesExactPendingWarrantWithMultipleActiveWorkflows(): void
@@ -654,26 +663,14 @@ class WarrantManagerTest extends BaseTestCase
     {
         $manager = $this->createWarrantManager();
 
-        // Test with a member that is not warrantable - should fail gracefully
-        $warrantPeriodTable = TableRegistry::getTableLocator()->get('WarrantPeriods');
-        $currentPeriod = $warrantPeriodTable->find()
-            ->where([
-                'start_date <=' => DateTime::now(),
-                'end_date >=' => DateTime::now(),
-            ])
-            ->first();
-
-        if ($currentPeriod === null) {
-            $this->markTestSkipped('No current warrant period in seed data');
-        }
-
+        $period = $this->createReconciliationPeriod();
         $warrantRequest = new WarrantRequest(
             'Test Request',
             'Branches',
             self::TEST_BRANCH_STARGATE_ID,
             self::ADMIN_MEMBER_ID,
             self::ADMIN_MEMBER_ID,
-            DateTime::now(),
+            new DateTime($period->start_date->toDateString()),
             null,
             null,
         );

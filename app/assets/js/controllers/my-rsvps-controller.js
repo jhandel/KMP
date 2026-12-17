@@ -2,6 +2,7 @@ import { createIcon, setIcon } from '../services/icon-service.js';
 import vault from '../services/offline-vault-service.js';
 import MobileControllerBase from "./mobile-controller-base";
 import rsvpCacheService from "../services/rsvp-cache-service.js";
+import { localCalendarDay } from "../services/calendar-date-service.js";
 
 /**
  * My RSVPs Controller
@@ -149,9 +150,7 @@ class MyRsvpsController extends MobileControllerBase {
     filterPastEvents() {
         if (!this.hasUpcomingListTarget) return;
         
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const todayStr = today.toISOString().split('T')[0]; // YYYY-MM-DD
+        const todayStr = localCalendarDay();
         
         const cards = this.upcomingListTarget.querySelectorAll('.mobile-event-card[data-end-date]');
         let movedCount = 0;

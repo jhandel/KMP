@@ -1,5 +1,6 @@
 import MobileControllerBase from "./mobile-controller-base.js";
 import vault from "../services/offline-vault-service.js";
+import { cardExpiry } from "../services/calendar-date-service.js";
 
 /**
  * MemberMobileCardProfile Stimulus Controller
@@ -163,8 +164,7 @@ class MemberMobileCardProfile extends MobileControllerBase {
         
         // Membership info
         if (data.member.membership_number && data.member.membership_number.length > 0) {
-            const memberExpDate = new Date(data.member.membership_expires_on);
-            const expText = memberExpDate < new Date() ? "Expired" : " - " + memberExpDate.toLocaleDateString();
+            const expText = cardExpiry(data.member.membership_expires_on);
             this.membershipInfoTarget.textContent = data.member.membership_number + ' ' + expText;
         } else {
             this.membershipInfoTarget.textContent = "No Membership Info";
@@ -172,9 +172,7 @@ class MemberMobileCardProfile extends MobileControllerBase {
         
         // Background check
         if (data.member.background_check_expires_on) {
-            const bgCheckDate = new Date(data.member.background_check_expires_on);
-            const bgText = bgCheckDate < new Date() ? "Expired" : 'Current ' + bgCheckDate.toLocaleDateString();
-            this.backgroundCheckTarget.textContent = bgText;
+            this.backgroundCheckTarget.textContent = cardExpiry(data.member.background_check_expires_on, 'Current ');
         } else {
             this.backgroundCheckTarget.textContent = "Not on file";
         }
