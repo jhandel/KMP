@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Test\TestCase\Controller;
 
+use App\KMP\TimezoneHelper;
 use App\Test\TestCase\Support\HttpIntegrationTestCase;
 use Cake\I18n\DateTime;
 use Cake\ORM\TableRegistry;
@@ -391,8 +392,9 @@ class SearchControllerTest extends HttpIntegrationTestCase
     public function testAnExpiredWarrantIsNotFound(): void
     {
         $warrants = TableRegistry::getTableLocator()->get('Warrants');
+        $yesterday = DateTime::yesterday(TimezoneHelper::getAppTimezone() ?? 'UTC');
         $warrants->updateAll(
-            ['status' => 'Current', 'expires_on' => date('Y-m-d', strtotime('-1 day'))],
+            ['status' => 'Current', 'expires_on' => $yesterday->toDateString()],
             ['member_id' => self::TEST_MEMBER_BRYCE_ID],
         );
 

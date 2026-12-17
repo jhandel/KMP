@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Migrations\BaseSeed;
 use Cake\I18n\DateTime;
+use Migrations\BaseSeed;
 
 /**
  * Role seed.
@@ -19,51 +19,52 @@ class InitOfficersSeed extends BaseSeed
     {
         return [
             [
-                "name" => "Can Manage Offices",
-                "require_active_membership" => true,
-                "require_active_background_check" => false,
-                "require_min_age" => 0,
-                "is_system" => true,
-                "is_super_user" => false,
-                "requires_warrant" => true,
-                "created_by" => 1,
-                "created" => DateTime::now(),
+                'name' => 'Can Manage Offices',
+                'require_active_membership' => true,
+                'require_active_background_check' => false,
+                'require_min_age' => 0,
+                'is_system' => true,
+                'is_super_user' => false,
+                'requires_warrant' => true,
+                'created_by' => 1,
+                'created' => DateTime::now(),
             ],
             [
-                "name" => "Can Manage Officers",
-                "require_active_membership" => true,
-                "require_active_background_check" => false,
-                "require_min_age" => 0,
-                "is_system" => true,
-                "is_super_user" => false,
-                "requires_warrant" => true,
-                "created_by" => 1,
-                "created" => DateTime::now(),
+                'name' => 'Can Manage Officers',
+                'require_active_membership' => true,
+                'require_active_background_check' => false,
+                'require_min_age' => 0,
+                'is_system' => true,
+                'is_super_user' => false,
+                'requires_warrant' => true,
+                'created_by' => 1,
+                'created' => DateTime::now(),
             ],
             [
-                "name" => "Can Manage Departments",
-                "require_active_membership" => true,
-                "require_active_background_check" => false,
-                "require_min_age" => 0,
-                "is_system" => true,
-                "is_super_user" => false,
-                "requires_warrant" => true,
-                "created_by" => 1,
-                "created" => DateTime::now(),
+                'name' => 'Can Manage Departments',
+                'require_active_membership' => true,
+                'require_active_background_check' => false,
+                'require_min_age' => 0,
+                'is_system' => true,
+                'is_super_user' => false,
+                'requires_warrant' => true,
+                'created_by' => 1,
+                'created' => DateTime::now(),
             ],
             [
-                "name" => "Can View Officer Analytics",
-                "require_active_membership" => true,
-                "require_active_background_check" => false,
-                "require_min_age" => 0,
-                "is_system" => true,
-                "is_super_user" => false,
-                "requires_warrant" => true,
-                "created_by" => 1,
-                "created" => DateTime::now(),
-            ]
+                'name' => 'Can View Officer Analytics',
+                'require_active_membership' => true,
+                'require_active_background_check' => false,
+                'require_min_age' => 0,
+                'is_system' => true,
+                'is_super_user' => false,
+                'requires_warrant' => true,
+                'created_by' => 1,
+                'created' => DateTime::now(),
+            ],
         ];
     }
+
     /**
      * Run Method.
      *

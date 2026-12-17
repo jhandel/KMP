@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Migrations\BaseSeed;
 use Cake\I18n\DateTime;
+use Migrations\BaseSeed;
 
 /**
  * Role seed.
@@ -61,9 +61,10 @@ class InitActivitiesSeed extends BaseSeed
                 'requires_warrant' => 1,
                 'created' => DateTime::now(),
                 'created_by' => '1',
-            ]
+            ],
         ];
     }
+
     /**
      * Run Method.
      *
