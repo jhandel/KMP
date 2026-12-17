@@ -13,10 +13,7 @@ use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Exception\NotFoundException;
 
 /**
- * Manages RBAC permissions: CRUD, policy matrix, and role assignments.
- *
- * Provides policy matrix interface for visual permission-policy management.
- * System permissions are protected from modification/deletion.
+ * Manages permissions, their policies and role assignments.
  *
  * @property \App\Model\Table\PermissionsTable $Permissions
  */
@@ -38,7 +35,6 @@ class PermissionsController extends AppController
         $this->Authorization->authorizeModel(
             'index',
             'add',
-            'matrix',
             'gridData',
             'exportPolicies',
             'importPolicies',
@@ -350,79 +346,6 @@ class PermissionsController extends AppController
                 return $this->response;
             }
         }
-    }
-
-    /**
-     * Matrix method - Display permission-policy association matrix
-     *
-     * Provides a comprehensive matrix interface for managing permission-policy
-     * associations across the entire system. Automatically discovers available
-     * policies and displays current associations in a grid format for efficient
-     * bulk management.
-     *
-     * @return \Cake\Http\Response|null|void Renders view
-     */
-    public function matrix()
-    {
-        // Load all non-super-user permissions for matrix display
-        // Super user permissions are excluded for security
-        $permissions = $this->Permissions->find('all')
-            ->where(['is_super_user' => false])
-            ->toArray();
-
-        // Discover all available application policies
-        $policiesArray = PermissionsLoader::getApplicationPolicies();
-
-        // Flatten policy structure for grid display
-        $policiesFlat = [];
-        foreach ($policiesArray as $policyClass => $methods) {
-            // Extract namespace and class name for better organization
-            $classNameParts = explode('\\', $policyClass);
-            $className = end($classNameParts);
-            $nameSpace = implode('\\', array_slice($classNameParts, 0, -1));
-
-            // Add whole-class entry for class-level policies
-            $policiesFlat[] = [
-                'namespace' => $nameSpace,
-                'class' => $policyClass,
-                'className' => $className,
-                'method' => 'WholeClass',
-                'display' => '',
-            ];
-
-            // Add individual method entries
-            foreach ($methods as $method) {
-                $policiesFlat[] = [
-                    'namespace' => $nameSpace,
-                    'class' => $policyClass,
-                    'className' => $className,
-                    'method' => $method,
-                    'display' => str_replace('can', '', $method), // Clean display name
-                ];
-            }
-        }
-
-        // Load existing permission-policy associations for matrix display
-        $permissionPoliciesTable = $this->fetchTable('PermissionPolicies');
-        $existingPolicies = $permissionPoliciesTable->find()
-            ->select(['permission_id', 'policy_class', 'policy_method'])
-            ->toArray();
-
-        // Create lookup map for efficient matrix population
-        $policyMap = [];
-        foreach ($existingPolicies as $policy) {
-            $key = $policy->permission_id . '_' . $policy->policy_class . '_' . $policy->policy_method;
-            $policyMap[$key] = true;
-        }
-
-        // Sort policies by namespace, class, and method for organized display
-        usort($policiesFlat, function ($a, $b) {
-            return strcmp($a['namespace'], $b['namespace']) ?:
-                strcmp($a['className'], $b['className']) ?:
-                strcmp($a['display'], $b['display']);
-        });
-
-        $this->set(compact('permissions', 'policiesFlat', 'policyMap'));
     }
 
     /**

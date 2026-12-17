@@ -1,48 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 /**
- * **INTERNAL CODE DOCUMENTATION COMPLETE**
- * 
- * Permission Manage Policies Controller
- * 
- * A sophisticated Stimulus controller that provides an interactive permission matrix for managing
- * CakePHP authorization policies. Features hierarchical checkbox management with indeterminate
- * states, batch processing for performance, and asynchronous AJAX updates with queue management.
- * 
- * Key Features:
- * - Hierarchical checkbox management (class-level controls method-level checkboxes)
- * - Indeterminate state indicators for partial selections
- * - Batch processing with loading overlay for performance optimization
- * - Asynchronous AJAX queue management for reliable server updates
- * - Dynamic event listener management with cleanup
- * 
- * @class PermissionManagePolicies
- * @extends Controller
- * 
- * HTML Structure Example:
- * ```html
- * <div data-controller="permission-manage-policies" 
- *      data-permission-manage-policies-url-value="/permissions/manage-policies">
- *   <!-- Class-level checkbox (controls all methods in the class) -->
- *   <input type="checkbox" 
- *          data-permission-manage-policies-target="policyClass"
- *          data-class-name="App\\Controller\\MembersController"
- *          data-permission-id="1">
- *   
- *   <!-- Method-level checkboxes (controlled by class checkbox) -->
- *   <input type="checkbox"
- *          data-permission-manage-policies-target="policyMethod" 
- *          data-class-name="App\\Controller\\MembersController"
- *          data-permission-id="1"
- *          data-method-name="index">
- *   
- *   <input type="checkbox"
- *          data-permission-manage-policies-target="policyMethod"
- *          data-class-name="App\\Controller\\MembersController" 
- *          data-permission-id="1"
- *          data-method-name="view">
- * </div>
- * ```
+ * Manages policy groups and queues changes on one permission's Policies tab.
  */
 class PermissionManagePolicies extends Controller {
     static targets = ["policyClass", "policyMethod"]
@@ -82,16 +41,12 @@ class PermissionManagePolicies extends Controller {
         element.addEventListener("click", element.clickEvent)
     }
 
-    /**
-     * Controller initialization and setup
-     * Implements batch processing for performance optimization when dealing with large
-     * permission matrices. Shows loading overlay during processing.
-     */
+    /** Set the initial class switches in batches while the tab loads. */
     connect() {
         // Show loading overlay
         this.showLoadingOverlay();
         // Batch process checkboxes for performance
-        const classes = Array.from(document.querySelectorAll(`input[type='checkbox'][data-class-name][data-permission-id]:not([data-method-name])`));
+        const classes = this.policyClassTargets;
         const batchSize = 100; // Number of checkboxes to process per batch
         let index = 0;
         const processBatch = () => {
@@ -117,8 +72,7 @@ class PermissionManagePolicies extends Controller {
      * Creates a Bootstrap spinner overlay for performance indication
      */
     showLoadingOverlay() {
-        // Find the permissions-matrix container
-        const container = this.element.closest('.permissions-matrix') || this.element;
+        const container = this.element;
         if (!container.querySelector('.loading-overlay')) {
             const overlay = document.createElement('div');
             overlay.className = 'loading-overlay';
@@ -138,13 +92,9 @@ class PermissionManagePolicies extends Controller {
         }
     }
 
-    /**
-     * Remove loading overlay after processing completion
-     * Cleans up spinner overlay from permissions matrix
-     */
+    /** Remove the loading overlay from this permission. */
     hideLoadingOverlay() {
-        const container = this.element.closest('.permissions-matrix') || this.element;
-        const overlay = container.querySelector('.loading-overlay');
+        const overlay = this.element.querySelector('.loading-overlay');
         if (overlay) {
             overlay.remove();
         }
@@ -158,7 +108,7 @@ class PermissionManagePolicies extends Controller {
      * @param {String} permissionId - The permission ID to check state for
      */
     checkClass(className, permissionId) {
-        const methods = document.querySelectorAll(`input[type='checkbox'][data-class-name='${className}'][data-permission-id='${permissionId}'][data-method-name]`)
+        const methods = this.element.querySelectorAll(`input[type='checkbox'][data-class-name='${className}'][data-permission-id='${permissionId}'][data-method-name]`)
         let checkCount = 0
         methods.forEach((method) => {
             if (method.checked) {
@@ -167,7 +117,7 @@ class PermissionManagePolicies extends Controller {
         })
         const allChecked = checkCount === methods.length
         const someChecked = checkCount > 0 && checkCount < methods.length
-        const classCheckbox = document.querySelectorAll(`input[type='checkbox'][data-class-name='${className}'][data-permission-id='${permissionId}']:not([data-method-name])`)[0]
+        const classCheckbox = this.element.querySelectorAll(`input[type='checkbox'][data-class-name='${className}'][data-permission-id='${permissionId}']:not([data-method-name])`)[0]
         classCheckbox.checked = allChecked || someChecked
         if (someChecked) {
             // add the secondary class to the checkbox
@@ -190,7 +140,7 @@ class PermissionManagePolicies extends Controller {
         const isChecked = checkbox.checked
         const className = checkbox.dataset.className
         const permissionId = checkbox.dataset.permissionId
-        const methods = document.querySelectorAll(`input[type='checkbox'][data-class-name='${className}'][data-permission-id='${permissionId}'][data-method-name]`)
+        const methods = this.element.querySelectorAll(`input[type='checkbox'][data-class-name='${className}'][data-permission-id='${permissionId}'][data-method-name]`)
         methods.forEach((method) => {
             method.checked = isChecked
             this.changeMethod(method, isChecked)

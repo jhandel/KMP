@@ -7,9 +7,9 @@ describe('PermissionManagePoliciesController', () => {
 
     beforeEach(() => {
         document.body.innerHTML = `
-            <div class="permissions-matrix">
+            <div id="nav-policies" role="tabpanel">
                 <div data-controller="permission-manage-policies"
-                     data-permission-manage-policies-url-value="/permissions/manage-policies">
+                     data-permission-manage-policies-url-value="/permissions/update-policy">
 
                     <!-- Class-level checkbox for MembersController -->
                     <input type="checkbox"
@@ -51,7 +51,7 @@ describe('PermissionManagePoliciesController', () => {
         );
 
         // Wire up values
-        controller.urlValue = '/permissions/manage-policies';
+        controller.urlValue = '/permissions/update-policy';
     });
 
     afterEach(() => {
@@ -80,6 +80,19 @@ describe('PermissionManagePoliciesController', () => {
 
     test('registers on window.Controllers', () => {
         expect(window.Controllers['permission-manage-policies']).toBe(PermissionManagePoliciesController);
+    });
+
+    test('a class switch only changes methods inside the current permission editor', () => {
+        const other = controller.element.cloneNode(true);
+        document.body.appendChild(other);
+        const change = jest.spyOn(controller, 'changeMethod').mockImplementation(() => {});
+        const checkbox = controller.policyClassTargets[0];
+        checkbox.checked = true;
+        controller.classClicked({ target: checkbox });
+
+        expect(change).toHaveBeenCalledTimes(controller.policyMethodTargets.length);
+        expect(controller.policyMethodTargets.every(method => method.checked)).toBe(true);
+        expect(other.querySelector('[data-method-name="edit"]').checked).toBe(false);
     });
 
     // --- checkClass: indeterminate state ---
@@ -235,7 +248,7 @@ describe('PermissionManagePoliciesController', () => {
 
         controller.processQueue();
 
-        expect(global.fetch).toHaveBeenCalledWith('/permissions/manage-policies', expect.objectContaining({
+        expect(global.fetch).toHaveBeenCalledWith('/permissions/update-policy', expect.objectContaining({
             method: 'POST',
             headers: expect.objectContaining({
                 'X-CSRF-Token': 'test-csrf-token',
@@ -258,7 +271,7 @@ describe('PermissionManagePoliciesController', () => {
     test('showLoadingOverlay creates overlay element', () => {
         controller.showLoadingOverlay();
 
-        const overlay = controller.element.closest('.permissions-matrix').querySelector('.loading-overlay');
+        const overlay = controller.element.querySelector('.loading-overlay');
         expect(overlay).toBeTruthy();
         expect(overlay.querySelector('.spinner-border')).toBeTruthy();
     });
@@ -267,7 +280,7 @@ describe('PermissionManagePoliciesController', () => {
         controller.showLoadingOverlay();
         controller.hideLoadingOverlay();
 
-        const overlay = controller.element.closest('.permissions-matrix').querySelector('.loading-overlay');
+        const overlay = controller.element.querySelector('.loading-overlay');
         expect(overlay).toBeNull();
     });
 
@@ -275,7 +288,7 @@ describe('PermissionManagePoliciesController', () => {
         controller.showLoadingOverlay();
         controller.showLoadingOverlay();
 
-        const overlays = controller.element.closest('.permissions-matrix').querySelectorAll('.loading-overlay');
+        const overlays = controller.element.querySelectorAll('.loading-overlay');
         expect(overlays.length).toBe(1);
     });
 

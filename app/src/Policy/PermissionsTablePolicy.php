@@ -7,29 +7,9 @@ use App\KMP\KmpIdentityInterface;
 use App\Model\Entity\BaseEntity;
 use Cake\ORM\Table;
 
-/**
- * Permissions Table Policy
- *
- * Provides authorization for permission management actions including
- * the policy matrix interface and export/import functionality.
- */
+/** Authorizes permission policy exports and imports. */
 class PermissionsTablePolicy extends BasePolicy
 {
-    /**
-     * Check if user can access matrix
-     *
-     * @param \App\KMP\KmpIdentityInterface $user User
-     * @param \App\Model\Entity\BaseEntity|\App\Policy\Cake\ORM\Table $entity Entity
-     * @param mixed ...$optionalArgs Optional arguments
-     * @return bool
-     */
-    public function canMatrix(KmpIdentityInterface $user, BaseEntity|Table $entity, mixed ...$optionalArgs): bool
-    {
-        $method = __FUNCTION__;
-
-        return $this->_hasPolicy($user, $method, $entity);
-    }
-
     /**
      * Check if user can export permission policies
      *

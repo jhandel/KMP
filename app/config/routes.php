@@ -332,6 +332,9 @@ return function (RouteBuilder $routes): void {
             'action' => 'gridData',
         ]);
 
+        // Policy assignments now live on each permission's Policies tab.
+        $builder->redirect('/permissions/matrix', '/permissions', ['status' => 302]);
+
         /**
          * Legacy Approval Queue Redirects
          */

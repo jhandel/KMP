@@ -87,7 +87,7 @@ class MiscPoliciesTest extends BaseTestCase
         $this->assertFalse($policy->canAddPermission($agatha, $entity));
     }
 
-    // ── PermissionPolicy (canUpdatePolicy, canMatrix) ──
+    // ── PermissionPolicy (canUpdatePolicy) ──
 
     public function testPermissionPolicySuperUserBypasses(): void
     {
@@ -120,22 +120,6 @@ class MiscPoliciesTest extends BaseTestCase
         $agatha = $this->loadMember(self::TEST_MEMBER_AGATHA_ID);
         $entity = $this->getTableLocator()->get('Permissions')->newEmptyEntity();
         $this->assertFalse($policy->canUpdatePolicy($agatha, $entity));
-    }
-
-    public function testPermissionPolicySuperUserCanMatrix(): void
-    {
-        $policy = new PermissionPolicy();
-        $admin = $this->loadMember(self::ADMIN_MEMBER_ID);
-        $entity = $this->getTableLocator()->get('Permissions')->newEmptyEntity();
-        $this->assertTrue($policy->canMatrix($admin, $entity));
-    }
-
-    public function testPermissionPolicyNonPrivilegedCannotMatrix(): void
-    {
-        $policy = new PermissionPolicy();
-        $agatha = $this->loadMember(self::TEST_MEMBER_AGATHA_ID);
-        $entity = $this->getTableLocator()->get('Permissions')->newEmptyEntity();
-        $this->assertFalse($policy->canMatrix($agatha, $entity));
     }
 
     // ── AnalyticsControllerPolicy (canRolesList, canPermissionsWarrantsRoster) ──
