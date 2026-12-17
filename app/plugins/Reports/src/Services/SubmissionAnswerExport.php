@@ -28,22 +28,27 @@ final class SubmissionAnswerExport
      */
     public function rows(array $submissions): array
     {
-        $versionIds = array_values(array_unique(array_map(
-            fn(Submission $s) => (int)$s->form_version_id,
-            $submissions,
-        )));
+        if ($submissions === []) {
+            return [];
+        }
+        // A later version can protect an earlier answer even before anyone files that version.
+        $versionIds = array_fill_keys(array_map(fn(Submission $s) => (int)$s->form_version_id, $submissions), true);
         $schemas = [];
-        if ($versionIds !== []) {
-            $versions = $this->fetchTable('Reports.FormVersions')->find()
-                ->select(['id', 'schema'])
-                ->where(['FormVersions.id IN' => $versionIds])
-                ->orderBy(['FormVersions.id' => 'DESC'])
-                ->all();
-            foreach ($versions as $version) {
+        $sensitive = [];
+        $answers = new SubmissionAnswers();
+        $versions = $this->fetchTable('Reports.FormVersions')->find()
+            ->select(['id', 'schema'])
+            ->where(['form_id' => $submissions[0]->form_id, 'published_at IS NOT' => null])
+            ->orderBy(['version' => 'DESC'])
+            ->all();
+        foreach ($versions as $version) {
+            foreach ($answers->sensitiveKeys((array)$version->schema) as $key) {
+                $sensitive[$key] = true;
+            }
+            if (isset($versionIds[(int)$version->id])) {
                 $schemas[(int)$version->id] = (array)$version->schema;
             }
         }
-        $answers = new SubmissionAnswers();
         $periods = new ReportPeriods();
         $removed = (new RetentionService())->removedFor(array_map(fn(Submission $s) => (int)$s->id, $submissions));
 
@@ -67,7 +72,7 @@ final class SubmissionAnswerExport
             ];
             $rows[] = ['fixed' => $fixed, 'values' => $values];
         }
-        $headings = self::headings($this->answerColumns($schemas), array_keys($rows[0]['fixed'] ?? []));
+        $headings = self::headings($this->answerColumns($schemas, $sensitive), array_keys($rows[0]['fixed']));
 
         return array_map(function (array $row) use ($headings): array {
             $line = $row['fixed'];
@@ -83,18 +88,12 @@ final class SubmissionAnswerExport
      * Question key => column label, newest version first, without sensitive questions.
      *
      * @param array<int, array<string, mixed>> $schemas Schemas by version id, newest first.
+     * @param array<string, true> $sensitive Keys protected in any published version.
      * @return array<string, string>
      */
-    private function answerColumns(array $schemas): array
+    private function answerColumns(array $schemas, array $sensitive): array
     {
-        $sensitive = [];
         $columns = [];
-        $answers = new SubmissionAnswers();
-        foreach ($schemas as $schema) {
-            foreach ($answers->sensitiveKeys($schema) as $key) {
-                $sensitive[$key] = true;
-            }
-        }
         foreach ($schemas as $schema) {
             foreach (FormSchema::fields($schema) as $entry) {
                 $field = $entry['field'];

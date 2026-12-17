@@ -161,8 +161,14 @@ class FormVersionService
      */
     public function stateToken(Form $form): string
     {
-        $draft = $this->draft($form);
+        return self::tokenForDraft($form, $this->draft($form));
+    }
 
+    /**
+     * Bind a page or save response to the exact draft it displayed or wrote.
+     */
+    public static function tokenForDraft(Form $form, ?FormVersion $draft): string
+    {
         return StateToken::of(
             $draft === null ? 0 : (int)$draft->id,
             (int)$form->current_version_id,
@@ -180,21 +186,39 @@ class FormVersionService
      */
     public function saveDraft(Form $form, array $schema, ?string $token = null): array
     {
+        return $this->saveDraftWithState($form, $schema, $token)['errors'];
+    }
+
+    /**
+     * Capture the saved token under the lock. A later lookup could pick up another designer's edit.
+     *
+     * @param array<string, mixed> $schema Decoded schema.
+     * @return array{errors: list<array{path: string, key: string|null, message: string}>, state: string|null}
+     */
+    public function saveDraftWithState(Form $form, array $schema, ?string $token = null): array
+    {
         $errors = $this->validator->validate($schema);
         if ($errors !== []) {
-            return $errors;
+            return ['errors' => $errors, 'state' => null];
         }
 
         return $this->locked($form, $token, function () use ($form, $schema): array {
             if ($form->isRetired()) {
-                return [['path' => 'sections', 'key' => null, 'message' => 'A retired form can\'t be edited.']];
+                return [
+                    'errors' => [[
+                        'path' => 'sections',
+                        'key' => null,
+                        'message' => 'A retired form can\'t be edited.',
+                    ]],
+                    'state' => null,
+                ];
             }
             // Read under the lock, so this is a draft now: a version published a moment ago is never written.
             $draft = $this->draftOrStart($form);
             $draft->set('schema', $schema);
             $this->versions->saveOrFail($draft);
 
-            return [];
+            return ['errors' => [], 'state' => self::tokenForDraft($form, $draft)];
         });
     }
 
@@ -245,9 +269,9 @@ class FormVersionService
     /**
      * Throw away the draft of a form that has a published version.
      */
-    public function discardDraft(Form $form): bool
+    public function discardDraft(Form $form, string $token): bool
     {
-        return $this->locked($form, null, function () use ($form): bool {
+        return $this->locked($form, $token, function () use ($form): bool {
             $draft = $this->draft($form);
             if ($draft === null || !$form->hasPublishedVersion()) {
                 return false;
@@ -269,9 +293,9 @@ class FormVersionService
     /**
      * Delete a form that has never been published.
      */
-    public function deleteUnpublished(Form $form): bool
+    public function deleteUnpublished(Form $form, string $token): bool
     {
-        return $this->locked($form, null, function () use ($form): bool {
+        return $this->locked($form, $token, function () use ($form): bool {
             if ($form->hasPublishedVersion()) {
                 return false;
             }

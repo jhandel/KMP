@@ -477,6 +477,25 @@ class OversightTest extends BaseTestCase
         $this->assertNotSame('', $rows[2]['Filed by']);
     }
 
+    public function testExportHonorsSensitiveKeysEvenWhenNoRowUsesTheNewVersion(): void
+    {
+        $old = $this->filed(
+            $this->obligation(self::ELFSEA, '2026-04-01', Obligation::STATUS_OPEN),
+            '2026-05-05 10:00:00',
+            ['summary' => 'Confidential', 'newcomers' => 2],
+        );
+        $versions = new FormVersionService();
+        $schema = $versions->liveSchema($this->form);
+        $schema['sections'][0]['fields'][2]['sensitive'] = true;
+        $this->assertSame([], $versions->saveDraft($this->form, $schema));
+        $this->assertSame([], $versions->publish($this->form, 'Protect summary', self::ADMIN_MEMBER_ID));
+
+        $row = (new SubmissionAnswerExport())->rows([$old])[0];
+        $this->assertArrayNotHasKey('Summary', $row);
+        $this->assertNotContains('Confidential', $row);
+        $this->assertSame('2', $row['Newcomers']);
+    }
+
     public function testRetentionPolicyInputIsChecked(): void
     {
         $sections = ['health' => 'Group health', 'medical' => 'Medical details'];
@@ -531,6 +550,35 @@ class OversightTest extends BaseTestCase
             'reason' => RetentionService::REASON_RETENTION,
         ]);
         $this->assertSame(['medical'], array_keys($retention->removals((int)$submission->id)));
+    }
+
+    public function testScheduledRemovalRechecksThePolicyAndSubmissionTimeUnderLock(): void
+    {
+        $candidate = $this->filed(
+            $this->obligation(self::ELFSEA, '2018-01-01', Obligation::STATUS_OPEN),
+            '2018-02-05 10:00:00',
+            ['diagnosis' => 'Keep this'],
+        );
+        $retention = new RetentionService();
+        $this->setRetention(['report' => 24, 'sections' => ['medical' => 18]]);
+        $this->assertFalse($retention->removeSection(
+            $candidate,
+            'medical',
+            RetentionService::REASON_RETENTION,
+            now: $this->now,
+            scheduledMonths: 12,
+        ));
+
+        $reports = $this->getTableLocator()->get('Reports.Submissions');
+        $reports->updateAll(['submitted_at' => $this->now], ['id' => $candidate->id]);
+        $this->assertFalse($retention->removeWhole(
+            $candidate,
+            RetentionService::REASON_RETENTION,
+            now: $this->now,
+            scheduledMonths: 24,
+        ));
+        $this->assertSame(['diagnosis' => 'Keep this'], $reports->get($candidate->id)->answers);
+        $this->assertSame([], $retention->removals((int)$candidate->id));
     }
 
     public function testWholeRemovalKeepsOnlyTheBareRecord(): void

@@ -11,6 +11,7 @@ declare(strict_types=1);
  * @var array{report: string, sections: array<string, string>}|null $values Posted values to show again.
  * @var array<string, string> $errors Errors by input name.
  * @var array{report: int, sections: array<string, int>, total: int}|null $affected Reports that would lose data.
+ * @var string|null $confirmationToken Policy and counts shown for confirmation.
  */
 
 $saved = (array)($form->retention ?? []);
@@ -91,7 +92,7 @@ $describe = function (string $name, string $helpId) use ($errors, $inputId): str
         'novalidate' => true,
     ]) ?>
     <?php if ($affected !== null && $affected['total'] > 0) : ?>
-        <input type="hidden" name="confirmed" value="1">
+        <input type="hidden" name="confirmed" value="<?= h($confirmationToken) ?>">
     <?php endif; ?>
     <div class="mb-3">
         <label class="form-label" for="<?= $inputId('report') ?>"><?= __('Whole report, in months') ?></label>

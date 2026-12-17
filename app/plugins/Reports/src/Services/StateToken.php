@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Reports\Services;
 
+use Cake\Utility\Security;
+
 /**
  * A short token for "what was saved when this page was opened". A page sends it back with its changes, and
  * the service refuses the change when the saved state has a different token: someone else changed it since.
@@ -18,7 +20,8 @@ final class StateToken
     {
         self::sortKeys($parts);
 
-        return hash('sha256', (string)json_encode($parts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        // Tokens can include answers withheld from the person editing a returned report.
+        return hash_hmac('sha256', json_encode($parts, JSON_THROW_ON_ERROR), Security::getSalt());
     }
 
     /**

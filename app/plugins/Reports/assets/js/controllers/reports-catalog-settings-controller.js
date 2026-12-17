@@ -234,7 +234,7 @@ class ReportsCatalogSettingsController extends Controller {
                         onChange(next);
                         this.announce(`${name} moved up.`);
                         this.render(i - 1 > 0 ? `${listId}-up-${i - 1}` : `${listId}-remove-0`);
-                    }, { label: `Move ${name} up`, id: `${listId}-up-${i}` }) : null,
+                    }, { label: `Move up ${name}`, id: `${listId}-up-${i}` }) : null,
                     this.button("Remove", () => {
                         onChange(offices.filter((_, j) => j !== i));
                         this.announce(`${name} removed.`);
@@ -319,7 +319,7 @@ class ReportsCatalogSettingsController extends Controller {
         } else if (rule.type === "any_member") {
             body.push(this.checkbox("Only members with a current membership", rule.require_membership, (checked) => { rule.require_membership = checked; }));
         }
-        body.push(this.button("Remove this rule", () => {
+        body.push(this.button("Remove filing rule", () => {
             rules.splice(i, 1);
             this.announce(`Filing rule ${i + 1} removed.`);
             this.render(addId);
@@ -477,7 +477,7 @@ class ReportsCatalogSettingsController extends Controller {
             }
         }
         body.push(this.conditionEditor(recipient));
-        body.push(this.button("Remove this recipient", () => {
+        body.push(this.button("Remove recipient", () => {
             list.splice(i, 1);
             this.announce(`Recipient ${i + 1} removed.`);
             this.render(addId);

@@ -272,10 +272,17 @@ class OversightControllerTest extends HttpIntegrationTestCase
         $this->post('/reports/forms/retention/' . $this->formId, ['report' => '12', 'sections' => ['health' => '']]);
         $this->assertResponseOk();
         $this->assertResponseContains('1 report would be removed');
-        $this->assertResponseContains('name="confirmed" value="1"');
+        preg_match('/name="confirmed" value="([0-9a-f]{64})"/', (string)$this->_response->getBody(), $shown);
+        $this->assertArrayHasKey(1, $shown);
         $this->assertNull($this->getTableLocator()->get('Reports.Forms')->get($this->formId)->retention);
 
-        $this->post('/reports/forms/retention/' . $this->formId, ['report' => '12', 'confirmed' => '1']);
+        // An edited period requires a new confirmation even if the count happens to be the same.
+        $this->post('/reports/forms/retention/' . $this->formId, ['report' => '1', 'confirmed' => $shown[1]]);
+        $this->assertResponseOk();
+        $this->assertResponseContains('1 report would be removed');
+        $this->assertNull($this->getTableLocator()->get('Reports.Forms')->get($this->formId)->retention);
+
+        $this->post('/reports/forms/retention/' . $this->formId, ['report' => '12', 'confirmed' => $shown[1]]);
         $this->assertRedirectContains('/reports/forms/view/' . $this->formId);
         $this->assertEquals(
             ['report' => 12, 'sections' => []],
@@ -352,7 +359,11 @@ class OversightControllerTest extends HttpIntegrationTestCase
     {
         $obligation = $this->overdueObligation();
         $this->authenticateAsMember(self::FILER);
+        $this->get('/reports/submissions/file/' . $obligation->id);
+        preg_match('/name="state" value="([0-9a-f]{64})"/', (string)$this->_response->getBody(), $state);
+        $this->assertArrayHasKey(1, $state);
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $state[1],
             'intent' => 'submit',
             'answers' => ['newcomers' => '4', 'summary' => 'Quiet month', 'concerns' => 'A private matter'],
         ]);

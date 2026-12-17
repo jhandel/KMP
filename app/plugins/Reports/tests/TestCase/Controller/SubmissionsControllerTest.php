@@ -75,6 +75,23 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $this->assertResponseContains('/reports/submissions/file/' . $obligation->id);
     }
 
+    public function testFilingRequiresStateEvenWhenAnswersAreValid(): void
+    {
+        $obligation = $this->obligation();
+        $this->authenticateAsMember(self::FILER);
+        $url = '/reports/submissions/file/' . $obligation->id;
+        $this->get($url);
+        $initial = $this->postedState();
+        foreach (['save', 'submit'] as $intent) {
+            foreach ([[], ['state' => ''], ['state' => ['bad']]] as $data) {
+                $this->post($url, $data + ['intent' => $intent, 'answers' => ['newcomers' => '5']]);
+                $this->assertResponseCode(409);
+                $this->assertSame($initial, $this->postedState());
+                $this->assertSame([], $this->submissionFor($obligation)->answers);
+            }
+        }
+    }
+
     public function testDraftThenSubmit(): void
     {
         $obligation = $this->obligation();
@@ -85,12 +102,14 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $this->assertResponseContains('name="answers[newcomers]"');
 
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'save',
             'answers' => ['newcomers' => '2'],
         ]);
         $this->assertRedirect(['plugin' => 'Reports', 'controller' => 'Submissions', 'action' => 'file', $obligation->id]);
 
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['summary' => 'No newcomer count'],
         ]);
@@ -99,6 +118,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $this->assertResponseContains('Newcomers: Answer this question to submit the report.');
 
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '4', 'summary' => 'Quiet month', 'concerns' => 'A private matter'],
         ]);
@@ -289,6 +309,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $this->assertResponseNotContains('A private matter');
 
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '5', 'summary' => 'Corrected', 'concerns' => 'Overwritten'],
         ]);
@@ -329,6 +350,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         ]);
 
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '4', 'summary' => 'Quiet month', 'concerns' => 'Settled now'],
         ]);
@@ -343,16 +365,23 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $state = $this->postedState();
 
         // Someone else who can file saves the shared draft in the meantime.
-        (new SubmissionService())->saveDraft($this->submissionFor($obligation), ['newcomers' => '9']);
+        $recipient = $this->getTableLocator()->get('Members')->get(self::TEST_MEMBER_AGATHA_ID);
+        (new SubmissionService())->saveDraft(
+            $this->submissionFor($obligation),
+            ['newcomers' => '9'],
+            tell: [$recipient->id],
+        );
 
         $this->post('/reports/submissions/file/' . $obligation->id, [
             'intent' => 'save',
+            'tell_listed' => '1',
             'state' => $state,
             'answers' => ['newcomers' => '2', 'summary' => 'Typed before the page went stale'],
         ]);
         $this->assertResponseCode(409);
         $this->assertResponseContains('Someone else changed this report after you opened it');
         $this->assertResponseContains('Typed before the page went stale');
+        $this->assertResponseContains((string)$recipient->public_id);
         $this->assertEquals(['newcomers' => 9], $this->submissionFor($obligation)->answers, 'Nothing was saved');
 
         // The page shown again carries the report as it is now; sending it again is a decision to replace it.
@@ -429,6 +458,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
 
         // Posting the removed questions anyway stores none of them, and the report can still be sent.
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '8', 'summary' => 'Put back', 'concerns' => 'Put back'],
         ]);
@@ -485,6 +515,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
 
         // Filing the report is what completes it.
         $this->post($file, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '4', 'summary' => 'Quiet month', 'concerns' => 'A private matter'],
         ]);
@@ -558,6 +589,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         // Sending it again files it and completes the to-do.
         $this->authenticateAsMember(self::FILER);
         $this->post($file, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '5', 'summary' => 'Busier than first reported', 'concerns' => 'None'],
         ]);
@@ -602,6 +634,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
 
         // The member search posts public ids. A draft keeps the list.
         $this->post($file, [
+            'state' => $this->filingState($obligation),
             'intent' => 'save',
             'answers' => ['newcomers' => '2'],
             'tell_listed' => '1',
@@ -621,15 +654,26 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
 
         // A submit that fails shows the list as posted; saving without the list leaves it alone.
         $this->authenticateAsMember(self::FILER);
-        $this->post($file, ['intent' => 'submit', 'answers' => [], 'tell_listed' => '1', 'tell' => [$agatha->public_id]]);
+        $this->post($file, [
+            'state' => $this->filingState($obligation),
+            'intent' => 'submit',
+            'answers' => [],
+            'tell_listed' => '1',
+            'tell' => [$agatha->public_id],
+        ]);
         $this->assertResponseOk();
         $this->assertResponseContains('name="tell[]" value="' . h($agatha->public_id) . '"');
         $this->assertResponseNotContains('name="tell[]" value="' . h($devon->public_id) . '"');
         $this->assertSame([(int)$agatha->id, (int)$devon->id], $sharing->memberIds((int)$submission->id));
-        $this->post($file, ['intent' => 'save', 'answers' => ['newcomers' => '3']]);
+        $this->post($file, [
+            'state' => $this->filingState($obligation),
+            'intent' => 'save',
+            'answers' => ['newcomers' => '3'],
+        ]);
         $this->assertSame([(int)$agatha->id, (int)$devon->id], $sharing->memberIds((int)$submission->id));
 
         $this->post($file, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '4', 'summary' => 'Quiet month', 'concerns' => 'A private matter'],
             'tell_listed' => '1',
@@ -734,6 +778,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $this->authenticateAsMember(self::FILER);
 
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => [
                 'kit' => [
@@ -806,7 +851,11 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $this->assertNotNull($obligation);
         $this->authenticateAsMember(self::FILER);
 
-        $this->post('/reports/submissions/file/' . $obligation->id, ['intent' => 'submit', 'answers' => []]);
+        $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
+            'intent' => 'submit',
+            'answers' => [],
+        ]);
 
         $this->assertResponseOk();
         $this->assertResponseContains('href="#report-kit-add"');
@@ -921,6 +970,13 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         return $obligation;
     }
 
+    private function filingState(Obligation $obligation): string
+    {
+        $service = new SubmissionService();
+
+        return $service->stateToken($service->forObligation($obligation));
+    }
+
     private function submissionFor(Obligation $obligation): Submission
     {
         /** @var \Reports\Model\Entity\Submission */
@@ -934,6 +990,7 @@ class SubmissionsControllerTest extends HttpIntegrationTestCase
         $obligation = $this->obligation();
         $this->authenticateAsMember(self::FILER);
         $this->post('/reports/submissions/file/' . $obligation->id, [
+            'state' => $this->filingState($obligation),
             'intent' => 'submit',
             'answers' => ['newcomers' => '4', 'summary' => 'Quiet month', 'concerns' => 'A private matter'],
         ]);

@@ -237,6 +237,9 @@ describe('ReportsFormDesignerController', () => {
     test('saves and publishes carry the state the page was opened with, and keep the one the server sends back', async () => {
         controller = mount();
         controller.stateValue = 'state-1';
+        controller.element.insertAdjacentHTML('beforeend',
+            '<div id="nav-versions"><input type="hidden" name="state" value="state-1"></div>');
+        const discard = controller.element.querySelector('#nav-versions input[name="state"]');
         global.fetch = jest.fn().mockResolvedValue({
             ok: true, status: 200, json: () => Promise.resolve({ saved: true, message: 'Draft saved.', state: 'state-2' }),
         });
@@ -252,6 +255,7 @@ describe('ReportsFormDesignerController', () => {
         await controller.publish();
         expect(JSON.parse(global.fetch.mock.calls[1][1].body).state).toBe('state-2');
         expect(controller.stateValue).toBe('state-3');
+        expect(discard.value).toBe('state-3');
     });
 
     test('a page opened without a state sends none', async () => {

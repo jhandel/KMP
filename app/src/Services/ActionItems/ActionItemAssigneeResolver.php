@@ -5,6 +5,7 @@ namespace App\Services\ActionItems;
 
 use App\KMP\PermissionsLoader;
 use App\Model\Entity\ActionItem;
+use App\Services\ModuleAvailability;
 use Cake\I18n\DateTime;
 use Cake\Log\Log;
 use Cake\ORM\TableRegistry;
@@ -59,7 +60,7 @@ class ActionItemAssigneeResolver
     /** Resolve native assignment only; delegation providers must use this to prevent chains. */
     public function isMemberDirectlyEligible(ActionItem $item, int $memberId): bool
     {
-        if ($memberId <= 0) {
+        if ($memberId <= 0 || !ModuleAvailability::enabledForOwner((string)$item->entity_type)) {
             return false;
         }
 
@@ -104,6 +105,9 @@ class ActionItemAssigneeResolver
     /** @return array<int> Native assignees, excluding delegated authority. */
     public function getDirectlyEligibleMemberIds(ActionItem $item): array
     {
+        if (!ModuleAvailability::enabledForOwner((string)$item->entity_type)) {
+            return [];
+        }
         $config = $item->assignee_config ?? [];
 
         switch ($item->assignee_type) {

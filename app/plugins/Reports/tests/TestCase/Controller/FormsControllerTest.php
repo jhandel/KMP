@@ -104,11 +104,55 @@ class FormsControllerTest extends HttpIntegrationTestCase
         $this->assertResponseContains('Delete form');
     }
 
+    public function testBrowserNeedsStateToSaveOrPublish(): void
+    {
+        $form = $this->makeForm('Missing state');
+        $initial = $this->versions->stateToken($form);
+        foreach (['save-draft', 'publish'] as $action) {
+            foreach ([[], ['state' => ''], ['state' => ['bad']]] as $data) {
+                $this->post("/reports/forms/$action/{$form->id}", $data + ['schema' => json_encode($this->schema())]);
+                $this->assertResponseCode(409);
+                $this->assertSame($initial, $this->versions->stateToken($form));
+            }
+        }
+    }
+
+    public function testDiscardAndDeleteRefuseAnInterveningSave(): void
+    {
+        foreach (['delete', 'discard-draft'] as $action) {
+            $form = $this->makeForm('Stale ' . $action);
+            if ($action === 'discard-draft') {
+                $this->versions->saveDraft($form, $this->schema());
+                $this->versions->publish($form, null, self::ADMIN_MEMBER_ID);
+                $this->versions->draftOrStart($form);
+            }
+            $url = "/reports/forms/$action/{$form->id}";
+            $previous = $this->versions->stateToken($form);
+            $schema = $this->schema();
+            $schema['sections'][0]['title'] = 'Intervening save';
+            $this->versions->saveDraft($form, $schema);
+            $current = $this->versions->stateToken($form);
+            $this->assertNotSame($previous, $current);
+            foreach ([[], ['state' => $previous]] as $data) {
+                $this->post($url, $data);
+                $this->assertRedirectContains("/reports/forms/view/{$form->id}?tab=versions");
+                $this->assertSame($current, $this->versions->stateToken($form));
+            }
+            $this->get("/reports/forms/view/{$form->id}");
+            $this->assertResponseContains('name="state" value="' . $current . '"');
+            $this->post($url, ['state' => $current]);
+            $this->assertNull($this->versions->draft($form));
+        }
+    }
+
     public function testSaveDraftStoresAValidSchema(): void
     {
         $form = $this->makeForm('Chatelaine');
 
-        $this->post("/reports/forms/save-draft/{$form->id}", ['schema' => json_encode($this->schema())]);
+        $this->post("/reports/forms/save-draft/{$form->id}", [
+            'schema' => json_encode($this->schema()),
+            'state' => $this->versions->stateToken($form),
+        ]);
 
         $this->assertResponseOk();
         $this->assertContentType('application/json');
@@ -127,7 +171,10 @@ class FormsControllerTest extends HttpIntegrationTestCase
         $schema = $this->schema();
         $schema['sections'][0]['fields'][1]['show_if'] = ['field' => 'missing', 'equals' => true];
 
-        $this->post("/reports/forms/save-draft/{$form->id}", ['schema' => json_encode($schema)]);
+        $this->post("/reports/forms/save-draft/{$form->id}", [
+            'schema' => json_encode($schema),
+            'state' => $this->versions->stateToken($form),
+        ]);
 
         $this->assertResponseCode(422);
         $body = json_decode((string)$this->_response->getBody(), true);
@@ -202,6 +249,7 @@ class FormsControllerTest extends HttpIntegrationTestCase
         $this->post("/reports/forms/publish/{$form->id}", [
             'schema' => json_encode($this->schema()),
             'change_summary' => '  First version  ',
+            'state' => $this->versions->stateToken($form),
         ]);
 
         $this->assertResponseOk();
@@ -217,7 +265,10 @@ class FormsControllerTest extends HttpIntegrationTestCase
     {
         $form = $this->makeForm('Empty');
 
-        $this->post("/reports/forms/publish/{$form->id}", ['change_summary' => '']);
+        $this->post("/reports/forms/publish/{$form->id}", [
+            'change_summary' => '',
+            'state' => $this->versions->stateToken($form),
+        ]);
 
         $this->assertResponseCode(422);
         $body = json_decode((string)$this->_response->getBody(), true);
@@ -280,7 +331,10 @@ class FormsControllerTest extends HttpIntegrationTestCase
         $this->post("/reports/forms/retire/{$form->id}");
         $this->assertRedirectContains("/reports/forms/view/{$form->id}?tab=versions");
 
-        $this->post("/reports/forms/save-draft/{$form->id}", ['schema' => json_encode($this->schema())]);
+        $this->post("/reports/forms/save-draft/{$form->id}", [
+            'schema' => json_encode($this->schema()),
+            'state' => $this->versions->stateToken($form),
+        ]);
         $this->assertResponseCode(422);
 
         $this->post("/reports/forms/restore/{$form->id}");
@@ -296,11 +350,15 @@ class FormsControllerTest extends HttpIntegrationTestCase
         $this->versions->publish($published, null, self::ADMIN_MEMBER_ID);
         $forms = $this->getTableLocator()->get('Reports.Forms');
 
-        $this->post("/reports/forms/delete/{$draftOnly->id}");
+        $this->post("/reports/forms/delete/{$draftOnly->id}", [
+            'state' => $this->versions->stateToken($draftOnly),
+        ]);
         $this->assertRedirect(['plugin' => 'Reports', 'controller' => 'Forms', 'action' => 'index']);
         $this->assertFalse($forms->exists(['id' => $draftOnly->id]));
 
-        $this->post("/reports/forms/delete/{$published->id}");
+        $this->post("/reports/forms/delete/{$published->id}", [
+            'state' => $this->versions->stateToken($published),
+        ]);
         $this->assertTrue($forms->exists(['id' => $published->id]));
     }
 
@@ -314,7 +372,10 @@ class FormsControllerTest extends HttpIntegrationTestCase
         $this->assertNotSame(200, $this->_response->getStatusCode());
         $this->assertResponseNotContains('reports-form-designer');
 
-        $this->post("/reports/forms/save-draft/{$form->id}", ['schema' => json_encode($this->schema())]);
+        $this->post("/reports/forms/save-draft/{$form->id}", [
+            'schema' => json_encode($this->schema()),
+            'state' => $this->versions->stateToken($form),
+        ]);
         $this->assertNotSame(200, $this->_response->getStatusCode());
         $this->assertSame(1, $this->versions->draft($form)?->version);
         $this->assertSame([], $this->versions->draft($form)?->schema['sections'][0]['fields']);

@@ -363,33 +363,53 @@ final class ReportNotifier
                 continue;
             }
             $address = $this->addresses->forSeat($officeId, $branchId);
-            if ($address !== null) {
-                $names = $this->seatNames($officeId, $branchId);
-                $this->send(self::DIGEST, $address, [
-                    'officeName' => $names[0],
-                    'branchName' => $names[1],
-                    'submittedCount' => count($submittedItems),
-                    'overdueCount' => count($overdueItems),
-                    'hasSubmitted' => $submittedItems !== [],
-                    'hasOverdue' => $overdueItems !== [],
-                    'submittedList' => $this->markdownList($submittedItems),
-                    'overdueList' => $this->markdownList($overdueItems),
-                    'submittedText' => $this->textList($submittedItems),
-                    'overdueText' => $this->textList($overdueItems),
-                    'reportsUrl' => $this->links->reports(),
-                ]);
-                $sent++;
-            }
-            $digest = $digests->newEmptyEntity();
-            $digest->patch([
+            $row = [
                 'office_id' => $officeId,
                 'branch_id' => $branchId,
                 'sent_on' => $today,
                 'covered_until' => $now,
                 'submitted_count' => count($submittedItems),
                 'overdue_count' => count($overdueItems),
-            ], ['guard' => false]);
-            $digests->saveOrFail($digest);
+                'created' => DateTime::now(),
+            ];
+            // Claim the unique seat/day before queueing. A second run can have read the same last digest.
+            try {
+                $sent += $digests->getConnection()->transactional(function () use (
+                    $digests,
+                    $row,
+                    $address,
+                    $officeId,
+                    $branchId,
+                    $submittedItems,
+                    $overdueItems,
+                ): int {
+                    $claim = $digests->insertQuery()
+                        ->insert(array_keys($row))
+                        ->values($row)
+                        ->epilog('ON CONFLICT (office_id, branch_id, sent_on) DO NOTHING')
+                        ->execute();
+                    if (!$claim->rowCount() || $address === null) {
+                        return 0;
+                    }
+                    $names = $this->seatNames($officeId, $branchId);
+
+                    return (int)$this->send(self::DIGEST, $address, [
+                        'officeName' => $names[0],
+                        'branchName' => $names[1],
+                        'submittedCount' => count($submittedItems),
+                        'overdueCount' => count($overdueItems),
+                        'hasSubmitted' => $submittedItems !== [],
+                        'hasOverdue' => $overdueItems !== [],
+                        'submittedList' => $this->markdownList($submittedItems),
+                        'overdueList' => $this->markdownList($overdueItems),
+                        'submittedText' => $this->textList($submittedItems),
+                        'overdueText' => $this->textList($overdueItems),
+                        'reportsUrl' => $this->links->reports(),
+                    ]);
+                });
+            } catch (Throwable $e) {
+                Log::error(sprintf('Reports: digest for seat %s failed (%s).', $key, $e::class));
+            }
         }
 
         return $sent;
@@ -515,7 +535,14 @@ final class ReportNotifier
             // An address shared with an earlier recipient was written to once, for both.
             $key = strtolower($address);
             if ($usable && !isset($addressed[$key])) {
-                $addressed[$key] = $this->send($template, $address, $vars);
+                // Submission events have already committed. Record unsuccessful delivery for this recipient.
+                // Scheduled notices instead let queue errors roll back their markers and all related jobs.
+                try {
+                    $addressed[$key] = $this->send($template, $address, $vars);
+                } catch (Throwable $e) {
+                    Log::error(sprintf('Reports: could not queue "%s" (%s).', $template, $e::class));
+                    $addressed[$key] = false;
+                }
                 $count += (int)$addressed[$key];
             }
             $emailed = $usable && $addressed[$key];
@@ -549,17 +576,10 @@ final class ReportNotifier
             return false;
         }
         $vars = ['siteTitle' => (string)StaticHelpers::getAppSetting('KMP.ShortSiteTitle', 'KMP')] + $vars;
-        $this->sent[] = ['template' => $template, 'to' => $to, 'vars' => $vars];
-        if (!$this->queue) {
-            return true;
-        }
-        try {
+        if ($this->queue) {
             $this->queueMail('KMP', 'sendFromTemplate', $to, ['_templateId' => $template] + $vars);
-        } catch (Throwable $e) {
-            Log::error(sprintf('Reports: could not queue "%s" to %s: %s', $template, $to, $e->getMessage()));
-
-            return false;
         }
+        $this->sent[] = ['template' => $template, 'to' => $to, 'vars' => $vars];
 
         return true;
     }

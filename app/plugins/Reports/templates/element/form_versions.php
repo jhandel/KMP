@@ -8,6 +8,7 @@ declare(strict_types=1);
  * @var \Reports\Model\Entity\Form $form
  * @var \Reports\Model\Entity\FormVersion|null $draft
  * @var list<\Reports\Model\Entity\FormVersion> $versionList
+ * @var string $designerState
  * @var bool $canEdit
  * @var bool $canPublish
  * @var bool $canRetire
@@ -120,6 +121,7 @@ $published = array_values(array_filter($versionList, fn($v) => !$v->isDraft()));
             $form->id,
         ], [
             'class' => 'btn btn-outline-danger btn-sm',
+            'data' => ['state' => $designerState],
             'confirm' => __('Discard the unpublished changes? This can\'t be undone.'),
         ]) ?>
     </section>
@@ -152,6 +154,7 @@ $published = array_values(array_filter($versionList, fn($v) => !$v->isDraft()));
         <p class="text-body-secondary"><?= __('This form has never been published, so it can be deleted.') ?></p>
         <?= $this->Form->postLink(__('Delete form'), ['action' => 'delete', $form->id], [
             'class' => 'btn btn-outline-danger btn-sm',
+            'data' => ['state' => $designerState],
             'confirm' => __('Delete this form and its draft? This can\'t be undone.'),
         ]) ?>
     </section>

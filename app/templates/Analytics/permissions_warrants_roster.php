@@ -1,73 +1,79 @@
-<?php $this->extend('/layout/TwitterBootstrap/dashboard');
+<?php
+declare(strict_types=1);
 
 use Cake\I18n\Date;
 
-echo $this->KMP->startBlock("title");
-echo $this->KMP->getAppSetting("KMP.ShortSiteTitle") . ': Permissions Warrant Roster Report';
+$this->extend('/layout/TwitterBootstrap/dashboard');
+echo $this->KMP->startBlock('title');
+echo h($this->KMP->getAppSetting('KMP.ShortSiteTitle')) . ': Permissions Warrant Roster Report';
 $this->KMP->endBlock();
-
-$compareDate = new Date($validOn)
+$day = new Date($validOn);
 ?>
-
-<div class="row">
-    <?= $this->Form->create(null, ['align' => 'inline', "type" => "get", 'url' => ['controller' => 'Analytics', 'action' => 'PermissionsWarrantsRoster']]); ?>
-    <?= $this->Form->control('validOn', ['default' => $validOn, 'type' => 'date', 'placeholder' => 'Valid On']) ?>
-    <?php if ($hide) {
-        echo $this->Form->control('hide', ['type' => 'checkbox', 'checked' => 'checked', 'switch' => true, 'label' => 'Hide Expired']);
-    } else {
-        echo $this->Form->control('hide', ['type' => 'checkbox', 'switch' => true, 'label' => 'Hide Expired']);
-    } ?>
+<h2><?= __('Permissions Warrant Roster') ?></h2>
+<div class="row mb-4">
+    <?= $this->Form->create(null, [
+        'align' => 'inline',
+        'type' => 'get',
+        'url' => ['controller' => 'Analytics', 'action' => 'permissionsWarrantsRoster'],
+    ]) ?>
+    <?= $this->Form->control('validOn', ['default' => $validOn, 'type' => 'date', 'label' => __('Valid On')]) ?>
+    <?= $this->Form->control('hide', [
+        'type' => 'checkbox',
+        'checked' => $hide,
+        'switch' => true,
+        'label' => __('Hide expired memberships'),
+        'help' => __('Members with a hidden or unknown expiry date stay on the list.'),
+    ]) ?>
     <?= $this->Form->button(__('Submit'), ['class' => 'btn-primary']) ?>
     <?= $this->Form->end() ?>
 </div>
-<div class="row"> <?php foreach ($permissionsRoster as $permissionName => $users) {
-                        //check to see if there are any members to show
-                        $show = false;
-                        foreach ($users as $assignment) {
-                            if ($assignment->membership_expires_on < $compareDate && !$hide) {
-                                $show = true;
-                            } elseif ($assignment->membership_expires_on > $compareDate) {
-                                $show = true;
-                            }
-                        }
-                    ?>
-        <h5><?= h($permissionName) ?></h5>
-        <?php if ($show) { ?>
-            <table class="table table-striped table-condensed">
-                <tr scope="row">
-                    <th class="col-1">Branch</th>
-                    <th class="col-1">SCA Name</th>
-                    <th class="col-1">Name</th>
-                    <th class="col-2">Email Address</th>
-                    <th class="col-1">Phone Number</th>
-                    <th class="col-3">Address</th>
-                    <th class="col-1">Membership #</th>
-                    <th class="col-1">Membership exp</th>
+<?php foreach ($permissionsRoster as $permissionName => $users) : ?>
+    <h3><?= h($permissionName) ?></h3>
+    <?php if (!$users) : ?>
+        <p><?= __('No matching members.') ?></p>
+        <?php continue; ?>
+    <?php endif; ?>
+    <div class="table-responsive" role="region" tabindex="0" aria-label="<?= h($permissionName) ?>">
+        <table class="table table-striped table-sm">
+            <thead>
+                <tr>
+                    <th scope="col"><?= __('Branch') ?></th>
+                    <th scope="col"><?= __('SCA Name') ?></th>
+                    <th scope="col"><?= __('Name') ?></th>
+                    <th scope="col"><?= __('Email Address') ?></th>
+                    <th scope="col"><?= __('Phone Number') ?></th>
+                    <th scope="col"><?= __('Address') ?></th>
+                    <th scope="col"><?= __('Membership #') ?></th>
+                    <th scope="col"><?= __('Membership expiry') ?></th>
                 </tr>
-                <?php foreach ($users as $assignment) : ?>
-                    <?php if ($assignment->membership_expires_on < $compareDate  && !$hide) : ?>
-                        <tr scope="row" class="danger">
-                        <?php elseif ($assignment->membership_expires_on > $compareDate) : ?>
-                        <tr scope="row">
-                        <?php endif; ?>
-                        <?php if (($assignment->membership_expires_on < $compareDate  && !$hide) || ($assignment->membership_expires_on > $compareDate)) : ?>
-                            <td><?= h($assignment->branch->name) ?></td>
-                            <td><?= h($assignment->sca_name) ?></td>
-                            <td><?= h($assignment->first_name) ?> <?= h($assignment->last_name) ?></td>
-                            <td><?= h($assignment->email_address) ?></td>
-                            <td><?= h($assignment->phone_number) ?></td>
-                            <td><?= h($assignment->street_address) ?>, <?= h($assignment->city) ?>,
-                                <?= h($assignment->state) ?> <?= h($assignment->zip) ?> </td>
-                            <td><?= h($assignment->membership_number) ?></td>
-                            <td><?= $this->Timezone->format($assignment->membership_expires_on, null, null, \IntlDateFormatter::SHORT) ?></td>
-                        </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($users as $member) :
+                $expiry = $member->membership_expires_on;
+                $expired = $expiry !== null && $expiry < $day;
+                ?>
+                <tr class="<?= $expired ? 'table-danger' : '' ?>">
+                    <td><?= h($member->branch['name'] ?? '') ?></td>
+                    <th scope="row"><?= h($member->sca_name) ?></th>
+                    <?php if ($member->has('membership_expires_on')) : ?>
+                        <td><?= h($member->first_name) ?> <?= h($member->last_name) ?></td>
+                        <td><?= h($member->email_address) ?></td>
+                        <td><?= h($member->phone_number) ?></td>
+                        <td>
+                            <?= h($member->street_address) ?>, <?= h($member->city) ?>,
+                            <?= h($member->state) ?> <?= h($member->zip) ?>
+                        </td>
+                        <td><?= h($member->membership_number) ?></td>
+                        <td>
+                            <?= h($this->Timezone->format($expiry, IntlDateFormatter::SHORT)) ?>
+                            <?= $expired ? __('Expired') : '' ?>
+                        </td>
+                    <?php else : ?>
+                        <td colspan="6"><?= __('Hidden') ?></td>
                     <?php endif; ?>
-                <?php endforeach; ?>
-            <?php } else { ?>
-                <p>No members assigned to this role</p>
-            <?php } ?>
-            </table>
-        <?php } ?>
-</div>
-
-<?php $this->KMP->endBlock(); ?>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+<?php endforeach; ?>

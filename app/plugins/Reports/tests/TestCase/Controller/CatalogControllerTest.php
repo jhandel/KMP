@@ -13,6 +13,7 @@ use Reports\Model\Entity\Submission;
 use Reports\Services\CatalogSettings;
 use Reports\Services\FormVersionService;
 use Reports\Services\RetentionService;
+use Reports\Services\SubmissionService;
 
 /**
  * File a report (catalog, start, fill, recipient preview) and the designer's Who files and who receives and
@@ -91,6 +92,7 @@ class CatalogControllerTest extends HttpIntegrationTestCase
 
         // A saved picker answer is shown again by name when the draft reopens.
         $this->post('/reports/submissions/fill/' . $submission->id, [
+            'state' => (new SubmissionService())->stateToken($this->latestSubmission($form)),
             'intent' => 'save',
             'answers' => ['event' => (string)self::ELFSEA_GATHERING, 'notes' => 'Draft'],
         ]);
@@ -101,6 +103,7 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         $this->assertResponseContains(h((string)$gathering->name));
 
         $this->post('/reports/submissions/fill/' . $submission->id, [
+            'state' => (new SubmissionService())->stateToken($this->latestSubmission($form)),
             'intent' => 'submit',
             'answers' => ['notes' => 'A tent pole fell.'],
         ]);
@@ -127,6 +130,7 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         $this->post('/reports/submissions/start/' . $form->id, ['gathering_id' => (string)self::ELFSEA_GATHERING]);
         $submission = $this->latestSubmission($form);
         $this->post('/reports/submissions/fill/' . $submission->id, [
+            'state' => (new SubmissionService())->stateToken($this->latestSubmission($form)),
             'intent' => 'submit',
             'answers' => ['notes' => 'A tent pole fell.'],
         ]);
@@ -203,7 +207,9 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         $this->assertRedirectContains('/reports/submissions/fill/');
         $draft = $this->latestSubmission($form);
         $this->assertSame($stargate, $draft->branch_id);
-        $this->post('/reports/submissions/fill/' . $draft->id, ['intent' => 'save', 'answers' => ['notes' => 'First']]);
+        $file = '/reports/submissions/fill/' . $draft->id;
+        $initial = (new SubmissionService())->stateToken($draft);
+        $this->post($file, ['state' => $initial, 'intent' => 'save', 'answers' => ['notes' => 'First']]);
         $this->assertRedirectContains('/reports/submissions/fill/' . $draft->id);
 
         // He moves to Elfsea before finishing it.
@@ -231,7 +237,12 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         // Opening the draft, or submitting it from a page still open, leads to the choice. What was typed is kept.
         $this->get('/reports/submissions/fill/' . $draft->id);
         $this->assertRedirectContains('/reports/submissions/seat/' . $draft->id);
-        $this->post('/reports/submissions/fill/' . $draft->id, ['intent' => 'submit', 'answers' => ['notes' => 'Second']]);
+        $current = (new SubmissionService())->stateToken($this->latestSubmission($form));
+        $this->post($file, ['state' => $initial, 'intent' => 'submit', 'answers' => ['notes' => 'Stale']]);
+        $this->assertResponseCode(409);
+        $this->assertResponseContains('Stale');
+        $this->assertSame('First', $submissions->get($draft->id)->answers['notes']);
+        $this->post($file, ['state' => $current, 'intent' => 'submit', 'answers' => ['notes' => 'Second']]);
         $this->assertRedirectContains('/reports/submissions/seat/' . $draft->id);
         $kept = $submissions->get($draft->id);
         $this->assertSame(Submission::STATUS_DRAFT, $kept->status, 'Not filed as an office he no longer holds');
@@ -245,13 +256,21 @@ class CatalogControllerTest extends HttpIntegrationTestCase
         $this->assertResponseNotContains('id="seat-' . self::LOCAL_SENESCHAL . '-' . $stargate . '"');
 
         // The old office is not a choice any more, and the problem is tied to the group of choices.
-        $this->post('/reports/submissions/seat/' . $draft->id, ['seat' => self::LOCAL_SENESCHAL . ':' . $stargate]);
+        $seat = '/reports/submissions/seat/' . $draft->id;
+        $token = (new SubmissionService())->stateToken($kept);
+        $this->assertResponseContains('name="state" value="' . $token . '"');
+        $this->post($seat, ['state' => $token, 'seat' => self::LOCAL_SENESCHAL . ':' . $stargate]);
         $this->assertResponseOk();
         $this->assertResponseContains('aria-invalid="true" aria-describedby="seat-error"');
         $this->assertResponseContains('id="seat-error">Choose the office you are filing as.');
         $this->assertSame($stargate, $submissions->get($draft->id)->branch_id);
 
-        $this->post('/reports/submissions/seat/' . $draft->id, ['seat' => self::LOCAL_SENESCHAL . ':' . self::ELFSEA]);
+        $choice = ['seat' => self::LOCAL_SENESCHAL . ':' . self::ELFSEA];
+        foreach ([[], ['state' => $current]] as $invalid) {
+            $this->post($seat, $choice + $invalid);
+            $this->assertSame($stargate, $submissions->get($draft->id)->branch_id);
+        }
+        $this->post($seat, $choice + ['state' => $token]);
         $this->assertRedirectContains('/reports/submissions/fill/' . $draft->id);
         $moved = $submissions->get($draft->id);
         $this->assertSame(self::LOCAL_SENESCHAL, $moved->office_id);

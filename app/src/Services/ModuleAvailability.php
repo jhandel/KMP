@@ -36,6 +36,16 @@ final class ModuleAvailability
     }
 
     /**
+     * A persisted owner such as Reports.Obligations follows its module even on core routes.
+     */
+    public static function enabledForOwner(string $entityType): bool
+    {
+        [$module] = pluginSplit($entityType);
+
+        return $module === null || self::enabled($module);
+    }
+
+    /**
      * Whether the module is on for the current kingdom. Anything that is not a module is on.
      */
     public static function enabled(string $name): bool

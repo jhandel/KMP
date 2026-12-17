@@ -132,7 +132,12 @@ final class RetentionService
             $policy = (array)$form->retention;
             if (!empty($policy['report'])) {
                 foreach ($this->dueForReport((int)$form->id, (int)$policy['report'], $now)->all() as $submission) {
-                    $removed += (int)$this->removeWhole($submission, self::REASON_RETENTION, null, null, $now);
+                    $removed += (int)$this->removeWhole(
+                        $submission,
+                        self::REASON_RETENTION,
+                        now: $now,
+                        scheduledMonths: (int)$policy['report'],
+                    );
                 }
             }
             foreach ((array)($policy['sections'] ?? []) as $key => $months) {
@@ -145,6 +150,7 @@ final class RetentionService
                         null,
                         null,
                         $now,
+                        scheduledMonths: (int)$months,
                     );
                 }
             }
@@ -157,9 +163,7 @@ final class RetentionService
      * Remove one section's answers from a submitted report and its revision history, with the saved values
      * and references of the section's data blocks.
      *
-     * The report's row is locked and read again first, so a save or resubmission running at the same moment
-     * either finishes before the removal (and loses the section with it) or starts after it (and finds the
-     * removal recorded).
+     * Scheduled removals recheck the submission date and policy after locking the report.
      *
      * @return bool False when the report is a draft, has no such section, or it was already removed.
      */
@@ -170,6 +174,7 @@ final class RetentionService
         ?int $actorId = null,
         ?string $note = null,
         ?DateTime $now = null,
+        ?int $scheduledMonths = null,
     ): bool {
         $submissions = $this->fetchTable('Reports.Submissions');
         assert($submissions instanceof SubmissionsTable);
@@ -182,9 +187,13 @@ final class RetentionService
             $actorId,
             $note,
             $now,
+            $scheduledMonths,
         ): bool {
             $fresh = $submissions->lock((int)$submission->id);
             if ($fresh === null || $fresh->submitted_at === null || $this->isRemoved((int)$fresh->id, $sectionKey)) {
+                return false;
+            }
+            if (!$this->stillDue($fresh, $sectionKey, $scheduledMonths, $now)) {
                 return false;
             }
             $schema = (array)$this->fetchTable('Reports.FormVersions')->get($fresh->form_version_id)->schema;
@@ -237,6 +246,7 @@ final class RetentionService
         ?string $note = null,
         ?DateTime $now = null,
         ?ReportTodos $todos = null,
+        ?int $scheduledMonths = null,
     ): bool {
         $submissions = $this->fetchTable('Reports.Submissions');
         assert($submissions instanceof SubmissionsTable);
@@ -252,6 +262,7 @@ final class RetentionService
             $actorId,
             $note,
             $now,
+            $scheduledMonths,
             &$closed,
         ): bool {
             $obligation = $submission->obligation_id === null
@@ -259,6 +270,9 @@ final class RetentionService
                 : $obligations->lock((int)$submission->obligation_id);
             $fresh = $submissions->lock((int)$submission->id);
             if ($fresh === null || $fresh->submitted_at === null || $this->isRemoved((int)$fresh->id, null)) {
+                return false;
+            }
+            if (!$this->stillDue($fresh, null, $scheduledMonths, $now)) {
                 return false;
             }
             if (
@@ -421,6 +435,29 @@ final class RetentionService
         }
 
         return $out;
+    }
+
+    /**
+     * A scheduled candidate may have been resubmitted, or its policy changed, while waiting for the lock.
+     * Explicit removals have no scheduled cutoff.
+     */
+    private function stillDue(Submission $report, ?string $section, ?int $months, ?DateTime $now): bool
+    {
+        if ($months === null) {
+            return true;
+        }
+        if ($report->submitted_at > ($now ?? DateTime::now())->subMonths($months)) {
+            return false;
+        }
+        $form = $this->fetchTable('Reports.Forms')->find()
+            ->select(['retention'])
+            ->where(['id' => $report->form_id])
+            ->epilog('FOR SHARE')
+            ->firstOrFail();
+        $policy = (array)$form->retention;
+        $current = $section === null ? ($policy['report'] ?? null) : ($policy['sections'][$section] ?? null);
+
+        return (int)$current === $months;
     }
 
     /**

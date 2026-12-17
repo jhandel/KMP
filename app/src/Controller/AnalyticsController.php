@@ -3,21 +3,18 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Model\Entity\Member;
+use App\Services\MemberPrivacy;
+use Cake\Http\Exception\BadRequestException;
+use Cake\I18n\Date;
 use Cake\I18n\DateTime;
-use Cake\ORM\TableRegistry;
 
 class AnalyticsController extends AppController
 {
-    /**
-     * Set up this component.
-     *
-     * @return void
-     */
-    public function initialize(): void
-    {
-        parent::initialize();
-        //$this->Authorization->authorizeModel('index','add','searchMembers','addPermission','deletePermission');
-    }
+    private const MEMBER_FIELDS = [
+        'id', 'sca_name', 'membership_number', 'membership_expires_on',
+        'branch_id', 'parent_id', 'birth_year', 'birth_month',
+    ];
 
     /**
      * Roles list.
@@ -25,30 +22,21 @@ class AnalyticsController extends AppController
     public function rolesList()
     {
         $this->authorizeCurrentUrl();
-        $rolestbl
-            = TableRegistry::getTableLocator()->get('Roles');
-        $validOn = DateTime::now()->addDays(1);
-        if ($this->request->getQuery('validOn')) {
-            $validOn = (new DateTime($this->request->getQuery('validOn')))->addDays(1);
-        }
-        $roles = $rolestbl->find('all')
+        $validOn = $this->validOn();
+        $roles = $this->fetchTable('Roles')->find()
             ->select(['id', 'name'])
             ->contain([
-                'MemberRoles' => function ($q) use ($validOn) {
-                    return $this->setValidFilter($q, $validOn);
-                },
-                'MemberRoles.Members' => function ($q) {
-                    return $q->select(['membership_number', 'sca_name', 'id', 'membership_expires_on']);
-                },
-                'MemberRoles.ApprovedBy' => function ($q) {
-                    return $q->select(['sca_name', 'id']);
-                },
-                'MemberRoles.Members.Branches' => function ($q) {
-                    return $q->select(['name']);
-                },
+                'MemberRoles' => fn($q) => $q->find('current', effectiveDate: $validOn),
+                'MemberRoles.Members' => fn($q) => $q->select(self::MEMBER_FIELDS),
+                'MemberRoles.ApprovedBy' => fn($q) => $q->select(['sca_name', 'id']),
+                'MemberRoles.Members.Branches' => fn($q) => $q->select(['name']),
             ])
             ->all();
-        $validOn = $validOn->subDays(1);
+        foreach ($roles as $role) {
+            foreach ($role->member_roles as $assignment) {
+                $assignment->member = $this->rosterMember($assignment->member);
+            }
+        }
         $this->set(compact('roles', 'validOn'));
     }
 
@@ -57,95 +45,70 @@ class AnalyticsController extends AppController
      */
     public function permissionsWarrantsRoster()
     {
-        $hide = false;
         $this->authorizeCurrentUrl();
-        $validOn = DateTime::now()->addDays(1);
-        if ($this->request->getQuery('validOn')) {
-            $hide = $this->request->getQuery('hide');
-            $validOn = (new DateTime($this->request->getQuery('validOn')))->addDays(1);
-        }
-        $permissionsTbl = TableRegistry::getTableLocator()->get('Permissions');
-
-        $permissionsQuery = $permissionsTbl->find()
-            ->contain(
-                [
-                    'Roles.MemberRoles' => function ($q) use ($validOn) {
-                        return $q->select([
-                            'role_id',
-                            'member_id',
-                            'start_on',
-                            'expires_on',
-                            'id',
-                        ])
-                            ->contain([
-                                'Members' => function ($q) use ($validOn) {
-                                    return $this->setValidFilter(
-                                        $q->select([
-                                            'membership_number',
-                                            'sca_name',
-                                            'id',
-                                            'membership_expires_on',
-                                            'first_name',
-                                            'last_name',
-                                            'email_address',
-                                            'phone_number',
-                                            'street_address',
-                                            'city',
-                                            'state',
-                                            'zip',
-                                        ]),
-                                        $validOn,
-                                    );
-                                },
-                                'Members.Branches' => function ($q) {
-                                    return $q->select(['name']);
-                                },
-                            ]);
-                    },
-                ],
-            )
-            ->where(['requires_warrant' => 1])
+        $validOn = $this->validOn();
+        $hide = filter_var($this->request->getQuery('hide'), FILTER_VALIDATE_BOOLEAN);
+        $permissions = $this->fetchTable('Permissions')->find()
+            ->contain([
+                'Roles.MemberRoles' => fn($q) => $q->find('current', effectiveDate: $validOn)
+                    ->select(['role_id', 'member_id', 'id']),
+                'Roles.MemberRoles.Members' => fn($q) => $q->select([
+                    ...self::MEMBER_FIELDS,
+                    'first_name', 'last_name', 'email_address', 'phone_number',
+                    'street_address', 'city', 'state', 'zip',
+                ]),
+                'Roles.MemberRoles.Members.Branches' => fn($q) => $q->select(['name']),
+            ])
+            ->where(['requires_warrant' => true])
             ->orderBy('name')
-            ->distinct();
-        //Log::debug($permissionsQuery);
-        $permissions = $permissionsQuery->all()->toArray();
+            ->all();
+
+        $day = new Date($validOn);
         $permissionsRoster = [];
         foreach ($permissions as $permission) {
+            $users = [];
             foreach ($permission->roles as $role) {
-                foreach ($role->member_roles as $memberRole) {
-                    $permissionsRoster[$permission->name][$memberRole->member->id] = $memberRole->member;
+                foreach ($role->member_roles as $assignment) {
+                    $member = $this->rosterMember($assignment->member);
+                    // A private expiry date must not change the visible list when the filter is toggled.
+                    if ($hide && $member->membership_expires_on !== null && $member->membership_expires_on < $day) {
+                        continue;
+                    }
+                    $users[$member->id] = $member;
                 }
             }
+            usort($users, static fn($a, $b) => strcmp($a->sca_name, $b->sca_name));
+            $permissionsRoster[$permission->name] = $users;
         }
-        foreach ($permissionsRoster as $permissionName => $permissionUser) {
-            //sort by sca_name
-            usort($permissionUser, function ($a, $b) {
-                return strcmp($a->sca_name, $b->sca_name);
-            });
-            $permissionsRoster[$permissionName] = $permissionUser;
-        }
-        $validOn = $validOn->subDays(1);
         $this->set(compact('permissionsRoster', 'validOn', 'hide'));
     }
 
     /**
-     * Set valid filter.
-     *
-     * @param mixed $q
-     * @param mixed $validOn
+     * Restrict the displayed data for each member independently of access to the page.
      */
-    protected function setValidFilter($q, $validOn)
+    private function rosterMember(Member $member): Member
     {
-        return $q->where([
-            'OR' => [
-                'start_on <=' => $validOn,
-                'start_on IS' => null,
-            ],
-        ])->where([
-            'OR' => [
-                'expires_on >=' => $validOn,
-                'expires_on IS' => null,
-            ],
-        ]);
+        $viewer = $this->request->getAttribute('identity');
+
+        return MemberPrivacy::listRow($member, $viewer !== null && $viewer->can('viewPii', $member));
+    }
+
+    /**
+     * Use the selected day's last instant, excluding assignments which start tomorrow.
+     */
+    private function validOn(): DateTime
+    {
+        $value = $this->request->getQuery('validOn');
+        if ($value === null || $value === '') {
+            return DateTime::now()->endOfDay();
+        }
+        if (
+            !is_string($value) || !preg_match('/^(\\d{4})-(\\d{2})-(\\d{2})$/D', $value, $parts)
+            || !checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1])
+        ) {
+            throw new BadRequestException(__('Choose a valid date.'));
+        }
+
+        return (new DateTime($value))->endOfDay();
     }
 }

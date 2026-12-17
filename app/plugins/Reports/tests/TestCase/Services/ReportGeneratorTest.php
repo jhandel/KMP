@@ -16,6 +16,7 @@ use Cake\I18n\Date;
 use Cake\I18n\DateTime;
 use Migrations\Migration\Environment;
 use Officers\Services\OfficeContactAddress;
+use ReflectionMethod;
 use RemoveCommentFromReportReturnedEmail;
 use Reports\Model\Entity\Obligation;
 use Reports\Model\Entity\Schedule;
@@ -28,6 +29,7 @@ use Reports\Services\ReportSharing;
 use Reports\Services\ReportTodoCompletionProvider;
 use Reports\Services\ReportTodos;
 use Reports\Services\SubmissionService;
+use RuntimeException;
 
 /**
  * The hourly generator (design section 8): which branches get a report, catch-up and repeat runs, warrant
@@ -249,6 +251,34 @@ class ReportGeneratorTest extends BaseTestCase
         $this->assertNotEmpty($this->sentTo($notifier, ReportNotifier::RETURNED));
     }
 
+    public function testDisabledModuleHidesTasksAndPreventsTakingBackAFiledReport(): void
+    {
+        $this->generator()->run();
+        $obligation = $this->obligationAt(self::ELFSEA);
+        $todos = new ReportTodos();
+        $item = $todos->item((int)$obligation->id);
+        $this->assertNotNull($item);
+        $this->switchReports(false);
+        $this->assertNotContains($item->id, $this->openTodoIds(self::ELFSEA_SENESCHAL));
+        $this->switchReports(true);
+        $this->assertContains($item->id, $this->openTodoIds(self::ELFSEA_SENESCHAL));
+
+        $service = new SubmissionService(todos: $todos);
+        $report = $service->forObligation($obligation);
+        $this->assertSame([], $service->submit(
+            $report,
+            ['newcomers' => '3'],
+            $this->identity(self::ELFSEA_SENESCHAL),
+            'officer',
+        ));
+        $this->switchReports(false);
+        $items = new ActionItemService();
+        $this->assertFalse($items->ownerIsMutable($item));
+        $this->assertFalse($items->reopen((int)$item->id, self::ELFSEA_SENESCHAL, null, false)->success);
+        $this->assertSame('completed', $todos->item((int)$obligation->id)->status);
+        $this->assertSame(Obligation::STATUS_SUBMITTED, $this->obligationAt(self::ELFSEA)->status);
+    }
+
     public function testOpenReminderAndOverdueNoticesGoOutOnceEach(): void
     {
         $this->updateSchedule(['reminder_days' => [3]]);
@@ -293,6 +323,69 @@ class ReportGeneratorTest extends BaseTestCase
         $notifier = $this->notifier();
         $this->generator(null, $notifier)->run($overdue->addHours(2));
         $this->assertSame([], $this->noticesFor($notifier, ReportNotifier::OVERDUE, $label));
+    }
+
+    public function testNoticeCandidateIsRecheckedAfterAnotherWorkerOrFilerActs(): void
+    {
+        $period = $this->periods->latestOpened($this->schedule);
+        $now = $period['opens_at']->addHours(1);
+        $this->generator()->run($now);
+        $candidate = $this->obligationAt(self::ELFSEA, $period);
+        // A second worker's earlier scan saw this as open, without a notice.
+        $candidate->opened_notice_at = null;
+        $notifier = $this->notifier();
+        $worker = $this->generator(null, $notifier);
+        $notices = new ReflectionMethod($worker, 'notices');
+        $stats = ['todos' => 0, 'reminders' => 0, 'overdue' => 0];
+        $notices->invokeArgs($worker, [$candidate, $now, &$stats]);
+        $this->assertSame([], $notifier->sent());
+
+        $this->getTableLocator()->get('Reports.Obligations')->updateAll(
+            ['status' => Obligation::STATUS_EXCUSED, 'opened_notice_at' => null],
+            ['id' => $candidate->id],
+        );
+        $notices->invokeArgs($worker, [$candidate, $now, &$stats]);
+        $this->assertSame([], $notifier->sent());
+        $this->assertNull($this->obligationAt(self::ELFSEA, $period)->opened_notice_at);
+    }
+
+    public function testQueueFailureLeavesNoticesAndDigestsRetryable(): void
+    {
+        $period = $this->periods->latestOpened($this->schedule);
+        $opened = $period['opens_at']->addHours(1);
+        $morning = new DateTime(
+            $period['due_on']->addDays(1)->format('Y-m-d') . ' 09:00:00',
+            $this->periods->timezone(),
+        );
+        $jobs = $this->getTableLocator()->get('Queue.QueuedJobs');
+        $db = $jobs->getConnection();
+        $savepoints = $db->isSavePointsEnabled();
+        $db->enableSavePoints(true);
+        $fail = static function (): void {
+            throw new RuntimeException('Simulated queue failure');
+        };
+        $worker = new ReportGenerator($this->periods);
+        try {
+            $jobs->getEventManager()->on('Model.beforeSave', $fail);
+            $worker->run($opened);
+            $this->assertNull($this->obligationAt(self::ELFSEA, $period)->opened_notice_at);
+            $jobs->getEventManager()->off('Model.beforeSave', $fail);
+            $worker->run($opened);
+            $this->assertNotNull($this->obligationAt(self::ELFSEA, $period)->opened_notice_at);
+
+            $jobs->getEventManager()->on('Model.beforeSave', $fail);
+            $worker->run($morning);
+            $this->assertNull($this->obligationAt(self::ELFSEA, $period)->overdue_notice_at);
+            $jobs->getEventManager()->off('Model.beforeSave', $fail);
+            $this->assertGreaterThan(0, $worker->run($morning)['digests']);
+            $this->assertNotNull($this->obligationAt(self::ELFSEA, $period)->overdue_notice_at);
+            $queued = $jobs->find()->count();
+            $this->assertSame(0, $worker->run($morning)['digests']);
+            $this->assertSame($queued, $jobs->find()->count());
+        } finally {
+            $jobs->getEventManager()->off('Model.beforeSave', $fail);
+            $db->enableSavePoints($savepoints);
+        }
     }
 
     public function testTheDigestTellsOfficesFurtherUpOncePerDay(): void

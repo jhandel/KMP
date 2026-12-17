@@ -8,6 +8,7 @@ use App\KMP\PermissionsLoader;
 use App\Model\Entity\ActionItem;
 use App\Model\Table\ActionItemLogsTable;
 use App\Model\Table\ActionItemsTable;
+use App\Services\ModuleAvailability;
 use App\Services\Security\MemberSecurityGraph;
 use App\Services\ServiceResult;
 use Cake\Datasource\EntityInterface;
@@ -50,6 +51,9 @@ class ActionItemService
     /** Read-only lifecycle metadata shared by desktop, mobile, and plugin checklists. */
     public function ownerIsMutable(ActionItem $item): bool
     {
+        if (!ModuleAvailability::enabledForOwner((string)$item->entity_type)) {
+            return false;
+        }
         $owner = TableRegistry::getTableLocator()->get((string)$item->entity_type)
             ->find()->where(['id' => $item->entity_id])->first();
 
@@ -848,6 +852,13 @@ class ActionItemService
                     ->first();
                 if (!$ownerContext) {
                     return new ServiceResult(false, 'To-do item not found.');
+                }
+                // Retention can still cancel work while its module is off. Never reopen or complete it.
+                if (
+                    $toStatus !== ActionItem::STATUS_CANCELLED
+                    && !ModuleAvailability::enabledForOwner((string)$ownerContext->entity_type)
+                ) {
+                    return new ServiceResult(false, __('The module for this to-do is disabled.'));
                 }
                 $owner = $this->lockOwner(
                     (string)$ownerContext->entity_type,

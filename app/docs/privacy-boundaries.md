@@ -6,7 +6,9 @@ the same policy scope before matching; a search must not reveal hidden email or 
 values through result counts. Member grid rows are individually projected. Scoped PII grants
 allow permitted rows to display private fields, but private sorting/filtering/searching in
 that mixed grid requires a global PII grant. Record detail remains available through its
-normal authorization. Staff forms continue accepting contact details provided for that role.
+normal authorization. The Analytics role and warrant rosters apply the same per-member projection.
+Hiding expired memberships leaves members with private expiry dates in the results so the
+filter cannot disclose their status. Staff forms continue accepting contact details provided for that role.
 
 Attendance enrichment uses `GatheringAttendancePolicy::canViewShared`: self/guardian access,
 consent to the hosting group plus recipient attendance permission, same-kingdom sharing, or

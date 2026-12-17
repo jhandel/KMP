@@ -208,7 +208,7 @@ Each kingdom has its own database, so its forms, versions, schedules, triggers, 
 
 - A new `Manage Report Forms` permission controls the designer.
 - Each form has an owning department. With a Global grant, a member can edit every form. Otherwise they can edit only forms owned by a department where they hold a current office at the kingdom's top branch. For example, the Kingdom Earl Marshal edits martial forms and the Kingdom Chatelaine edits chatelaine forms.
-- Each published version records who published it and a change summary. Draft saves record who last changed them.
+- Each published version records who published it and a change summary. Draft saves record who last changed them. Saving, publishing, discarding a draft and deleting an unpublished form require the version the designer saw or last saved. If that version is missing or another designer saves first, the action stops for review.
 
 ### Designer tabs for one form
 
@@ -332,7 +332,8 @@ A schedule binds one form to one office. It applies at the branches where that o
 - The `reports_generate` command runs hourly. It creates each schedule's obligations once their period opens (a run that was missed is caught up for up to 35 days; a new schedule also gets the period already open, unless it fell due more than 35 days ago), gives open obligations their to-do, sends the open, reminder and overdue notices, and builds digests. It is idempotent, so running it more often changes nothing.
 - Open notices go only for reports that opened in the last 7 days. When several reminder days passed while the job was down, only the latest reminder is sent, and one more than a day old is only marked sent.
 - It is added to the platform schedule allowlist and seeded as one `platform_schedules` row. That row runs for every active kingdom on a UTC clock, which is why the command runs hourly and applies each kingdom's time zone itself.
-- The command exits straight away for a kingdom where the Reports module is off. The dispatcher builds commands without dependency injection, so the command constructs its own services.
+- Each worker rechecks the open obligation and sent notices under a row lock. For daily digests it claims the office, branch and local date before queuing mail. The queue jobs and their notice markers or digest claim commit together. If queuing fails, the next run can retry while the notice is still eligible.
+- When the module is off the command still applies retention, then exits. The dispatcher builds commands without dependency injection, so the command constructs its own services.
 
 **Where a scheduled report is expected**
 
@@ -452,6 +453,7 @@ Appointments and releases are recorded like other officer changes.
   - a fixed address, such as a waivers mailbox;
   - a conditional entry. Conditions can test an answer ("when `injuries` = yes, notify the Crown offices"), the owning office's branch type ("when the owning office is regional or kingdom level, notify the Crown"), or whether the branch is under a given branch ("when in Vindheim").
 - **Show recipients before submitting:** the form lists who will receive it, resolved live from the current answers with the same logic as the designer's routing tester. Fixed addresses show their office name. This keeps FormCraft's "this will be sent to" lines without hand-maintained text.
+- Saving or submitting a report and changing the office on a draft require a current filing token. Concurrent edits to the answers, filing context or shared recipients require review. The filing page keeps the typed answers and shows the latest saved recipients before the filer can try again.
 - **Recipient record:** who was notified is saved as references (office, branch, member, or a fixed mailbox) in `reports_submission_recipients`, with whether an email went out. The report page lists them under **Who was told**.
 - **Late and missing reports:**
   - overdue emails as above;
@@ -460,7 +462,7 @@ Appointments and releases are recorded like other officer changes.
   - when the officer's warrant comes up for renewal, a warning listing missed reports for the approver. Renewal is not blocked.
 - **Mail delivery:**
   - All mail goes through `QueuedMailerAwareTrait`, one queued message per recipient, because the template mailer takes a single recipient.
-  - New email templates (`report-open`, `report-reminder`, `report-overdue`, `report-submitted`, `report-returned`, `report-digest`) are seeded into each kingdom by migration. The mailer throws when a template is missing or switched off, so the generator skips and logs that case.
+  - New email templates (`report-open`, `report-reminder`, `report-overdue`, `report-submitted`, `report-returned`, `report-digest`) are seeded into each kingdom by migration. The generator logs and skips a missing or switched-off template.
   - Submission emails link to the report in KMP and never carry the answers. Sensitive answers are never sent by email. Reading a report always needs a KMP account that may read it: a fixed mailbox gets the notice, and whoever opens the link signs in.
   - Training kingdoms copy fixed mailboxes along with the rest of the configuration. Whether that mail is delivered depends on the training kingdom's own mail settings.
 
@@ -490,6 +492,7 @@ The existing statistics-page permissions (renamed to "... Analytics" in section 
 - Answers to fields marked `sensitive` are shown only to the filer and to viewers who hold `Can View Sensitive Report Fields` in scope.
 - The filer's own access holds while they are the only member who has submitted the report. When someone else corrects and resubmits a returned report (a successor, an ER, a stand-in), the earlier filer's sensitive answers stay hidden from them on the filing page and the report page: the page says an answer is saved there, questions that depend on it are locked, and saving keeps what is stored.
 - They are left out of grid search, sorting and filtering, CSV export, emails, and the answer columns of `reports.child_submissions`, so their values can't be inferred from result counts.
+- An answer CSV omits a question key if any published version of the form marks it sensitive, even when that version has no submissions in the export.
 - Each read that shows them is recorded in `reports_view_log`.
 
 **Members' personal data**
@@ -511,8 +514,8 @@ Reports, and sections of reports, have retention policies.
 - **Section keys:** a section's policy follows its key, so it applies to every version of the form and to reports already filed.
 - **When a section's period ends:** its answers are removed from the submission and from its revision history, along with any saved values and references that belong to that section's data blocks and pickers. The rest of the report stays, and the section shows "removed under the retention policy on <date>".
 - **When the whole report's period ends:** all answers, revisions, saved values, references and view-log rows are removed. A bare record stays (form, office, branch, period, who filed and when), so compliance history still shows that a report was filed.
-- **How it runs:** the hourly generator applies the policies daily. Each removal is recorded in `reports_submission_removals`.
-- **Changing a policy:** shortening a period affects reports already filed, so the designer shows how many reports would lose data before the change is saved. Changing a retention policy needs the Global `Manage Report Forms` grant.
+- **How it runs:** the hourly generator rechecks the submission date and current policy under lock before removing data. Each removal is recorded in `reports_submission_removals`.
+- **Changing a policy:** shortening a period affects reports already filed, so the designer shows how many reports would lose data before the change is saved. A change to the proposed periods, current policy or counts requires a fresh confirmation when reports are affected. Changing a retention policy needs the Global `Manage Report Forms` grant.
 - **Manual removal:** a holder of a new `Can Remove Report Data` permission can remove a section or a whole report early, with a reason. This is also recorded.
 - **Removal is final:** a removed section is not asked again when the report is returned, and nothing posted for it is stored in the report, its revisions or its data block snapshot. A report removed whole can't be edited, returned or reviewed; its bare record stays.
 - **Removed while returned:** a report that is removed whole while it is returned to its filer can never be sent again. Its obligation is noted as an exception, `report_removed`, shown as "Removed while returned" in the compliance view with its own tab and count. It is not overdue, late or filed: the to-do is cancelled, no reminders or overdue notices go out, and the roster badge and warrant warning leave it out. The report itself reads "Returned, then removed" and is no longer offered to its filer. The state is final. An excused or cancelled obligation keeps its state when its returned report is removed, and becomes `report_removed` if the excuse is undone or the gathering comes back.

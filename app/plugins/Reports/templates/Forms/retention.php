@@ -10,6 +10,7 @@ declare(strict_types=1);
  * @var array{report: string, sections: array<string, string>} $values
  * @var array<string, string> $errors
  * @var array{report: int, sections: array<string, int>, total: int}|null $affected
+ * @var string|null $confirmationToken
  */
 
 $this->extend('/layout/TwitterBootstrap/dashboard');
@@ -29,4 +30,5 @@ $this->KMP->endBlock();
     'values' => $values,
     'errors' => $errors,
     'affected' => $affected,
+    'confirmationToken' => $confirmationToken,
 ]) ?>

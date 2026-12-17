@@ -147,9 +147,10 @@ final class SubmissionService
      * @param array{office_id: int, branch_id: int} $seat The office and branch to file as.
      * @throws \Reports\Services\SubmissionConflictException When the report is no longer a catalog draft.
      */
-    public function changeSeat(Submission $submission, array $seat): void
+    public function changeSeat(Submission $submission, array $seat, string $token): void
     {
-        $this->locked($submission, function () use ($submission, $seat): void {
+        $this->locked($submission, function () use ($submission, $seat, $token): void {
+            $this->assertWritable($submission, null, $token, DateTime::now());
             if ($submission->status !== Submission::STATUS_DRAFT || !$submission->isCatalog()) {
                 throw new SubmissionConflictException(
                     __('This report was already submitted, so the office it was filed as can\'t change.'),
@@ -290,7 +291,7 @@ final class SubmissionService
                 $this->applyAnchor($form, $submission, $result['answers']);
             }
             $this->submissions()->saveOrFail($submission);
-            $this->tokens[(int)$submission->id] = self::fingerprint(
+            $this->tokens[(int)$submission->id] = $this->fingerprint(
                 $this->submissions()->get((int)$submission->id),
             );
 
@@ -541,13 +542,13 @@ final class SubmissionService
     }
 
     /**
-     * A fingerprint of the report as saved: its status, version and answers. The filing page posts it back
+     * A fingerprint of the saved answers, recipients and filing context. The filing page posts it back
      * with the answers, and a save or submit typed against an older report is refused instead of silently
      * replacing what someone else saved.
      */
     public function stateToken(Submission $submission): string
     {
-        return $this->tokens[(int)$submission->id] ?? self::fingerprint($submission);
+        return $this->tokens[(int)$submission->id] ?? $this->fingerprint($submission);
     }
 
     /**
@@ -693,7 +694,7 @@ final class SubmissionService
                 $submission->set($column, $saved->get($column));
             }
             $submission->clean();
-            $this->tokens[(int)$submission->id] = self::fingerprint($saved);
+            $this->tokens[(int)$submission->id] = $this->fingerprint($saved);
 
             return $work($obligation);
         });
@@ -731,7 +732,7 @@ final class SubmissionService
                 (new ReportPeriods())->localDate($obligation->opens_at)->format('j M Y'),
             ), SubmissionConflictException::CLOSED);
         }
-        if ($token !== null && $token !== '' && !hash_equals(self::fingerprint($submission), $token)) {
+        if ($token !== null && !hash_equals($this->stateToken($submission), $token)) {
             throw new SubmissionConflictException(
                 __('Someone else changed this report after you opened it, so your changes were not saved.'),
                 SubmissionConflictException::CHANGED,
@@ -833,12 +834,19 @@ final class SubmissionService
     /**
      * The report as a fingerprint of what is saved.
      */
-    private static function fingerprint(Submission $submission): string
+    private function fingerprint(Submission $submission): string
     {
         return StateToken::of(
             (int)$submission->id,
             (string)$submission->status,
             (int)$submission->form_version_id,
+            $submission->office_id,
+            $submission->branch_id,
+            $submission->anchor_branch_id,
+            $submission->gathering_id,
+            $submission->period_start?->toDateString(),
+            $submission->period_end?->toDateString(),
+            $this->sharing->memberIds((int)$submission->id),
             (array)$submission->answers,
         );
     }

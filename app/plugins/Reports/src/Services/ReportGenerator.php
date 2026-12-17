@@ -98,7 +98,7 @@ final class ReportGenerator
             try {
                 $this->notices($obligation, $now, $stats);
             } catch (Throwable $e) {
-                Log::error(sprintf('Reports: notices for obligation %d failed: %s', $obligation->id, $e->getMessage()));
+                Log::error(sprintf('Reports: notices for obligation %d failed: %s', $obligation->id, $e::class));
             }
         }
         $stats['digests'] = $this->notifier->digests($now);
@@ -170,7 +170,7 @@ final class ReportGenerator
     private function openObligations(): iterable
     {
         return $this->fetchTable('Reports.Obligations')->find()
-            ->contain(['Forms', 'Offices', 'Branches', 'Schedules'])
+            ->contain(['Schedules'])
             ->where(['Obligations.status' => Obligation::STATUS_OPEN])
             ->orderBy(['Obligations.id' => 'ASC'])
             ->all();
@@ -183,7 +183,33 @@ final class ReportGenerator
      */
     private function notices(Obligation $obligation, DateTime $now, array &$stats): void
     {
+        // Most open reports have no work due this hour. Only lock candidates, then decide again
+        // in case a filer, a gathering update or another worker got there first.
+        if (
+            $obligation->opened_notice_at !== null
+            && ($obligation->overdue_notice_at !== null || $obligation->due_at >= $now)
+            && $this->dueReminder($obligation, $now) === null
+        ) {
+            return;
+        }
         $table = $this->fetchTable('Reports.Obligations');
+        $updated = $table->getConnection()->transactional(function () use ($table, $obligation, $now, $stats) {
+            $current = $table->lock((int)$obligation->id);
+            if ($current !== null && $current->status === Obligation::STATUS_OPEN) {
+                $table->loadInto($current, ['Forms', 'Offices', 'Branches', 'Schedules']);
+                $this->sendNotices($current, $now, $stats);
+            }
+
+            return $stats;
+        });
+        $stats = $updated;
+    }
+
+    /**
+     * @param array<string, int|bool> $stats
+     */
+    private function sendNotices(Obligation $obligation, DateTime $now, array &$stats): void
+    {
         $changes = [];
 
         if ($obligation->opened_notice_at === null) {
@@ -212,7 +238,7 @@ final class ReportGenerator
         }
 
         if ($changes !== []) {
-            $table->updateAll($changes, ['id' => $obligation->id]);
+            $this->fetchTable('Reports.Obligations')->updateAll($changes, ['id' => $obligation->id]);
         }
     }
 

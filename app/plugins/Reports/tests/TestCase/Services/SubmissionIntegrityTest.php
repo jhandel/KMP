@@ -25,6 +25,7 @@ use Reports\Services\DataBlockSnapshot;
 use Reports\Services\FormVersionConflictException;
 use Reports\Services\FormVersionService;
 use Reports\Services\ObligationService;
+use Reports\Services\ReportSharing;
 use Reports\Services\ReportTodos;
 use Reports\Services\RetentionService;
 use Reports\Services\SubmissionConflictException;
@@ -104,6 +105,29 @@ class SubmissionIntegrityTest extends BaseTestCase
         // Saving moved the token on; the one the service hands back is good for the next save.
         $this->assertNotSame($current, $service->stateToken($mine));
         $this->assertSame([], $service->saveDraft($mine, ['newcomers' => '3'], null, $service->stateToken($mine)));
+    }
+
+    public function testRecipientOnlyChangeInvalidatesAnOpenFilingPage(): void
+    {
+        $service = new SubmissionService();
+        $mine = $service->forObligation($this->obligation());
+        $opened = $service->stateToken($mine);
+        $user = $this->identity(self::FILER);
+        $this->assertSame([], (new SubmissionService())->saveDraft(
+            $this->reload($mine),
+            [],
+            $user,
+            tell: [self::CAROLINE],
+        ));
+
+        try {
+            $service->submit($mine, ['newcomers' => '2'], $user, 'officer', token: $opened, tell: []);
+            $this->fail('An older page replaced the recipients and submitted the report.');
+        } catch (SubmissionConflictException $e) {
+            $this->assertSame(SubmissionConflictException::CHANGED, $e->reason());
+        }
+        $this->assertSame([self::CAROLINE], (new ReportSharing())->memberIds((int)$mine->id));
+        $this->assertSame(Submission::STATUS_DRAFT, $this->reload($mine)->status);
     }
 
     public function testOneOfTwoSubmitsWinsAndTheReportAgreesWithIt(): void

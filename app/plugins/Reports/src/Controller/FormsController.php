@@ -32,6 +32,7 @@ use Reports\Services\ReportPeriods;
 use Reports\Services\ReportRecipients;
 use Reports\Services\RetentionService;
 use Reports\Services\ScheduleCoverage;
+use Reports\Services\StateToken;
 use Reports\Services\TemplateLibrary;
 use Throwable;
 
@@ -186,7 +187,7 @@ class FormsController extends AppController
             'canChangeRetention' => $this->Authorization->can($form, 'changeRetention'),
             'catalogSettings' => CatalogSettings::of($form),
             'catalogChoices' => $this->catalogChoices($this->liveSchema($form) ?? []),
-            'designerState' => $versions->stateToken($form),
+            'designerState' => FormVersionService::tokenForDraft($form, $draft),
             'templateSource' => $this->templateSource($form),
         ]);
     }
@@ -362,13 +363,37 @@ class FormsController extends AppController
         $this->request->allowMethod(['post', 'put']);
         $form = $this->loadForm($id);
         $this->Authorization->authorize($form, 'changeRetention');
+        try {
+            return $this->versionService()->withForm($form, fn() => $this->saveRetention($form));
+        } catch (FormVersionConflictException $e) {
+            $this->Flash->error($e->getMessage());
+
+            return $this->redirect(['action' => 'index']);
+        }
+    }
+
+    /**
+     * Recheck the current policy and its impact under the same form lock as the save.
+     */
+    private function saveRetention(Form $form): ?Response
+    {
         $sections = $this->retentionSections($form);
         $data = (array)$this->request->getData();
         [$policy, $errors] = RetentionService::fromInput($data, $sections);
         $affected = null;
+        $confirmationToken = null;
         if ($errors === []) {
             $affected = (new RetentionService())->affected($form, $policy);
-            if ($affected['total'] === 0 || $this->request->getData('confirmed') === '1') {
+            $confirmationToken = StateToken::of(
+                'retention',
+                $this->identity()->getIdentifier(),
+                $form->id,
+                $form->retention,
+                $policy,
+                $affected,
+            );
+            $confirmed = $this->request->getData('confirmed');
+            if ($affected['total'] === 0 || (is_string($confirmed) && hash_equals($confirmationToken, $confirmed))) {
                 $form->patch(['retention' => $policy], ['guard' => false]);
                 $this->Forms->saveOrFail($form);
                 $this->Flash->success($affected['total'] === 0
@@ -390,7 +415,10 @@ class FormsController extends AppController
             'values' => ['report' => (string)($data['report'] ?? ''), 'sections' => (array)($data['sections'] ?? [])],
             'errors' => $errors,
             'affected' => $affected,
+            'confirmationToken' => $confirmationToken,
         ]);
+
+        return null;
     }
 
     /**
@@ -487,18 +515,18 @@ class FormsController extends AppController
         }
 
         try {
-            $errors = $versions->saveDraft($form, $this->schemaFromRequest(), $this->postedState());
+            $saved = $versions->saveDraftWithState($form, $this->schemaFromRequest(), $this->postedState());
         } catch (FormVersionConflictException $e) {
             return $this->conflict($versions, $form, $e);
         }
-        if ($errors !== []) {
-            return $this->json(['errors' => $errors], 422);
+        if ($saved['errors'] !== []) {
+            return $this->json(['errors' => $saved['errors']], 422);
         }
 
         return $this->json([
             'saved' => true,
             'message' => __('Draft saved.'),
-            'state' => $versions->stateToken($form),
+            'state' => $saved['state'],
         ]);
     }
 
@@ -525,12 +553,12 @@ class FormsController extends AppController
                         422,
                     );
                 }
-                $errors = $versions->saveDraft($form, $this->schemaFromRequest(), $state);
-                if ($errors !== []) {
-                    return $this->json(['errors' => $errors], 422);
+                $saved = $versions->saveDraftWithState($form, $this->schemaFromRequest(), $state);
+                if ($saved['errors'] !== []) {
+                    return $this->json(['errors' => $saved['errors']], 422);
                 }
                 // What was just saved is what gets published, or nothing is.
-                $state = $versions->stateToken($form);
+                $state = $saved['state'];
             }
             $errors = $versions->publish(
                 $form,
@@ -543,7 +571,7 @@ class FormsController extends AppController
         }
         if ($errors !== []) {
             // The draft may have been saved even though it can't be published yet.
-            return $this->json(['errors' => $errors, 'state' => $versions->stateToken($form)], 422);
+            return $this->json(['errors' => $errors, 'state' => $state], 422);
         }
         $this->Flash->success(__('The form was published.'));
 
@@ -565,12 +593,12 @@ class FormsController extends AppController
         $form = $this->loadForm($id);
         $this->Authorization->authorize($form, 'edit');
         try {
-            $discarded = $versions->discardDraft($form);
+            $discarded = $versions->discardDraft($form, $this->postedState());
         } catch (FormVersionConflictException $e) {
-            // Deleted by someone else while this request waited.
             $this->Flash->error($e->getMessage());
 
-            return $this->redirect(['action' => 'index']);
+            return $this->redirect($this->Forms->exists(['id' => $form->id])
+                ? $this->viewUrl($form, 'versions') : ['action' => 'index']);
         }
         if ($discarded) {
             $this->Flash->success(__('The draft was discarded.'));
@@ -617,12 +645,12 @@ class FormsController extends AppController
         $form = $this->loadForm($id);
         $this->Authorization->authorize($form);
         try {
-            $deleted = $versions->deleteUnpublished($form);
+            $deleted = $versions->deleteUnpublished($form, $this->postedState());
         } catch (FormVersionConflictException $e) {
-            // Deleted by someone else while this request waited.
             $this->Flash->error($e->getMessage());
 
-            return $this->redirect(['action' => 'index']);
+            return $this->redirect($this->Forms->exists(['id' => $form->id])
+                ? $this->viewUrl($form, 'versions') : ['action' => 'index']);
         }
         if ($deleted) {
             $this->Flash->success(__('The form was deleted.'));
@@ -987,16 +1015,6 @@ class FormsController extends AppController
     private function liveSchema(Form $form): ?array
     {
         return $this->versionService()->liveSchema($form);
-    }
-
-    /**
-     * The version state the designer's page was opened with, when it sent one.
-     */
-    private function postedState(): ?string
-    {
-        $state = $this->request->getData('state');
-
-        return is_string($state) && $state !== '' ? $state : null;
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Test\TestCase\BaseTestCase;
 use InvalidArgumentException;
 use Reports\Model\Entity\Form;
 use Reports\Services\CatalogSettings;
+use Reports\Services\FormVersionConflictException;
 use Reports\Services\FormVersionService;
 
 class FormVersionServiceTest extends BaseTestCase
@@ -77,6 +78,22 @@ class FormVersionServiceTest extends BaseTestCase
         $this->assertSame($this->schema(), $draft->schema);
     }
 
+    public function testPublishCannotAdoptAnotherDesignersInterveningSave(): void
+    {
+        $form = $this->createForm();
+        $saved = $this->service->saveDraftWithState($form, $this->schema());
+        $this->assertSame([], $saved['errors']);
+        $this->assertSame($this->service->stateToken($form), $saved['state']);
+        $displayed = $this->service->draft($form);
+        $other = new FormVersionService();
+        $this->assertSame([], $other->saveDraft($form, $this->schema('text')));
+        $this->assertSame($saved['state'], FormVersionService::tokenForDraft($form, $displayed));
+        $this->assertNotSame($saved['state'], $other->stateToken($form));
+
+        $this->expectException(FormVersionConflictException::class);
+        $this->service->publish($form, null, self::ADMIN_MEMBER_ID, $saved['state']);
+    }
+
     public function testInvalidDraftIsNotSaved(): void
     {
         $form = $this->createForm();
@@ -107,14 +124,14 @@ class FormVersionServiceTest extends BaseTestCase
     public function testDiscardDeleteAndRetire(): void
     {
         $form = $this->createForm();
-        $this->assertFalse($this->service->discardDraft($form), 'the only version can\'t be discarded');
+        $this->assertFalse($this->service->discardDraft($form, $this->service->stateToken($form)), 'the only version can\'t be discarded');
 
         $this->service->saveDraft($form, $this->schema());
         $this->service->publish($form, null, self::ADMIN_MEMBER_ID);
         $form = $this->getTableLocator()->get('Reports.Forms')->get($form->id);
         $this->service->draftOrStart($form);
-        $this->assertTrue($this->service->discardDraft($form));
-        $this->assertFalse($this->service->deleteUnpublished($form), 'published forms are retired, not deleted');
+        $this->assertTrue($this->service->discardDraft($form, $this->service->stateToken($form)));
+        $this->assertFalse($this->service->deleteUnpublished($form, $this->service->stateToken($form)), 'published forms are retired, not deleted');
 
         $this->service->setRetired($form, true);
         $this->assertTrue($form->isRetired());
@@ -126,7 +143,7 @@ class FormVersionServiceTest extends BaseTestCase
     {
         $form = $this->createForm();
 
-        $this->assertTrue($this->service->deleteUnpublished($form));
+        $this->assertTrue($this->service->deleteUnpublished($form, $this->service->stateToken($form)));
         $this->assertSame(0, $this->getTableLocator()->get('Reports.FormVersions')->find()->where(['form_id' => $form->id])->count());
     }
 

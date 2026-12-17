@@ -52,7 +52,8 @@ Own reusable business workflows, side effects, integrations, registries, workflo
 - `ModuleAvailability` is the only place that decides whether a domain module is on for the current kingdom. The
   platform portal owns the decision (`modules` in the tenant's platform configuration); an undecided kingdom inherits
   its `Plugin.<Module>.Active` app setting. Do not add a per-provider or per-controller enable check, and do not create
-  those settings rows.
+  those settings rows. Use `ModuleAvailability::enabledForOwner` for module-owned to-dos reached through core routes,
+  including delegation and transitions. Retention can still cancel obsolete to-dos while a module is off.
 - `TenantDefaultSettingsInitializer` is the single owner of default tenant settings for core and every module. It is
   create-only and runs inside the bound tenant (provisioning, web request, queue drain, schedule run), never from
   application or plugin bootstrap. Add a default there and bump `CURRENT_CONFIG_VERSION`; never read a required

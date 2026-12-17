@@ -236,7 +236,7 @@ class ReportsFormDesignerController extends Controller {
         const data = options.data;
         const select = el("button", {
             type: "button",
-            className: `btn btn-link text-start text-decoration-none p-1 flex-grow-1${options.bold ? " fw-semibold" : ""}${options.selected ? " bg-primary-subtle border border-2 border-primary" : ""}`,
+            className: `btn btn-link text-start text-decoration-none p-1 flex-grow-1${options.bold ? " fw-semibold" : ""}${options.selected ? " text-primary-emphasis bg-primary-subtle border border-2 border-primary" : ""}`,
             "aria-current": options.selected ? "true" : null,
             "data-action": "reports-form-designer#select",
             "data-role": "select",
@@ -515,7 +515,7 @@ class ReportsFormDesignerController extends Controller {
                     el("p", { className: "mb-0 small", text }),
                     ...(problems[entry.key] || []).map((message) => el("p", { className: "mb-0 small text-danger" }, el("strong", { text: "Problem: " }), message))),
                 this.editableValue && !editing ? el("button", {
-                    type: "button", className: "btn btn-outline-primary btn-sm align-self-start",
+                    type: "button", className: "btn btn-primary btn-sm align-self-start",
                     "data-action": "reports-form-designer#editRule", "data-section": entry.section,
                     "data-field": isSection ? null : entry.field,
                 }, rule ? "Edit rule" : "Add rule", el("span", { className: "visually-hidden", text: ` for ${entry.label}` })) : null);
@@ -1139,7 +1139,12 @@ class ReportsFormDesignerController extends Controller {
 
     /** Keep the version state the server sends back after it saved something. */
     rememberState(data) {
-        if (typeof data?.state === "string" && data.state !== "") this.stateValue = data.state;
+        if (typeof data?.state !== "string" || data.state === "") return;
+        this.stateValue = data.state;
+        // Only a successful save advances the discard and delete confirmations on this page.
+        this.element.querySelectorAll('#nav-versions input[name="state"]').forEach(input => {
+            input.value = data.state;
+        });
     }
 
     async save() {

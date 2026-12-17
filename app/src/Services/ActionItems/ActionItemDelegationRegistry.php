@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services\ActionItems;
 
 use App\Model\Entity\ActionItem;
+use App\Services\ModuleAvailability;
 
 /** Plugin-owned eligibility extensions, keyed by persisted owner type. */
 class ActionItemDelegationRegistry
@@ -22,15 +23,20 @@ class ActionItemDelegationRegistry
     /** Return the extension registered for this persisted owner type. */
     public static function providerFor(ActionItem $item): ?ActionItemDelegationProviderInterface
     {
-        return self::$providers[(string)$item->entity_type] ?? null;
+        $type = (string)$item->entity_type;
+
+        return isset(self::$providers[$type]) && ModuleAvailability::enabledForOwner($type)
+            ? self::$providers[$type] : null;
     }
 
     /** Add candidates only; the assignee resolver still checks every returned item. */
     public static function candidateConditions(int $memberId): array
     {
         $conditions = [];
-        foreach (self::$providers as $provider) {
-            $conditions = array_merge($conditions, $provider->candidateConditions($memberId));
+        foreach (self::$providers as $type => $provider) {
+            if (ModuleAvailability::enabledForOwner($type)) {
+                $conditions = array_merge($conditions, $provider->candidateConditions($memberId));
+            }
         }
 
         return $conditions;

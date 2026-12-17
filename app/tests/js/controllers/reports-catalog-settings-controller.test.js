@@ -159,7 +159,7 @@ describe('ReportsCatalogSettingsController', () => {
         expect(controller.payload().route_to.group_map[2]).toEqual([5, 3]);
         expect(document.activeElement.id).toBe('catalog-offices-group-2-add');
 
-        button('Move Kingdom Rapier Marshal up').click();
+        button('Move up Kingdom Rapier Marshal').click();
         expect(controller.payload().route_to.group_map[2]).toEqual([3, 5]);
         expect(status()).toBe('Kingdom Rapier Marshal moved up.');
         expect(document.activeElement.id).toBe('catalog-offices-group-2-remove-0');

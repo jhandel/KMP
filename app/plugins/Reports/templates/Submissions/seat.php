@@ -5,6 +5,7 @@ declare(strict_types=1);
  * Choose again the office a catalog draft is filed as, after its filer left the office it was started as.
  *
  * @var \App\View\AppView $this
+ * @var string $stateToken
  * @var \Reports\Model\Entity\Form $form
  * @var \Reports\Model\Entity\Submission $submission
  * @var array<string, string> $seats Offices the member can file this report as, by "office:branch".
@@ -28,6 +29,7 @@ $errorId = $error !== null ? 'seat-error' : null;
 </div>
 
 <?= $this->Form->create(null, ['url' => ['action' => 'seat', $submission->id]]) ?>
+<input type="hidden" name="state" value="<?= h($stateToken) ?>">
 <fieldset class="mb-3" role="radiogroup" aria-labelledby="seat-legend" aria-required="true"
     <?= $errorId ? ' aria-invalid="true" aria-describedby="' . $errorId . '"' : '' ?>>
     <legend class="h5" id="seat-legend"><?= __('Which office are you filing as?') ?></legend>

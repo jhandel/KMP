@@ -278,6 +278,7 @@ $newerTemplate = $templateSource !== null && $templateSource['newest'] !== null
                 'form',
                 'draft',
                 'versionList',
+                'designerState',
                 'canEdit',
                 'canPublish',
                 'canRetire',

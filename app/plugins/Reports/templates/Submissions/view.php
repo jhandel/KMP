@@ -100,7 +100,7 @@ $actionLabels = [
                 <span class="badge text-bg-danger"><?= __('Filed late') ?></span>
             <?php endif; ?>
             <?php if ($submission->reviewed_at !== null) : ?>
-                <span class="badge text-bg-success">
+                <span class="badge text-bg-success text-wrap text-break mw-100">
                     <?= __('Reviewed by {0}', h($submission->reviewed_by->sca_name ?? '')) ?>
                 </span>
             <?php endif; ?>

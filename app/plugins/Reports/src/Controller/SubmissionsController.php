@@ -365,9 +365,6 @@ class SubmissionsController extends AppController
             if ($seat !== null) {
                 // The office chosen when the draft started must still be one of the filer's.
                 $capacity = $rules->seatCapacity($user, $submission->form, $seat);
-                if ($capacity === null) {
-                    return $this->askForSeat($service, $submission);
-                }
             }
         }
         $service->refreshCatalogDraft($submission);
@@ -412,20 +409,22 @@ class SubmissionsController extends AppController
         if ($seats === []) {
             throw new ForbiddenException(__('You can\'t file this report any more.'));
         }
+        $service = new SubmissionService();
         $error = null;
         if ($this->request->is(['post', 'put'])) {
             $picked = (string)$this->request->getData('seat');
             if (isset($seats[$picked])) {
                 [$officeId, $branchId] = array_map('intval', explode(':', $picked));
                 try {
-                    (new SubmissionService())->changeSeat(
+                    $service->changeSeat(
                         $submission,
                         ['office_id' => $officeId, 'branch_id' => $branchId],
+                        $this->postedState(),
                     );
                 } catch (SubmissionConflictException $e) {
                     $this->Flash->error($e->getMessage());
 
-                    return $this->redirect(['action' => 'view', $submission->id]);
+                    return $this->redirect(['action' => 'fill', $submission->id]);
                 }
                 $this->Flash->success(__('The report is now filed as {0}.', $seats[$picked]));
 
@@ -439,6 +438,7 @@ class SubmissionsController extends AppController
             'submission' => $submission,
             'form' => $submission->form,
             'seats' => $seats,
+            'stateToken' => $service->stateToken($submission),
             'error' => $error,
         ]);
     }
@@ -701,18 +701,18 @@ class SubmissionsController extends AppController
     private function processFiling(
         SubmissionService $service,
         Submission $submission,
-        string $capacity,
+        ?string $capacity,
         array $self,
         array &$errors,
     ): ?Response {
         if (!$this->request->is(['post', 'put'])) {
-            return null;
+            return $capacity === null ? $this->askForSeat($submission, false) : null;
         }
         $user = $this->identity();
         $posted = (array)($this->request->getData('answers') ?? []);
-        $state = $this->request->getData('state');
-        $token = is_string($state) && $state !== '' ? $state : null;
-        $submitting = $this->request->getData('intent') === 'submit';
+        $token = $this->postedState();
+        // A filer who lost the original office can only save a draft before choosing another.
+        $submitting = $capacity !== null && $this->request->getData('intent') === 'submit';
         // The filing page always says it carries the list, so an empty one means "nobody else".
         $tell = $this->request->getData('tell_listed') === null
             ? null
@@ -724,9 +724,10 @@ class SubmissionsController extends AppController
                 : $service->saveDraft($submission, $posted, $user, $token, null, $tell);
         } catch (SubmissionConflictException $e) {
             if ($e->reason() === SubmissionConflictException::CHANGED) {
+                $this->postedTell = null;
                 $this->Flash->error($e->getMessage() . ' ' . __(
-                    'Your answers are still on this page. Compare them with the saved report, then save or '
-                    . 'submit again to replace it.',
+                    'Your answers are still on this page. The recipient list shows the saved recipients. '
+                    . 'Review both before saving or submitting again.',
                 ));
                 $submission->set('answers', $service->answersFor($submission, $posted, $user));
                 $this->response = $this->response->withStatus(409);
@@ -738,6 +739,9 @@ class SubmissionsController extends AppController
             return $this->redirect($e->reason() === SubmissionConflictException::CLOSED
                 ? ['action' => 'mine']
                 : ['action' => 'view', $submission->id]);
+        }
+        if ($capacity === null) {
+            return $this->askForSeat($submission, true);
         }
         if ($submitting) {
             if ($errors === []) {
@@ -856,23 +860,8 @@ class SubmissionsController extends AppController
      * The filer left the office a catalog draft was started as: keep what they just typed as a draft, then
      * send them to choose one of the offices they hold now.
      */
-    private function askForSeat(SubmissionService $service, Submission $submission): Response
+    private function askForSeat(Submission $submission, bool $saved): Response
     {
-        $saved = false;
-        if ($this->request->is(['post', 'put'])) {
-            try {
-                $service->saveDraft(
-                    $submission,
-                    (array)($this->request->getData('answers') ?? []),
-                    $this->identity(),
-                );
-                $saved = true;
-            } catch (SubmissionConflictException $e) {
-                $this->Flash->error($e->getMessage());
-
-                return $this->redirect(['action' => 'view', $submission->id]);
-            }
-        }
         $this->Flash->warning($saved
             ? __('Your answers were saved as a draft. You no longer hold the office this report was started '
                 . 'as, so choose the office you are filing as before you submit it.')
